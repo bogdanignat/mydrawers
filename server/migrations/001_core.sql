@@ -72,7 +72,8 @@ CREATE INDEX mcp_tokens_user ON mcp_tokens (user_id);
 
 -- One row per login attempt that has not succeeded.
 CREATE TABLE login_attempts (
-    id INTEGER PRIMARY KEY,
+    -- Never reused: a successful login forgives only the attempts up to its own id.
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT NOT NULL,
     -- An IPv4 address or an IPv6 /64 network.
     ip TEXT NOT NULL,

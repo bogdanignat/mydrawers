@@ -28,19 +28,21 @@ pub async fn usage(db: impl SqliteExecutor<'_>, email: &str, ip: &str) -> sqlx::
     .await
 }
 
+/// Returns the id of the new row, which is higher than all previous ones.
 pub async fn insert(
     db: impl SqliteExecutor<'_>,
     email: &str,
     ip: &str,
     created_at: i64,
-) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO login_attempts (email, ip, created_at) VALUES (?, ?, ?)")
-        .bind(email)
-        .bind(ip)
-        .bind(created_at)
-        .execute(db)
-        .await?;
-    Ok(())
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "INSERT INTO login_attempts (email, ip, created_at) VALUES (?, ?, ?) RETURNING id",
+    )
+    .bind(email)
+    .bind(ip)
+    .bind(created_at)
+    .fetch_one(db)
+    .await
 }
 
 pub async fn delete_until(db: impl SqliteExecutor<'_>, created_at: i64) -> sqlx::Result<()> {
@@ -51,10 +53,25 @@ pub async fn delete_until(db: impl SqliteExecutor<'_>, created_at: i64) -> sqlx:
     Ok(())
 }
 
-pub async fn delete_for(db: impl SqliteExecutor<'_>, email: &str, ip: &str) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM login_attempts WHERE email = ? AND ip = ?")
+/// Deletes the attempt `last_id` and the earlier ones of the same email and address.
+pub async fn delete_up_to(
+    db: impl SqliteExecutor<'_>,
+    email: &str,
+    ip: &str,
+    last_id: i64,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM login_attempts WHERE email = ? AND ip = ? AND id <= ?")
         .bind(email)
         .bind(ip)
+        .bind(last_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn delete_for_email(db: impl SqliteExecutor<'_>, email: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM login_attempts WHERE email = ?")
+        .bind(email)
         .execute(db)
         .await?;
     Ok(())

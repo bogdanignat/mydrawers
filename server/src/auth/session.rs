@@ -1,5 +1,5 @@
 use axum::http::{HeaderMap, HeaderName, header::COOKIE, header::SET_COOKIE};
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::{
     config::Config,
@@ -17,14 +17,22 @@ pub async fn create(
     user_id: &str,
     verified_password_hash: Option<&str>,
 ) -> anyhow::Result<Option<Secret>> {
+    let mut tx = db::begin_write(db).await?;
+    let token = create_in(&mut tx, user_id, verified_password_hash).await?;
+    tx.commit().await?;
+    Ok(token)
+}
+
+/// Like `create`, inside the caller's write transaction.
+pub async fn create_in(
+    tx: &mut SqliteConnection,
+    user_id: &str,
+    verified_password_hash: Option<&str>,
+) -> anyhow::Result<Option<Secret>> {
     let token = Secret::random("")?;
     let hash = token_hash(token.expose());
-
-    let mut tx = db::begin_write(db).await?;
     sessions::delete_expired(&mut *tx).await?;
-    let created =
-        sessions::insert(&mut *tx, hash, user_id, verified_password_hash, LIFETIME).await?;
-    tx.commit().await?;
+    let created = sessions::insert(tx, hash, user_id, verified_password_hash, LIFETIME).await?;
     Ok(created.then_some(token))
 }
 

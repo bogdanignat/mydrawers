@@ -78,11 +78,14 @@ async fn unusable_sessions_are_refused() {
         assert_eq!(location(&app.get("/", cookie).await), "/login");
     }
 
-    let cookie = app.session().await;
-    // The insecure name is not accepted on https.
+    // The insecure name is not accepted on https, even with a valid token.
     let https = TestApp::with(HTTPS).await;
-    assert_eq!(location(&https.get("/", &cookie).await), "/login");
+    let cookie = https.session().await;
+    assert_eq!(https.get("/", &cookie).await.status(), StatusCode::OK);
+    let insecure = cookie.strip_prefix("__Host-").unwrap();
+    assert_eq!(location(&https.get("/", insecure).await), "/login");
 
+    let cookie = app.session().await;
     app.execute("UPDATE users SET disabled_at = 1").await;
     assert_eq!(location(&app.get("/", &cookie).await), "/login");
     app.execute("UPDATE users SET disabled_at = NULL").await;

@@ -55,11 +55,12 @@ pub async fn authenticate(db: &SqlitePool, token: &str) -> sqlx::Result<Option<(
         return Ok(None);
     };
     let now = now();
-    if active
-        .last_used_at
-        .is_none_or(|at| at <= now - LAST_USED_PRECISION)
+    let stale_at = now - LAST_USED_PRECISION;
+    // The update checks this again; here it avoids waiting for the write lock on every request.
+    if active.last_used_at.is_none_or(|at| at <= stale_at)
+        && let Err(error) = mcp_tokens::set_last_used(db, &active.token_id, now, stale_at).await
     {
-        mcp_tokens::set_last_used(db, &active.token_id, now).await?;
+        tracing::warn!(%error, "could not record the use of an MCP token");
     }
     Ok(Some((active.user, scopes)))
 }

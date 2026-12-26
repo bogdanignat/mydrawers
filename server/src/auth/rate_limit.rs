@@ -1,4 +1,4 @@
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::{
     db::{self, now},
@@ -10,9 +10,17 @@ const PER_EMAIL_AND_IP: i64 = 5;
 const PER_IP: i64 = 20;
 const PER_EMAIL: i64 = 50;
 
+pub enum Reservation {
+    /// Carries the id that `forgive` needs.
+    Made(i64),
+    Limited {
+        retry_after: i64,
+    },
+}
+
 /// Counts the attempt as failed until `forgive`, before the password is checked, so parallel
-/// requests cannot pass the limit together. Over the limit it returns the seconds to wait.
-pub async fn reserve(db: &SqlitePool, email: &str, ip: &str) -> sqlx::Result<Option<i64>> {
+/// requests cannot pass the limit together.
+pub async fn reserve(db: &SqlitePool, email: &str, ip: &str) -> sqlx::Result<Reservation> {
     let mut tx = db::begin_write(db).await?;
     let now = now();
     login_attempts::delete_until(&mut *tx, now - WINDOW).await?;
@@ -29,13 +37,20 @@ pub async fn reserve(db: &SqlitePool, email: &str, ip: &str) -> sqlx::Result<Opt
     .filter_map(|(_, oldest, _)| Some(oldest? + WINDOW - now))
     .max();
 
-    if retry_after.is_none() {
-        login_attempts::insert(&mut *tx, email, ip, now).await?;
-    }
+    let reservation = match retry_after {
+        Some(retry_after) => Reservation::Limited { retry_after },
+        None => Reservation::Made(login_attempts::insert(&mut *tx, email, ip, now).await?),
+    };
     tx.commit().await?;
-    Ok(retry_after)
+    Ok(reservation)
 }
 
-pub async fn forgive(db: &SqlitePool, email: &str, ip: &str) -> sqlx::Result<()> {
-    login_attempts::delete_for(db, email, ip).await
+/// Later attempts stay counted: their passwords may not have been checked yet.
+pub async fn forgive(
+    db: &mut SqliteConnection,
+    email: &str,
+    ip: &str,
+    attempt_id: i64,
+) -> sqlx::Result<()> {
+    login_attempts::delete_up_to(db, email, ip, attempt_id).await
 }

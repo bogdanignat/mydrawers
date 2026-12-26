@@ -86,12 +86,22 @@ pub async fn find_active(
     .await
 }
 
-pub async fn set_last_used(db: impl SqliteExecutor<'_>, id: &str, at: i64) -> sqlx::Result<()> {
-    sqlx::query("UPDATE mcp_tokens SET last_used_at = ? WHERE id = ?")
-        .bind(at)
-        .bind(id)
-        .execute(db)
-        .await?;
+/// Changes nothing if a use after `stale_at` is already recorded.
+pub async fn set_last_used(
+    db: impl SqliteExecutor<'_>,
+    id: &str,
+    at: i64,
+    stale_at: i64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE mcp_tokens SET last_used_at = ?
+         WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)",
+    )
+    .bind(at)
+    .bind(id)
+    .bind(stale_at)
+    .execute(db)
+    .await?;
     Ok(())
 }
 

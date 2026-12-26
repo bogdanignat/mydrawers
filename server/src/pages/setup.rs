@@ -58,6 +58,10 @@ pub async fn submit(
     // Before anything expensive: strangers do not have the token.
     let token = form.token.expose().trim();
     if !setup_token::matches(&state.db, token_hash(token)).await? {
+        // A faster request may have used the token since the first check.
+        if users::any_exists(&state.db).await? {
+            return Err(AppError::NotFound);
+        }
         return refuse(StatusCode::FORBIDDEN, "This setup token is not valid.");
     }
     let (email, name) = match validate(&form) {

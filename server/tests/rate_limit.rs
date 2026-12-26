@@ -88,6 +88,29 @@ async fn success_clears_only_the_own_attempts() {
 }
 
 #[tokio::test]
+async fn success_keeps_the_attempts_made_during_the_password_check() {
+    let app = TestApp::new().await;
+    insert_attempt(&app, EMAIL, "192.0.2.1").await;
+    // Attempt 2 is the correct login; 3 and 4 arrive before its password is checked.
+    app.execute(
+        "CREATE TRIGGER overlap AFTER INSERT ON login_attempts WHEN NEW.id = 2 BEGIN
+             INSERT INTO login_attempts (email, ip, created_at)
+             VALUES (NEW.email, NEW.ip, NEW.created_at), (NEW.email, NEW.ip, NEW.created_at);
+         END",
+    )
+    .await;
+    let accepted = app.login(EMAIL, PASSWORD).await;
+    assert_eq!(accepted.status(), StatusCode::SEE_OTHER);
+    assert_eq!(app.number("SELECT COUNT(*) FROM login_attempts").await, 2);
+    assert_eq!(app.number("SELECT MIN(id) FROM login_attempts").await, 3);
+
+    // The ids of deleted attempts are not given to new ones.
+    app.execute("DELETE FROM login_attempts").await;
+    insert_attempt(&app, EMAIL, "192.0.2.1").await;
+    assert_eq!(app.number("SELECT id FROM login_attempts").await, 5);
+}
+
+#[tokio::test]
 async fn address_and_email_have_their_own_limits() {
     let app = TestApp::new().await;
     for attempt in 0..20 {

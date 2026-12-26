@@ -2,13 +2,16 @@
 
 type Checked<T> = Result<T, &'static str>;
 
-/// Emails are compared and stored only in this form.
+/// Emails are compared and stored only in this form. Accepts what `<input type="email">` accepts,
+/// so that every stored email can be typed in the login form.
 pub fn email(raw: &str) -> Checked<String> {
-    let email = raw.trim().to_lowercase();
+    let email = raw.trim().to_ascii_lowercase();
     let well_formed = email.split_once('@').is_some_and(|(local, domain)| {
-        !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+        !local.is_empty()
+            && local.chars().all(is_local_character)
+            && domain.split('.').all(is_domain_label)
     });
-    if !well_formed || email.len() > 254 || email.contains(unprintable) {
+    if !well_formed || email.len() > 254 {
         return Err("Enter a valid email address.");
     }
     Ok(email)
@@ -29,6 +32,14 @@ pub fn new_password(raw: &str) -> Checked<()> {
     }
 }
 
-fn unprintable(character: char) -> bool {
-    character.is_whitespace() || character.is_control()
+fn is_local_character(character: char) -> bool {
+    character.is_ascii_alphanumeric() || ".!#$%&'*+/=?^_`{|}~-".contains(character)
+}
+
+fn is_domain_label(label: &str) -> bool {
+    let allowed = |character: char| character.is_ascii_alphanumeric() || character == '-';
+    (1..=63).contains(&label.len())
+        && label.chars().all(allowed)
+        && !label.starts_with('-')
+        && !label.ends_with('-')
 }

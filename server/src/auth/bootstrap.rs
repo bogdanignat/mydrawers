@@ -34,14 +34,21 @@ async fn create_from_env(db: &SqlitePool, email: &str, password: &Secret) -> any
         .map_err(|reason| anyhow!(reason))
         .context("MYDRAWERS_ADMIN_PASSWORD is invalid")?;
     let password_hash = password::hash(password.expose()).await?;
-    create_first_admin(db, None, &email, "Admin", &password_hash).await?;
-    tracing::info!("created the first admin from the environment");
+    let created = create_first_admin(db, None, &email, "Admin", &password_hash).await?;
+    if created.is_some() {
+        tracing::info!("created the first admin from the environment");
+    }
     Ok(())
 }
 
 async fn offer_setup_page(db: &SqlitePool, config: &Config) -> anyhow::Result<()> {
     let token = Secret::random("")?;
-    setup_token::replace(db, token_hash(token.expose())).await?;
+    let mut tx = db::begin_write(db).await?;
+    if users::any_exists(&mut *tx).await? {
+        return Ok(());
+    }
+    setup_token::replace(&mut *tx, token_hash(token.expose())).await?;
+    tx.commit().await?;
     // The only secret that is ever logged: reading the log proves who owns the server.
     tracing::info!(
         "no users yet: open {}/setup and use the setup token {}",

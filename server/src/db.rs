@@ -31,9 +31,12 @@ pub async fn open(path: &Path) -> anyhow::Result<SqlitePool> {
 /// Litestream has to run every checkpoint itself, otherwise it loses track of the WAL.
 pub async fn close(db: &SqlitePool, litestream: bool) {
     if !litestream {
-        let checkpoint = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)");
-        if let Err(error) = checkpoint.execute(db).await {
-            tracing::warn!(%error, "final checkpoint failed");
+        // The first column is 1 if another connection was in the way; that is not an error.
+        let checkpoint = sqlx::query_scalar::<_, i64>("PRAGMA wal_checkpoint(TRUNCATE)");
+        match checkpoint.fetch_one(db).await {
+            Ok(0) => {}
+            Ok(_) => tracing::warn!("final checkpoint is incomplete: the database is in use"),
+            Err(error) => tracing::warn!(%error, "final checkpoint failed"),
         }
     }
     db.close().await;

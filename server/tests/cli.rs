@@ -76,8 +76,6 @@ fn stops_cleanly_on_signal_even_with_a_stalled_client() {
         assert_eq!(server.wait().unwrap().code(), Some(0), "SIG{signal}");
         assert!(asked_to_stop.elapsed() < Duration::from_secs(2));
         assert!(!healthcheck_passes(&address));
-        // The final checkpoint leaves everything in the main file.
-        assert!(!directory.path().join(format!("{signal}-wal")).exists());
     }
 }
 
@@ -128,6 +126,9 @@ async fn reset_password_works_next_to_the_server_and_ends_all_access() {
     let scopes = Scopes::default();
     let token = mcp_token::create(&db, &user, "Laptop", &scopes, None).await;
     let (_, token) = token.unwrap();
+    let attempts = "INSERT INTO login_attempts (email, ip, created_at)
+        VALUES ('ana@example.com', '192.0.2.1', 0), ('ion@example.com', '192.0.2.1', 0)";
+    sqlx::query(attempts).execute(&db).await.unwrap();
     let (mut server, address, _) = start_server(&database);
 
     let output = reset_password(&database, " ANA@example.com");
@@ -149,6 +150,10 @@ async fn reset_password_works_next_to_the_server_and_ends_all_access() {
     assert!(accepted.is_none());
     let late_login = session::create(&db, &user, Some(&old_hash)).await.unwrap();
     assert!(late_login.is_none());
+    // Only the user's own attempts are forgotten.
+    let limited = sqlx::query_scalar::<_, String>("SELECT email FROM login_attempts");
+    let limited = limited.fetch_all(&db).await.unwrap();
+    assert_eq!(limited, ["ion@example.com"]);
 }
 
 #[tokio::test]

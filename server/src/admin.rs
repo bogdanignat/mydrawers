@@ -6,11 +6,12 @@ use crate::{
     auth::{input, password},
     config::Config,
     db,
-    repo::{mcp_tokens, sessions, users},
+    repo::{login_attempts, mcp_tokens, sessions, users},
     secret::Secret,
 };
 
-/// Returns the new random password. Everything opened with the old one stops working.
+/// Returns the new random password, usable at once even if the login was rate limited.
+/// Everything opened with the old one stops working.
 pub async fn reset_password(config: &Config, email: &str) -> anyhow::Result<Secret> {
     let path = &config.database_path;
     // Opening it would create an empty database.
@@ -26,6 +27,7 @@ pub async fn reset_password(config: &Config, email: &str) -> anyhow::Result<Secr
         .ok_or_else(|| anyhow!("no user has the email {email}"))?;
     sessions::delete_for_user(&mut *tx, &user_id).await?;
     mcp_tokens::revoke_all(&mut *tx, &user_id).await?;
+    login_attempts::delete_for_email(&mut *tx, &email).await?;
     tx.commit().await?;
     db.close().await;
     Ok(new_password)

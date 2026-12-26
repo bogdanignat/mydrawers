@@ -7,8 +7,12 @@ use mydrawers::{
         scopes::{Scope, Scopes},
     },
     db::now,
-    repo::users::{self, Role},
+    repo::{
+        mcp_tokens::set_last_used,
+        users::{self, Role},
+    },
 };
+use sha2::{Digest, Sha256};
 
 async fn is_accepted(app: &TestApp, token: &str) -> bool {
     authenticate(&app.state.db, token).await.unwrap().is_some()
@@ -38,6 +42,9 @@ async fn new_token_identifies_its_user_and_is_stored_only_as_a_hash() {
     assert_eq!(tokens[0].token_prefix, token[..10]);
     assert_eq!(tokens[0].scopes, "notes:read");
     assert!(!format!("{tokens:?}").contains(&token));
+    let stored = sqlx::query_scalar::<_, Vec<u8>>("SELECT token_hash FROM mcp_tokens");
+    let stored = stored.fetch_one(&app.state.db).await.unwrap();
+    assert_eq!(stored, Sha256::digest(&token).to_vec());
     for guess in ["", "mdr_", &token[..46]] {
         assert!(!is_accepted(&app, guess).await);
     }
@@ -75,7 +82,7 @@ async fn only_the_owner_can_revoke() {
 #[tokio::test]
 async fn last_use_is_written_at_most_once_an_hour() {
     let app = TestApp::new().await;
-    let (_, token) = new_token(&app, None).await;
+    let (id, token) = new_token(&app, None).await;
     let last_used = "SELECT last_used_at FROM mcp_tokens";
 
     assert!(is_accepted(&app, &token).await);
@@ -85,11 +92,30 @@ async fn last_use_is_written_at_most_once_an_hour() {
         .await;
     assert!(is_accepted(&app, &token).await);
     assert!(app.number(last_used).await <= now() - 3000);
+    // Also when a parallel request has recorded its use after this one read the row.
+    let late = set_last_used(&app.state.db, &id, now(), now() - 3600).await;
+    late.unwrap();
+    assert!(app.number(last_used).await <= now() - 3000);
 
     app.execute("UPDATE mcp_tokens SET last_used_at = unixepoch() - 3600")
         .await;
     assert!(is_accepted(&app, &token).await);
     assert!(app.number(last_used).await >= now() - 60);
+}
+
+#[tokio::test]
+async fn token_works_even_if_its_use_cannot_be_recorded() {
+    let app = TestApp::new().await;
+    let (_, token) = new_token(&app, None).await;
+    app.execute(
+        "CREATE TRIGGER broken BEFORE UPDATE ON mcp_tokens BEGIN
+             SELECT RAISE(ABORT, 'broken');
+         END",
+    )
+    .await;
+    assert!(is_accepted(&app, &token).await);
+    let recorded = "SELECT COUNT(last_used_at) FROM mcp_tokens";
+    assert_eq!(app.number(recorded).await, 0);
 }
 
 #[test]

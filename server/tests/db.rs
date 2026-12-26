@@ -1,13 +1,17 @@
 mod common;
 
-use std::path::Path;
+use std::{
+    fs::{self, File},
+    path::Path,
+    time::Duration,
+};
 
 use common::TestApp;
 use mydrawers::{
     db,
     repo::users::{self, Role},
 };
-use sqlx::{Connection, SqliteConnection, SqlitePool};
+use sqlx::{Connection, SqliteConnection, SqlitePool, sqlite::SqliteConnectOptions};
 
 async fn pragma(db: &SqlitePool, sql: &'static str) -> String {
     let query = sqlx::query_scalar::<_, String>(sql);
@@ -74,4 +78,32 @@ async fn closing_empties_the_wal_unless_litestream_owns_it() {
     assert_eq!(alone, 0);
     let replicated = wal_size_after_close(&directory.path().join("replicated.db"), true).await;
     assert!(replicated > 0);
+}
+
+#[tokio::test]
+async fn incomplete_final_checkpoint_is_logged() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("test.db");
+    let log = directory.path().join("log");
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(std::sync::Mutex::new(File::create(&log).unwrap()))
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let _migrated = db::open(&path).await.unwrap();
+    // Closing must not wait for the reader below.
+    let options = SqliteConnectOptions::new().filename(&path);
+    let options = options.busy_timeout(Duration::ZERO);
+    let impatient = SqlitePool::connect_with(options).await.unwrap();
+    let url = format!("sqlite://{}", path.display());
+    let mut reader = SqliteConnection::connect(&url).await.unwrap();
+    let mut reading = reader.begin().await.unwrap();
+    sqlx::query("SELECT * FROM users")
+        .fetch_all(&mut *reading)
+        .await
+        .unwrap();
+
+    db::close(&impatient, false).await;
+    let log = fs::read_to_string(&log).unwrap();
+    assert!(log.contains("final checkpoint is incomplete"), "{log}");
 }
