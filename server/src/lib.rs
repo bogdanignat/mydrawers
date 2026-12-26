@@ -15,14 +15,14 @@ pub mod serve;
 use std::sync::Arc;
 
 use axum::{
-    Router,
+    Extension, Router,
     extract::DefaultBodyLimit,
     middleware,
     routing::{get, post},
 };
 use sqlx::SqlitePool;
 
-use auth::csrf;
+use auth::{csrf, google::provider::Provider};
 use config::Config;
 
 const FORM_LIMIT: usize = 16 * 1024;
@@ -46,12 +46,28 @@ pub fn app(state: AppState) -> Router {
 
 /// Pages and forms, where the session cookie says who the user is.
 fn browser_routes(state: AppState) -> Router<AppState> {
+    let google = match Provider::new(&state.config) {
+        Some(provider) => google_routes(provider),
+        None => Router::new(),
+    };
     Router::new()
+        .merge(google)
         .route("/", get(pages::home))
+        .route(
+            "/invite/{token}",
+            get(pages::invite::show).post(pages::invite::submit),
+        )
         .route("/login", get(pages::login::show).post(pages::login::submit))
         .route("/logout", post(pages::login::logout))
         .route("/setup", get(pages::setup::show).post(pages::setup::submit))
         .route_layer(DefaultBodyLimit::max(FORM_LIMIT))
         .route_layer(middleware::from_fn_with_state(state, csrf::protect))
         .route_layer(middleware::map_response(security::forbid_storing))
+}
+
+fn google_routes(provider: Provider) -> Router<AppState> {
+    Router::new()
+        .route("/auth/google", get(pages::google::start))
+        .route("/auth/google/callback", get(pages::google::callback))
+        .layer(Extension(Arc::new(provider)))
 }

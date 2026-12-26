@@ -49,7 +49,8 @@ impl Family {
 
 async fn actor(db: &SqlitePool, name: &str, role: Role) -> Actor {
     let email = format!("{}@example.com", name.to_lowercase());
-    let id = users::insert(db, &email, name, role, "hash").await.unwrap();
+    let id = users::insert(db, &email, name, role, Some("hash"), None);
+    let id = id.await.unwrap();
     Actor {
         user: User {
             id,

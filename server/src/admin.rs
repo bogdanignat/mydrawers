@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Returns the new random password, usable at once even if the login was rate limited.
-/// Everything opened with the old one stops working.
+/// Everything opened with the old one stops working, and so does the linked Google account.
 pub async fn reset_password(config: &Config, email: &str) -> anyhow::Result<Secret> {
     let path = &config.database_path;
     // Opening it would create an empty database.
@@ -22,7 +22,7 @@ pub async fn reset_password(config: &Config, email: &str) -> anyhow::Result<Secr
 
     let db = db::open(path).await?;
     let mut tx = db::begin_write(&db).await?;
-    let user_id = users::set_password(&mut *tx, &email, &password_hash)
+    let user_id = users::reset_password(&mut *tx, &email, &password_hash)
         .await?
         .ok_or_else(|| anyhow!("no user has the email {email}"))?;
     sessions::delete_for_user(&mut *tx, &user_id).await?;

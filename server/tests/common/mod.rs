@@ -3,9 +3,14 @@
 
 pub mod family;
 
-use std::{env::VarError, net::SocketAddr, sync::Arc};
+use std::{
+    env::VarError,
+    net::SocketAddr,
+    sync::{Arc, OnceLock},
+};
 
 use axum::{
+    Router,
     body::{Body, to_bytes},
     extract::ConnectInfo,
     http::{Request, header},
@@ -13,10 +18,10 @@ use axum::{
 };
 use mydrawers::{
     AppState, app,
-    auth::password,
+    auth::{extract::AdminUser, invite, password},
     config::Config,
     db,
-    repo::users::{self, Role},
+    repo::users::{self, Role, User},
 };
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -32,6 +37,8 @@ pub const HTTPS: &[(&str, &str)] = &[
 pub struct TestApp {
     pub state: AppState,
     pub user_id: String,
+    /// Built at the first request; until then a test can still change `state`.
+    router: OnceLock<Router>,
     _directory: TempDir,
 }
 
@@ -54,6 +61,7 @@ impl TestApp {
                 db,
             },
             user_id: String::new(),
+            router: OnceLock::new(),
             _directory: directory,
         }
     }
@@ -62,9 +70,16 @@ impl TestApp {
     pub async fn with(vars: &[(&str, &str)]) -> Self {
         let mut app = Self::without_users(vars).await;
         let hash = password::hash(PASSWORD).await.unwrap();
-        app.user_id = users::insert(&app.state.db, EMAIL, "Ana <3", Role::Admin, &hash)
-            .await
-            .unwrap();
+        app.user_id = users::insert(
+            &app.state.db,
+            EMAIL,
+            "Ana <3",
+            Role::Admin,
+            Some(&hash),
+            None,
+        )
+        .await
+        .unwrap();
         app
     }
 
@@ -81,7 +96,8 @@ impl TestApp {
             let peer = SocketAddr::from(([192, 0, 2, 1], 50000));
             request.extensions_mut().insert(ConnectInfo(peer));
         }
-        app(self.state.clone()).oneshot(request).await.unwrap()
+        let router = self.router.get_or_init(|| app(self.state.clone()));
+        router.clone().oneshot(request).await.unwrap()
     }
 
     pub async fn get(&self, path: &str, cookie: &str) -> Response {
@@ -100,9 +116,23 @@ impl TestApp {
 
     /// Signs in and returns the `name=value` part of the session cookie.
     pub async fn session(&self) -> String {
-        let response = self.login(EMAIL, PASSWORD).await;
-        let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
-        cookie.split(';').next().unwrap().to_owned()
+        cookie(&self.login(EMAIL, PASSWORD).await)
+    }
+
+    /// The first user, as an admin route would receive it.
+    pub fn admin(&self) -> AdminUser {
+        AdminUser(User {
+            id: self.user_id.clone(),
+            email: EMAIL.to_owned(),
+            name: "Ana".to_owned(),
+            role: Role::Admin,
+        })
+    }
+
+    /// Returns the token of a new invitation for a member.
+    pub async fn invite(&self, email: &str) -> String {
+        let created = invite::create(&self.state.db, &self.admin(), email, Role::Member).await;
+        created.unwrap().unwrap().expose().to_owned()
     }
 
     pub async fn execute(&self, sql: &'static str) {
@@ -123,6 +153,12 @@ pub fn form(path: &str, fields: &[(&str, &str)]) -> Request<Body> {
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(body.into())
         .unwrap()
+}
+
+/// The `name=value` part of the first cookie that the response sets.
+pub fn cookie(response: &Response) -> String {
+    let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    cookie.split(';').next().unwrap().to_owned()
 }
 
 pub fn location(response: &Response) -> &str {

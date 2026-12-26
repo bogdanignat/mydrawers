@@ -15,9 +15,10 @@ use crate::{
     auth::{
         client_ip::ClientIp,
         login::{Outcome, login},
-        next::safe_next,
+        next::{google_url, safe_next},
         session,
     },
+    config::Config,
     error::AppError,
     secret::Secret,
 };
@@ -28,6 +29,7 @@ struct LoginPage<'a> {
     email: &'a str,
     next: &'a str,
     error: Option<&'a str>,
+    google_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -44,13 +46,13 @@ pub struct LoginForm {
     next: String,
 }
 
-pub async fn show(query: Result<Query<LoginQuery>, QueryRejection>) -> Result<Response, AppError> {
+pub async fn show(
+    State(state): State<AppState>,
+    query: Result<Query<LoginQuery>, QueryRejection>,
+) -> Result<Response, AppError> {
     let Query(query) = query?;
-    render(&LoginPage {
-        email: "",
-        next: safe_next(&query.next).unwrap_or_default(),
-        error: None,
-    })
+    let next = safe_next(&query.next).unwrap_or_default();
+    page(&state.config, StatusCode::OK, "", next, None)
 }
 
 pub async fn submit(
@@ -59,30 +61,47 @@ pub async fn submit(
     form: Result<Form<LoginForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let Form(form) = form?;
-    let next = safe_next(&form.next);
-    let page = |error| {
-        render(&LoginPage {
-            email: &form.email,
-            next: next.unwrap_or_default(),
-            error: Some(error),
-        })
-    };
-
+    let next = safe_next(&form.next).unwrap_or("/");
     match login(&state.db, &form.email, &form.password, &ip).await? {
         Outcome::SignedIn(token) => {
             let cookie = session::cookie(&state.config, &token);
-            Ok((cookie, Redirect::to(next.unwrap_or("/"))).into_response())
+            Ok((cookie, Redirect::to(next)).into_response())
         }
         Outcome::Refused => {
-            let page = page("Wrong email or password.")?;
-            Ok((StatusCode::UNAUTHORIZED, page).into_response())
+            let error = Some("Wrong email or password.");
+            let status = StatusCode::UNAUTHORIZED;
+            page(&state.config, status, &form.email, next, error)
         }
-        Outcome::Limited { retry_after } => {
-            let page = page("Too many attempts. Please try again later.")?;
-            let headers = [(RETRY_AFTER, retry_after.to_string())];
-            Ok((StatusCode::TOO_MANY_REQUESTS, headers, page).into_response())
-        }
+        Outcome::Limited { retry_after } => limited(&state.config, &form.email, next, retry_after),
     }
+}
+
+/// `next` must already be checked with `safe_next`.
+pub(super) fn page(
+    config: &Config,
+    status: StatusCode,
+    email: &str,
+    next: &str,
+    error: Option<&str>,
+) -> Result<Response, AppError> {
+    let page = render(&LoginPage {
+        email,
+        next,
+        error,
+        google_url: config.google.is_some().then(|| google_url(next)),
+    })?;
+    Ok((status, page).into_response())
+}
+
+pub(super) fn limited(
+    config: &Config,
+    email: &str,
+    next: &str,
+    retry_after: i64,
+) -> Result<Response, AppError> {
+    let error = Some("Too many attempts. Please try again later.");
+    let page = page(config, StatusCode::TOO_MANY_REQUESTS, email, next, error)?;
+    Ok(([(RETRY_AFTER, retry_after.to_string())], page).into_response())
 }
 
 pub async fn logout(

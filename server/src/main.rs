@@ -21,7 +21,8 @@ enum Command {
 
 #[derive(Subcommand)]
 enum AdminCommand {
-    /// Print a new random password, sign the user out everywhere and revoke their MCP tokens
+    /// Print a new random password, unlink the user's Google account, sign them out everywhere and
+    /// revoke their MCP tokens
     ResetPassword {
         #[arg(long)]
         email: String,

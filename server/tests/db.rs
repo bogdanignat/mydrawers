@@ -25,9 +25,16 @@ async fn migrates_an_empty_database_and_reopens_it_with_its_data() {
 
     let first = db::open(&path).await.unwrap();
     assert!(!users::any_exists(&first).await.unwrap());
-    users::insert(&first, "ana@example.com", "Ana", Role::Admin, "hash")
-        .await
-        .unwrap();
+    users::insert(
+        &first,
+        "ana@example.com",
+        "Ana",
+        Role::Admin,
+        Some("hash"),
+        None,
+    )
+    .await
+    .unwrap();
     db::close(&first, false).await;
 
     let second = db::open(&path).await.unwrap();

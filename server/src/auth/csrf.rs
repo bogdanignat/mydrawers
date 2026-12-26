@@ -26,7 +26,7 @@ pub async fn protect(
 }
 
 /// Every header that is present must agree, and at least one must be present.
-fn is_same_origin(headers: &HeaderMap, public_url: &str) -> bool {
+pub fn is_same_origin(headers: &HeaderMap, public_url: &str) -> bool {
     let all_equal = |name: &str, expected: &str| {
         let mut values = headers.get_all(name).iter();
         values.all(|value| value == expected)
