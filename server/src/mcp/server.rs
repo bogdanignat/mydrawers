@@ -16,7 +16,7 @@ use rmcp::{
 };
 use sqlx::SqlitePool;
 
-use super::{caller::CallerSource, resources, tools};
+use super::{caller::CallerSource, note_view, resources, tools};
 
 const INSTRUCTIONS: &str = "\
 mydrawers keeps the user's notes: Markdown texts, organized with folders and tags. \
@@ -44,6 +44,7 @@ impl ServerHandler for Server {
         let capabilities = ServerCapabilities::builder()
             .enable_tools()
             .enable_resources()
+            .enable_extensions_with(note_view::extension())
             .build();
         ServerConfig::new(capabilities)
             .with_server_info(Implementation::new("mydrawers", env!("CARGO_PKG_VERSION")))

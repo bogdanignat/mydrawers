@@ -83,6 +83,20 @@ async fn works_next_to_the_web_server_until_the_token_is_revoked() {
     let created = client.request(&call("notes_create", new));
     assert_eq!(created["result"]["isError"], false, "{created}");
 
+    let extensions = &info["result"]["capabilities"]["extensions"];
+    assert!(
+        extensions["io.modelcontextprotocol/ui"].is_object(),
+        "{info}"
+    );
+    let uri = json!({ "uri": "ui://mydrawers/note-view/v1" });
+    let page = client.request(&message(LEGACY, "resources/read", uri));
+    let page = &page["result"]["contents"][0];
+    assert_eq!(page["mimeType"], "text/html;profile=mcp-app");
+    let id = &created["result"]["structuredContent"]["id"];
+    let read = client.request(&call("notes_read", json!({ "id": id })));
+    let view = &read["result"]["_meta"]["mydrawers/note-view"];
+    assert_eq!(view["html"], "<p>text</p>\n", "{read}");
+
     let over_http = post_mcp(
         &address,
         "localhost:8080",

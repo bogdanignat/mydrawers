@@ -56,7 +56,7 @@ impl fmt::Display for SafeHtml {
     }
 }
 
-/// `render` for the pages: a long note must not keep a thread of the server from other requests.
+/// `render` for requests: a long note must not keep a thread of the server from other requests.
 pub async fn render_in_background(markdown: String) -> anyhow::Result<SafeHtml> {
     Ok(spawn_blocking(move || render(&markdown)).await?)
 }
@@ -180,6 +180,8 @@ mod tests {
             "<iframe src=\"https://example.com\"></iframe>",
             "<!-- <b> -->",
             "<pre tabindex=\"5\"><table><td align=\"left\">",
+            "<a href=\"javascript:alert(1)\" data-hx-get=\"/\" onclick=alert(1)>x</a>",
+            "<form action=\"/logout\"><math><mi>x</mi></math></form>",
         ] {
             let html = html(markdown);
             let tags = html.split('<').skip(1);
@@ -204,7 +206,10 @@ mod tests {
         }
         for target in [
             "javascript:alert(1)",
+            "JAVASCRIPT:alert(1)",
             "JavaScript&#58;alert(1)",
+            "< javascript:alert(1)>",
+            "<java script:alert(1)>",
             "java&#10;script:alert(1)",
             "data:text/html,x",
             "vbscript:x",
@@ -217,6 +222,32 @@ mod tests {
                 !html(&format!("[x]({target})")).contains("href"),
                 "{target}"
             );
+        }
+    }
+
+    /// The parser never lets these through; the sanitizer has to stop them on its own.
+    #[test]
+    fn sanitizer_is_a_second_barrier() {
+        let clean = |html: &str| SANITIZER.clean(html).to_string();
+        for (html, expected) in [
+            ("<p style=x class=x id=x onclick=x>a</p>", "<p>a</p>"),
+            ("<p hx-get=/ data-hx-get=/ data-x=x>a</p>", "<p>a</p>"),
+            ("<script>x</script><style>x</style>a", "a"),
+            ("<img src=x onerror=x>a", "a"),
+            ("<svg onload=x></svg><math></math>a", "a"),
+            ("<iframe src=x></iframe><form action=/>a</form>", "a"),
+        ] {
+            assert_eq!(clean(html), expected, "{html}");
+        }
+        for address in [
+            " JavaScript:x",
+            "java\tscript:x",
+            "\u{1}javascript:x",
+            "data:x",
+            "/x",
+        ] {
+            let html = clean(&format!("<a href=\"{address}\">a</a>"));
+            assert!(!html.contains("href"), "{html}");
         }
     }
 

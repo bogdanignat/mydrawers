@@ -176,7 +176,8 @@ async fn private_notes_of_others_do_not_exist() {
 
         let listed = client.request("resources/list", json!({})).await;
         let resources = listed["result"]["resources"].as_array().unwrap();
-        assert_eq!(resources.len(), 1);
+        // The other one is the page that shows notes.
+        assert_eq!(resources.len(), 2);
         let uri = format!("note://{}", shared.info.id);
         assert_eq!(resources[0]["uri"], uri);
         let read = client.request("resources/read", json!({ "uri": uri }));
@@ -383,7 +384,11 @@ async fn last_changed_notes_are_listed_as_resources() {
     let client = Client::new(&family.app, &family.owner, "").await.modern();
     let listed = client.request("resources/list", json!({})).await;
     let resources = listed["result"]["resources"].as_array().unwrap();
-    assert_eq!(resources.len(), 20);
+    let notes = resources.iter().filter(|resource| {
+        let uri = resource["uri"].as_str().unwrap();
+        uri.starts_with("note://")
+    });
+    assert_eq!(notes.count(), 20);
     assert_eq!(listed["result"]["cacheScope"], "private");
 
     let templates = client.request("resources/templates/list", json!({})).await;

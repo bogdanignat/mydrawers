@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Note</title>
+{# Askama parses the included files too: they cannot contain "{{", "{%" or the start of a comment. #}
+<style>
+{% include "note-view.css" %}
+</style>
+</head>
+<body>
+<main>
+  <div class="bar">
+    <p id="message" role="status">Loading the note…</p>
+    <button id="copy" type="button" hidden>Copy</button>
+    <button id="refresh" type="button" hidden>Refresh</button>
+  </div>
+  <article id="note" hidden>
+    <header>
+      <h1 id="title"></h1>
+      <p id="details"></p>
+      <ul id="tags" aria-label="Tags"></ul>
+    </header>
+    <p id="partial">Only a part of this note is shown.</p>
+    <div id="content"></div>
+  </article>
+</main>
+<script>
+"use strict";
+{% include "protocol.js" %}
+{% include "safe-copy.js" %}
+{% include "note-view.js" %}
+</script>
+</body>
+</html>

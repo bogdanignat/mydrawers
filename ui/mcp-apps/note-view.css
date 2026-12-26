@@ -1,0 +1,204 @@
+/* The variables of the host, with the colors of the web UI where it sends none. */
+:root {
+  color-scheme: light dark;
+  --surface: var(--color-background-primary, light-dark(#ffffff, #211f1c));
+  --raised: var(--color-background-secondary, light-dark(#f3f0ea, #2c2a26));
+  --ink: var(--color-text-primary, light-dark(#23211e, #ebe7e0));
+  --muted: var(--color-text-secondary, light-dark(#645e56, #aaa39a));
+  --link: var(--color-text-info, light-dark(#2c5f4f, #93ccb6));
+  --line: var(--color-border-primary, light-dark(#8a8379, #7d766d));
+  --ring: var(--color-ring-primary, light-dark(#2c5f4f, #93ccb6));
+  --mono: var(--font-mono, ui-monospace, monospace);
+  --small: var(--font-text-sm-size, 14px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  padding: calc(16px + var(--safe-area-top, 0px)) calc(16px + var(--safe-area-right, 0px))
+    calc(16px + var(--safe-area-bottom, 0px)) calc(16px + var(--safe-area-left, 0px));
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: var(--font-text-md-size, 16px);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#message {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--small);
+}
+
+button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--border-radius-md, 8px);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--small);
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--raised);
+}
+
+@media (pointer: coarse) {
+  button {
+    min-height: 44px;
+  }
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 1.2em 0 0.4em;
+  font-weight: var(--font-weight-semibold, 600);
+  line-height: 1.3;
+}
+
+h1 {
+  font-size: var(--font-heading-xl-size, 24px);
+}
+
+h2 {
+  font-size: var(--font-heading-lg-size, 20px);
+}
+
+h3,
+h4,
+h5,
+h6 {
+  font-size: var(--font-heading-md-size, 16px);
+}
+
+#title {
+  margin: 8px 0 4px;
+}
+
+#details,
+#partial {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: var(--small);
+}
+
+#tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--small);
+}
+
+#tags li {
+  padding: 0 8px;
+  border-radius: var(--border-radius-sm, 6px);
+  background: var(--raised);
+}
+
+/* Wide tables scroll here. The padding leaves room for the focus outline of links. */
+#content {
+  margin: 12px -4px 0;
+  padding: 4px;
+  overflow-x: auto;
+}
+
+#content > :first-child {
+  margin-top: 0;
+}
+
+#content > :last-child {
+  margin-bottom: 0;
+}
+
+#content.plain {
+  white-space: pre-wrap;
+}
+
+a {
+  color: var(--link);
+}
+
+pre,
+code {
+  background: var(--raised);
+  border-radius: var(--border-radius-xs, 4px);
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+code {
+  padding: 1px 4px;
+}
+
+pre {
+  padding: 12px;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+pre code {
+  padding: 0;
+  font-size: inherit;
+}
+
+blockquote {
+  margin: 1em 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+
+table {
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+
+th,
+td {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+}
+
+[align="center"] {
+  text-align: center;
+}
+
+[align="right"] {
+  text-align: right;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
