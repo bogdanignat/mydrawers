@@ -20,6 +20,6 @@ pub async fn home(CurrentUser(user): CurrentUser) -> Result<Response, AppError> 
     })
 }
 
-fn render(template: &impl Template) -> Result<Response, AppError> {
+pub(crate) fn render(template: &impl Template) -> Result<Response, AppError> {
     Ok(Html(template.render()?).into_response())
 }

@@ -7,6 +7,7 @@ pub mod error;
 pub mod healthcheck;
 pub mod mcp;
 pub mod notes;
+pub mod oauth;
 mod pages;
 pub mod repo;
 pub mod secret;
@@ -25,6 +26,7 @@ use sqlx::SqlitePool;
 
 use auth::{csrf, google::provider::Provider};
 use config::{Config, Module};
+use oauth::fetch::Fetch;
 
 const FORM_LIMIT: usize = 16 * 1024;
 
@@ -32,6 +34,8 @@ const FORM_LIMIT: usize = 16 * 1024;
 pub struct AppState {
     pub config: Arc<Config>,
     pub db: SqlitePool,
+    /// Reads the metadata documents of OAuth clients.
+    pub fetch_document: Fetch,
 }
 
 pub fn app(state: AppState) -> Router {
@@ -40,7 +44,9 @@ pub fn app(state: AppState) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/static/{*path}", get(assets::serve));
     if state.config.modules.contains(&Module::Notes) {
-        router = router.merge(mcp::http::routes(&state));
+        router = router
+            .merge(mcp::http::routes(&state))
+            .merge(oauth::routes(&state.config));
     }
     router
         .merge(browser_routes(state.clone()))
@@ -55,8 +61,13 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         Some(provider) => google_routes(provider),
         None => Router::new(),
     };
+    let oauth = match state.config.modules.contains(&Module::Notes) {
+        true => oauth::browser_routes(),
+        false => Router::new(),
+    };
     Router::new()
         .merge(google)
+        .merge(oauth)
         .route("/", get(pages::home))
         .route(
             "/invite/{token}",

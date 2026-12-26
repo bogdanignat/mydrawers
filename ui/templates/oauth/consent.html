@@ -1,0 +1,47 @@
+{% extends "layout.html" %}
+{% import "auth/form.html" as form %}
+
+{% block title %}Connect an app · mydrawers{% endblock %}
+
+{% block content %}
+<form class="mx-auto max-w-sm space-y-4" method="post">
+  <h1 class="text-2xl font-semibold break-words">Connect “{{ app_name }}”?</h1>
+  {% if account_changed %}
+  {{ form::failure(Some("You are now signed in with another account. Check it and decide again.")) }}
+  {% endif %}
+  <p class="text-sm text-stone-600">The app chose this name itself; it is <strong>not verified</strong>.</p>
+  <dl class="space-y-2 rounded-md border border-stone-300 bg-white px-3 py-2 text-sm break-words">
+    {% if let Some(host) = app_host %}
+    <div>
+      <dt class="text-stone-600">App from</dt>
+      <dd class="font-medium">{{ host }}</dd>
+    </div>
+    {% endif %}
+    <div>
+      <dt class="text-stone-600">Sends you back to</dt>
+      <dd class="font-medium">{{ redirect_host }}</dd>
+    </div>
+    <div>
+      <dt class="text-stone-600">Your account</dt>
+      <dd class="font-medium">{{ user.name }} ({{ user.email }})</dd>
+    </div>
+  </dl>
+  <fieldset class="space-y-2 text-sm">
+    <legend class="font-medium">It will be able to</legend>
+    <p>Read your notes and the notes shared with you</p>
+    <label class="flex items-center gap-2">
+      <input type="checkbox" name="write" value="1"{% if wants_write %} checked{% endif %}>
+      <span>Create, share and change notes, and move them to the trash</span>
+    </label>
+  </fieldset>
+  {% if local_only %}
+  <p class="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">This app runs on your computer. Any program there can pretend to be it.</p>
+  {% endif %}
+  <p class="text-sm font-medium">Approve only if you started this connection yourself, just now.</p>
+  <input type="hidden" name="user_id" value="{{ user.id }}">
+  <div class="flex gap-3">
+    <button class="flex-1 rounded-md bg-stone-900 px-3 py-2 font-medium text-white hover:bg-stone-700" type="submit" name="decision" value="allow">Allow</button>
+    <button class="flex-1 rounded-md border border-stone-300 bg-white px-3 py-2 font-medium hover:bg-stone-100" type="submit" name="decision" value="deny">Deny</button>
+  </div>
+</form>
+{% endblock %}

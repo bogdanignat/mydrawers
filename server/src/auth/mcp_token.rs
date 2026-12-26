@@ -14,7 +14,7 @@ const PREFIX: &str = "mdr_";
 /// `PREFIX` and six more characters.
 const SHOWN_LENGTH: usize = 10;
 /// Keeps a busy client from causing a database write on every request.
-const LAST_USED_PRECISION: i64 = 60 * 60;
+pub const LAST_USED_PRECISION: i64 = 60 * 60;
 
 /// Returns the row's id and the token, which cannot be shown again later.
 pub async fn create(

@@ -23,6 +23,7 @@ use mydrawers::{
     auth::{extract::AdminUser, invite, password},
     config::Config,
     db,
+    oauth::fetch::FetchError,
     repo::users::{self, Role, User},
 };
 use tempfile::TempDir;
@@ -61,6 +62,8 @@ impl TestApp {
             state: AppState {
                 config: Arc::new(config(vars)),
                 db,
+                // No test depends on the internet.
+                fetch_document: Arc::new(|_| Box::pin(async { Err(FetchError::Unavailable) })),
             },
             user_id: String::new(),
             router: OnceLock::new(),

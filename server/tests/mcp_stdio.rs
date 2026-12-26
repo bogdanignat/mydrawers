@@ -7,7 +7,16 @@ use common::{
     mcp::{LEGACY, MODERN, initialize, message, token},
     process::{Lines, Process, mydrawers, output, post_mcp, start_server},
 };
-use mydrawers::{db, repo::mcp_tokens, repo::users};
+use mydrawers::{
+    auth::bearer,
+    db,
+    repo::{
+        mcp_tokens,
+        oauth_tokens::{self, TokenKind},
+        users,
+    },
+    secret::token_hash,
+};
 use rmcp::serde_json::{Value, from_str, json};
 use sqlx::SqlitePool;
 
@@ -148,12 +157,27 @@ async fn does_not_start_without_a_valid_token() {
     assert!(missing.contains("there is no database"), "{missing}");
     assert!(!database.exists());
 
-    new_user(&database).await;
+    let (db, _) = new_user(&database).await;
     let unset = refusal(&database, None);
     assert!(unset.contains("MYDRAWERS_TOKEN is not set"), "{unset}");
     let invalid = refusal(&database, Some("mdr_wrong"));
     assert!(invalid.contains("MYDRAWERS_TOKEN is not valid"));
     assert!(!invalid.contains("mdr_wrong"), "{invalid}");
+
+    // A valid OAuth token is only for the HTTP address.
+    let access = "INSERT INTO oauth_clients (client_id, kind, name, redirect_uris, created_at)
+            VALUES ('app', 'dcr', 'App', '[]', 0);
+        INSERT INTO oauth_grants (id, user_id, client_id, client_name, scopes, created_at)
+            SELECT 'grant', id, 'app', 'App', 'notes:read', 0 FROM users";
+    sqlx::raw_sql(access).execute(&db).await.unwrap();
+    let hash = token_hash("mda_valid");
+    let kind = TokenKind::Access;
+    let inserted = oauth_tokens::insert(&db, hash, "grant", kind, "notes:read", 60).await;
+    inserted.unwrap();
+    let identity = bearer::identify(&db, "mda_valid").await.unwrap();
+    assert!(identity.is_some());
+    let oauth = refusal(&database, Some("mda_valid"));
+    assert!(oauth.contains("MYDRAWERS_TOKEN is not valid"));
 }
 
 #[tokio::test]
