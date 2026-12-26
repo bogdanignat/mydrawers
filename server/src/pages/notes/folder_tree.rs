@@ -17,6 +17,18 @@ pub fn rows(folders: &[Folder]) -> Vec<FolderRow> {
     rows
 }
 
+/// Where the folder `id` can be moved: not into itself or its subfolders, which are right after it.
+pub fn outside<'a>(rows: &'a [FolderRow], id: &str) -> Vec<&'a FolderRow> {
+    let mut depth = None;
+    let is_outside = |row: &&FolderRow| {
+        if depth.is_none_or(|depth| row.depth <= depth) {
+            depth = (row.id == id).then_some(row.depth);
+        }
+        depth.is_none()
+    };
+    rows.iter().filter(is_outside).collect()
+}
+
 fn append(
     rows: &mut Vec<FolderRow>,
     folders: &[Folder],

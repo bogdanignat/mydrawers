@@ -32,7 +32,7 @@ fn defaults_apply_when_nothing_is_set() {
     assert_eq!(config.public_url, "http://localhost:8080");
     assert_eq!(config.client_ip_header, None);
     assert!(config.admin_email.is_none() && config.admin_password.is_none());
-    assert!(!config.litestream);
+    assert!(!config.litestream && !config.oauth_dcr);
 }
 
 #[test]
@@ -141,6 +141,17 @@ fn mcp_token_is_optional_and_stays_out_of_debug() {
     let config = config_with("MYDRAWERS_TOKEN", "mdr_example").unwrap();
     assert!(!format!("{config:?}").contains("mdr_example"));
     assert_eq!(config.mcp_token.unwrap().expose(), "mdr_example");
+}
+
+#[test]
+fn client_registration_is_only_on_or_off() {
+    let dcr = |value| config_with("MYDRAWERS_OAUTH_DCR", value).map(|config| config.oauth_dcr);
+    assert_eq!(dcr("true"), Ok(true));
+    assert_eq!((dcr("false"), dcr("")), (Ok(false), Ok(false)));
+    for value in ["1", "TRUE", "yes"] {
+        let error = ConfigError::InvalidOauthDcr(value.to_owned());
+        assert_eq!(dcr(value), Err(error));
+    }
 }
 
 #[test]

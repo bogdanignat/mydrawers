@@ -7,46 +7,22 @@ use std::time::Duration;
 use common::{
     TestApp,
     mcp::{LEGACY, message, token},
+    slow::{self, response},
 };
-use mydrawers::{app, repo::mcp_tokens};
+use mydrawers::repo::mcp_tokens;
 use rmcp::serde_json::json;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
-    time::{Instant, pause, timeout},
+    io::AsyncWriteExt,
+    net::TcpStream,
+    time::{Instant, pause},
 };
 
-/// Longer than the server waits for a body.
-const DEADLINE: Duration = Duration::from_secs(60);
-
-/// Sends only the headers, and returns when the server asks for the body: it has accepted the token.
 async fn send_headers(test: &TestApp, token: &str, body_length: usize) -> TcpStream {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let router = app(test.state.clone());
-    tokio::spawn(async { axum::serve(listener, router).await });
-
-    let mut stream = TcpStream::connect(address).await.unwrap();
     let headers = format!(
-        "POST /mcp HTTP/1.1\r\nHost: localhost:8080\r\nConnection: close\r\n\
-         Authorization: Bearer {token}\r\nAccept: application/json, text/event-stream\r\n\
-         Content-Type: application/json\r\nContent-Length: {body_length}\r\n\
-         Expect: 100-continue\r\n\r\n"
+        "POST /mcp HTTP/1.1\r\nHost: localhost:8080\r\nAuthorization: Bearer {token}\r\n\
+         Accept: application/json, text/event-stream\r\nContent-Type: application/json\r\n"
     );
-    stream.write_all(headers.as_bytes()).await.unwrap();
-    let expected = b"HTTP/1.1 100 Continue\r\n\r\n";
-    let mut answer = vec![0; expected.len()];
-    let read = timeout(DEADLINE, stream.read_exact(&mut answer)).await;
-    read.unwrap().unwrap();
-    assert_eq!(answer, expected);
-    stream
-}
-
-async fn response(mut stream: TcpStream) -> String {
-    let mut response = String::new();
-    let read = timeout(DEADLINE, stream.read_to_string(&mut response)).await;
-    read.unwrap().unwrap();
-    response
+    slow::send_headers(test, &headers, body_length).await
 }
 
 #[tokio::test]
@@ -83,5 +59,6 @@ async fn body_that_does_not_arrive_is_given_up() {
     let asked = Instant::now();
     let response = response(stream).await;
     assert!(response.starts_with("HTTP/1.1 408 "), "{response}");
+    assert!(response.ends_with("\r\nThis request could not be read."));
     assert!(asked.elapsed() > Duration::from_secs(29));
 }

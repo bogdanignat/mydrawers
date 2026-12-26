@@ -18,9 +18,9 @@
 {% if notes.is_empty() %}
 <p class="py-10 text-center text-muted">There are no notes here.</p>
 {% else %}
-<ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+<ul class="divide-y divide-line rounded-xl border border-line bg-surface">
   {% for note in notes %}
-  <li class="relative px-4 py-3 hover:bg-hover">{{ notes::row(note, shell.user_id) }}</li>
+  <li class="relative px-4 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-hover">{{ notes::row(note, shell.user_id) }}</li>
   {% endfor %}
 </ul>
 {% endif %}

@@ -26,6 +26,8 @@ pub struct Config {
     pub mcp_token: Option<Secret>,
     /// Sign-in with Google is offered only when this is set.
     pub google: Option<GoogleConfig>,
+    /// Lets OAuth clients register themselves, for those that have no metadata document.
+    pub oauth_dcr: bool,
     /// Litestream replicates the database and runs its checkpoints.
     pub litestream: bool,
 }
@@ -69,6 +71,8 @@ pub enum ConfigError {
     InvalidClientIpHeader(String),
     #[error("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither")]
     IncompleteGoogle,
+    #[error("MYDRAWERS_OAUTH_DCR: `{0}` is neither true nor false")]
+    InvalidOauthDcr(String),
 }
 
 impl Config {
@@ -105,6 +109,7 @@ impl Config {
             admin_password: read_exact("MYDRAWERS_ADMIN_PASSWORD")?.map(Secret::new),
             mcp_token: read("MYDRAWERS_TOKEN")?.map(Secret::new),
             google: parse_google(read("GOOGLE_CLIENT_ID")?, read("GOOGLE_CLIENT_SECRET")?)?,
+            oauth_dcr: parse_oauth_dcr(read("MYDRAWERS_OAUTH_DCR")?)?,
             // Not trimmed: the container's entrypoint also counts any non-empty value as set.
             litestream: read_exact("LITESTREAM_BUCKET")?.is_some(),
         })
@@ -112,6 +117,11 @@ impl Config {
 
     pub fn is_https(&self) -> bool {
         is_https(&self.public_url)
+    }
+
+    /// The address that users give to their MCP client, and the resource that OAuth protects.
+    pub fn mcp_url(&self) -> String {
+        format!("{}/mcp", self.public_url)
     }
 }
 
@@ -189,7 +199,15 @@ fn parse_google(
     }
 }
 
-fn is_loopback(host: Option<Host<&str>>) -> bool {
+fn parse_oauth_dcr(value: Option<String>) -> Result<bool, ConfigError> {
+    match value.as_deref() {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(other) => Err(ConfigError::InvalidOauthDcr(other.to_owned())),
+    }
+}
+
+pub fn is_loopback(host: Option<Host<&str>>) -> bool {
     match host {
         Some(Host::Domain(name)) => name == "localhost",
         Some(Host::Ipv4(ip)) => ip == Ipv4Addr::LOCALHOST,

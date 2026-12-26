@@ -70,6 +70,8 @@ async fn refused_changes_say_why() {
     assert!(page.contains("name=\"name\" type=\"text\" autocomplete=\"off\" value=\"work\""));
     let path = format!("/folders/{work}");
     refused(format!("{path}/rename"), &[("name", "")], "folder name").await;
-    refused(format!("{path}/move"), &[("parent", &old)], "into itself").await;
+    let page = refused(format!("{path}/move"), &[("parent", &old)], "into itself").await;
+    // Nor is it offered.
+    assert!(!page.contains(&format!("<option value=\"{old}\"")));
     refused(format!("{path}/delete"), &[], "Only an empty folder").await;
 }

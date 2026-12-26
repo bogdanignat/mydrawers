@@ -6,7 +6,7 @@ use crate::{
     auth::{input, password},
     config::Config,
     db,
-    repo::{login_attempts, mcp_tokens, sessions, users},
+    repo::{login_attempts, mcp_tokens, oauth_grants, sessions, users},
     secret::Secret,
 };
 
@@ -27,6 +27,7 @@ pub async fn reset_password(config: &Config, email: &str) -> anyhow::Result<Secr
         .ok_or_else(|| anyhow!("no user has the email {email}"))?;
     sessions::delete_for_user(&mut *tx, &user_id).await?;
     mcp_tokens::revoke_all(&mut *tx, &user_id).await?;
+    oauth_grants::revoke_all(&mut *tx, &user_id).await?;
     login_attempts::delete_for_email(&mut *tx, &email).await?;
     tx.commit().await?;
     db.close().await;

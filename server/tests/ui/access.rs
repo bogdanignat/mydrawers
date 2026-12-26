@@ -40,7 +40,7 @@ async fn anonymous_visitors_are_sent_to_sign_in() {
         assert!(text(response).await.is_empty());
     }
 
-    let mut forms = note_forms(&note.info.id);
+    let mut forms = note_forms(&note.info.id, "1");
     for path in [
         "/notes/new",
         "/folders",
@@ -69,7 +69,13 @@ async fn an_expired_search_comes_back_after_signing_in() {
 #[tokio::test]
 async fn private_notes_of_others_do_not_exist() {
     let site = Site::new().await;
+    let family = &site.family;
     let id = site.private().await.info.id;
+    family.write(&family.owner, &id, "Secret 2").await.unwrap();
+    // The pages exist, the earlier version included.
+    for path in note_pages(&id) {
+        site.page(&path, &site.owner).await;
+    }
     for cookie in [&site.member, &site.admin] {
         for (path, unknown) in note_pages(&id).iter().zip(note_pages(UNKNOWN)) {
             let response = site.get(path, cookie).await;
@@ -77,7 +83,8 @@ async fn private_notes_of_others_do_not_exist() {
             let page = text(response).await;
             assert_eq!(page, text(site.get(&unknown, cookie).await).await, "{path}");
         }
-        for ((path, fields), (unknown, _)) in note_forms(&id).iter().zip(note_forms(UNKNOWN)) {
+        let unknown = note_forms(UNKNOWN, "2");
+        for ((path, fields), (unknown, _)) in note_forms(&id, "2").iter().zip(unknown) {
             let response = site.post(path, cookie, fields).await;
             assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
             let page = text(response).await;
@@ -92,11 +99,13 @@ async fn private_notes_of_others_do_not_exist() {
             assert!(!site.page(path, cookie).await.contains("Diary"), "{path}");
         }
     }
-    let family = &site.family;
     let note = service::read(family.db(), &family.owner, &id)
         .await
         .unwrap();
-    assert_eq!((note.info.version, note.content_md.as_str()), (1, "Secret"));
+    assert_eq!(
+        (note.info.version, note.content_md.as_str()),
+        (2, "Secret 2")
+    );
 }
 
 #[tokio::test]
@@ -141,8 +150,10 @@ async fn folders_of_others_do_not_exist() {
 #[tokio::test]
 async fn forms_of_other_sites_change_nothing() {
     let site = Site::new().await;
+    let family = &site.family;
     let id = site.shared().await.info.id;
-    for (path, fields) in note_forms(&id) {
+    family.write(&family.owner, &id, "Soup 2").await.unwrap();
+    for (path, fields) in note_forms(&id, "2") {
         let mut request = form(&path, &fields);
         let headers = request.headers_mut();
         headers.insert(header::COOKIE, site.owner.parse().unwrap());
@@ -150,11 +161,10 @@ async fn forms_of_other_sites_change_nothing() {
         let response = site.family.app.send(request).await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
     }
-    let family = &site.family;
     let note = service::read(family.db(), &family.owner, &id)
         .await
         .unwrap();
-    assert_eq!(note.info.version, 1);
+    assert_eq!(note.info.version, 2);
 }
 
 #[tokio::test]

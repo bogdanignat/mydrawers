@@ -14,9 +14,9 @@ use crate::{
     AppState,
     error::AppError,
     notes::{
-        Error,
+        self, Error,
         access::Operation,
-        model::{Actor, ContentUpdate, NewNote, Note, NoteUpdate, Visibility},
+        model::{Actor, Note},
         service,
     },
     pages::{render, shell::Shell},
@@ -32,6 +32,17 @@ struct EditPage {
     error: Option<String>,
     /// What someone else saved in the meantime.
     current: Option<Note>,
+    /// Where the note is now, if the owner has to know.
+    current_folder: Option<String>,
+}
+
+/// Typing in the search field must not replace a form with unsaved text.
+async fn shell(state: &AppState, actor: &Actor) -> notes::Result<Shell> {
+    let shell = Shell::load(&state.db, actor, "").await?;
+    Ok(Shell {
+        live_search: false,
+        ..shell
+    })
 }
 
 #[derive(Deserialize)]
@@ -47,7 +58,7 @@ pub async fn new(
 ) -> Result<Response, AppError> {
     let Query(query) = query?;
     render(&EditPage {
-        shell: Shell::load(&state.db, &actor, "").await?,
+        shell: shell(&state, &actor).await?,
         form: NoteForm {
             folder: Some(query.folder),
             ..NoteForm::default()
@@ -55,6 +66,7 @@ pub async fn new(
         note_id: None,
         error: None,
         current: None,
+        current_folder: None,
     })
 }
 
@@ -64,14 +76,11 @@ pub async fn create(
     form: Result<Form<NoteForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let Form(form) = form?;
-    let note = NewNote {
-        title: form.title.clone(),
-        content_md: form.content(),
-        folder_id: form.folder.as_deref().and_then(chosen).map(str::to_owned),
-        visibility: Visibility::Private,
-        tags: form.tags(),
+    let created = match form.new_note() {
+        Ok(note) => service::create(&state.db, &actor, note).await,
+        Err(error) => Err(error),
     };
-    let error = match service::create(&state.db, &actor, note).await {
+    let error = match created {
         Ok(note) => return Ok(back_to(&note.info)),
         Err(Error::NotFound) => "This folder does not exist anymore.",
         Err(Error::Invalid(error)) => error,
@@ -88,18 +97,21 @@ pub async fn show(
 ) -> Result<Response, AppError> {
     let note = service::read(&state.db, &actor, &id).await?;
     let has_folder = allows(&actor, &note.info, Operation::Move);
+    let folder = note.info.folder_id.clone().unwrap_or_default();
     render(&EditPage {
-        shell: Shell::load(&state.db, &actor, "").await?,
+        shell: shell(&state, &actor).await?,
         form: NoteForm {
             tags: note.info.tags().join(", "),
             title: note.info.title,
             content: note.content_md,
-            folder: has_folder.then(|| note.info.folder_id.unwrap_or_default()),
+            folder: has_folder.then(|| folder.clone()),
+            original_folder: folder,
             expected_version: note.info.version,
         },
         note_id: Some(note.info.id),
         error: None,
         current: None,
+        current_folder: None,
     })
 }
 
@@ -109,36 +121,29 @@ pub async fn save(
     Segments(id): Segments<String>,
     form: Result<Form<NoteForm>, FormRejection>,
 ) -> Result<Response, AppError> {
-    let Form(mut form) = form?;
-    let update = NoteUpdate {
-        title: Some(form.title.clone()),
-        content: Some(ContentUpdate::Whole(form.content())),
-        tags: Some(form.tags()),
-    };
-    let updated = service::update(&state.db, &actor, &id, form.expected_version, update).await;
-    let note = match updated {
-        Ok(note) => note,
-        Err(Error::Conflict { .. }) => return conflict(&state, &actor, &id, form).await,
-        Err(Error::Invalid(error)) => {
-            let status = StatusCode::UNPROCESSABLE_ENTITY;
-            return refuse(&state, &actor, status, form, Some(id), error).await;
+    let Form(form) = form?;
+    let folder = form.folder.as_deref().map(chosen);
+    let saved = match form.update() {
+        Ok(update) => {
+            let expected = form.expected_version;
+            service::save(&state.db, &actor, &id, expected, update, folder).await
         }
-        Err(Error::NotFound) => return gone(&state, &actor, form).await,
+        Err(error) => Err(error),
+    };
+    let error = match saved {
+        Ok(note) => return Ok(back_to(&note.info)),
+        Err(Error::Conflict { .. }) => return conflict(&state, &actor, &id, form).await,
+        Err(Error::Invalid(error)) => error,
+        // Either the note or the folder.
+        Err(Error::NotFound) => match service::read(&state.db, &actor, &id).await {
+            Ok(_) => "This folder does not exist anymore.",
+            Err(Error::NotFound) => return gone(&state, &actor, form).await,
+            Err(error) => return Err(error.into()),
+        },
         Err(error) => return Err(error.into()),
     };
-    let Some(folder) = &form.folder else {
-        return Ok(back_to(&note.info));
-    };
-    match service::move_to(&state.db, &actor, &id, chosen(folder)).await {
-        Ok(note) => Ok(back_to(&note.info)),
-        Err(Error::NotFound) => {
-            form.expected_version = note.info.version;
-            let status = StatusCode::UNPROCESSABLE_ENTITY;
-            let error = "The text was saved, but this folder does not exist anymore.";
-            refuse(&state, &actor, status, form, Some(id), error).await
-        }
-        Err(error) => Err(error.into()),
-    }
+    let status = StatusCode::UNPROCESSABLE_ENTITY;
+    refuse(&state, &actor, status, form, Some(id), error).await
 }
 
 /// Shows both versions; saving again replaces the one shown as current.
@@ -154,12 +159,20 @@ async fn conflict(
         Err(error) => return Err(error.into()),
     };
     form.expected_version = current.info.version;
+    let shell = shell(state, actor).await?;
+    let folder_id = current.info.folder_id.as_deref().unwrap_or_default();
+    let tell_folder = allows(actor, &current.info, Operation::Move) && form.follow_move(folder_id);
+    let current_folder = tell_folder.then(|| {
+        let folder = shell.folders.iter().find(|folder| folder.id == folder_id);
+        folder.map_or("none".to_owned(), |folder| folder.path.clone())
+    });
     let page = render(&EditPage {
-        shell: Shell::load(&state.db, actor, "").await?,
+        shell,
         form,
         note_id: Some(current.info.id.clone()),
         error: Some("Your changes are not saved: the note was changed in the meantime.".to_owned()),
         current: Some(current),
+        current_folder,
     })?;
     Ok((StatusCode::CONFLICT, page).into_response())
 }
@@ -183,11 +196,12 @@ async fn refuse(
     error: &str,
 ) -> Result<Response, AppError> {
     let page = render(&EditPage {
-        shell: Shell::load(&state.db, actor, "").await?,
+        shell: shell(state, actor).await?,
         form,
         note_id,
         error: Some(error.to_owned()),
         current: None,
+        current_folder: None,
     })?;
     Ok((status, page).into_response())
 }

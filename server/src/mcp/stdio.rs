@@ -5,7 +5,7 @@ use rmcp::{ServiceExt, service::ServerInitializeError, transport::stdio_pipes};
 
 use super::{caller::CallerSource, server::Server};
 use crate::{
-    auth::bearer,
+    auth::mcp_token,
     config::{Config, Module},
     db,
 };
@@ -22,9 +22,10 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     ensure!(path.exists(), "there is no database at {}", path.display());
 
     let db = db::open(path).await?;
-    let identity = bearer::identify(&db, token.expose()).await?;
+    // Not `bearer::identify`: OAuth access tokens are only for the HTTP address they were issued for.
+    let accepted = mcp_token::authenticate(&db, token.expose()).await?;
     ensure!(
-        identity.is_some(),
+        accepted.is_some(),
         "the token in MYDRAWERS_TOKEN is not valid"
     );
     let server = Server::new(db.clone(), CallerSource::Token(token));

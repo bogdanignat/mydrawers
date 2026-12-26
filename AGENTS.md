@@ -17,11 +17,15 @@ One Rust binary, one SQLite file, one container.
 - `server/src/config.rs`: all `MYDRAWERS_*` variables, `GOOGLE_CLIENT_ID` and
   `GOOGLE_CLIENT_SECRET`, parsed once at startup into a typed struct.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
+- `server/src/oauth/`: the OAuth authorization server for `/mcp` (metadata, clients, consent, tokens).
 - `server/src/security.rs`: security headers, applied to every response.
 - `server/src/pages/`: the web pages, on top of the services. `ui/templates/ui.html`: their shared components.
 - `server/tests/`: integration tests.
 - `ui/templates/`, `ui/styles/app.css`: sources. `ui/static/` is embedded in the binary;
   `ui/static/app.css` is generated and not committed.
+- `ui/mcp-apps/`: the page that shows a note in the chat, one file in the binary. To try it without
+  a chat: `python3 -m http.server 8099 --bind 127.0.0.1 --directory ui/mcp-apps`, then open
+  `http://127.0.0.1:8099/dev-host.html`.
 - `docker/`: entrypoint and Litestream config of the image. `docs/litestream.md`: backup and restore.
 - `cloudflare/`: Worker that runs the image on Cloudflare Containers. `docs/cloudflare.md`: deploy steps.
 
@@ -60,6 +64,8 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
 - MCP (`server/src/mcp/`) only translates between clients and the notes service. Tokens become an
   identity only in `auth::bearer::identify`, scopes are checked only in `Caller::may_use`: a tool
   without `read_only_hint = true` needs `notes:write`.
+- OAuth clients are never trusted: only an approval on the consent page gives access, a request that is
+  not valid gets a page and never a redirect, and addresses from clients are read only with `oauth::fetch`.
 - Modules stay small, under about 200 lines, with one responsibility.
 - UI texts, code, comments and docs are in English.
 - Dependencies: add only what is used, prefer releases older than 7 days, commit `Cargo.lock`.

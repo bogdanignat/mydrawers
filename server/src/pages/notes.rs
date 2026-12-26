@@ -14,8 +14,9 @@ mod trash;
 
 use axum::{
     Router,
-    extract::{DefaultBodyLimit, FromRequestParts},
+    extract::FromRequestParts,
     http::request::Parts,
+    middleware,
     routing::{get, post},
 };
 
@@ -23,6 +24,7 @@ use super::Segments;
 use crate::{
     AppState,
     auth::extract::CurrentUser,
+    body,
     error::AppError,
     notes::{
         access::{self, Operation},
@@ -32,15 +34,19 @@ use crate::{
 };
 
 /// Enough for the longest content when all of it is line breaks, each sent as `%0D%0A`.
+/// Axum's own limit for a form is the same.
 const EDITOR_LIMIT: usize = 2 * 1024 * 1024;
 
-pub fn routes() -> Router<AppState> {
-    let editor = Router::new()
+/// The pages with the text of a note in their form.
+pub fn editor_routes() -> Router<AppState> {
+    Router::new()
         .route("/notes/new", get(edit::new).post(edit::create))
         .route("/notes/{id}/edit", get(edit::show).post(edit::save))
-        .route_layer(DefaultBodyLimit::max(EDITOR_LIMIT));
+        .route_layer(middleware::map_request_with_state(EDITOR_LIMIT, body::read))
+}
+
+pub fn routes() -> Router<AppState> {
     Router::new()
-        .merge(editor)
         .route("/", get(list::show))
         .route("/search", get(search::show))
         .route("/export", get(files::export))

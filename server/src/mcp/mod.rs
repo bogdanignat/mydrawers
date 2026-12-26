@@ -2,6 +2,7 @@
 
 mod caller;
 pub mod http;
+mod note_view;
 mod resources;
 mod server;
 pub mod stdio;

@@ -15,3 +15,4 @@ mod members;
 mod reading;
 mod settings;
 mod site;
+mod slow_forms;

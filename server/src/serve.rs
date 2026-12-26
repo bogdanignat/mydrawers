@@ -8,7 +8,7 @@ use tokio::{
     time::sleep,
 };
 
-use crate::{AppState, app, auth::bootstrap, config::Config, db, repo::oauth_states};
+use crate::{AppState, app, auth::bootstrap, config::Config, db, oauth::fetch, repo::oauth_states};
 
 /// How long open requests may take to finish after a stop signal.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
@@ -31,6 +31,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let state = AppState {
         config: Arc::new(config),
         db: db.clone(),
+        fetch_document: fetch::from_internet(),
     };
     let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
     let server = axum::serve(listener, service).with_graceful_shutdown(async move {
