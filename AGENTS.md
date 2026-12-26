@@ -30,6 +30,8 @@ docker compose -f docker-compose.dev.yml run --rm dev scripts/check.sh
 docker compose -f docker-compose.dev.yml run --rm --workdir /work/server dev cargo fmt
 # Production image
 docker compose up --build
+# New random password for a user, printed once
+docker compose exec mydrawers mydrawers admin reset-password --email <email>
 ```
 
 ## Rules
@@ -39,7 +41,10 @@ docker compose up --build
 - One application: no abstract core and no module registry. Optional parts are a plain
   `if config.modules.contains(...)`; an unknown module name stops the startup.
 - No important state in memory: the container can be stopped at any time and scaled to zero.
-- SQL lives only in repositories.
+- SQL lives only in repositories (`server/src/repo/`) and migrations. Transactions that write start
+  with `db::begin_write`. A released migration is never edited; add a new one.
+- Routes that use the session cookie go in `browser_routes`, behind the CSRF check; the others go
+  directly in `app`.
 - Modules stay small, under about 200 lines, with one responsibility.
 - UI texts, code, comments and docs are in English.
 - Dependencies: add only what is used, prefer releases older than 7 days, commit `Cargo.lock`.

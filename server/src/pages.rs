@@ -1,23 +1,23 @@
+pub mod login;
+pub mod setup;
+
 use askama::Template;
-use axum::{
-    http::StatusCode,
-    response::{Html, IntoResponse, Response},
-};
+use axum::response::{Html, IntoResponse, Response};
+
+use crate::{auth::extract::CurrentUser, error::AppError};
 
 #[derive(Template)]
 #[template(path = "home.html")]
-struct Home;
-
-pub async fn home() -> Response {
-    render(&Home)
+struct Home {
+    user_name: String,
 }
 
-fn render(template: &impl Template) -> Response {
-    match template.render() {
-        Ok(html) => Html(html).into_response(),
-        Err(error) => {
-            tracing::error!(%error, "template rendering failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+pub async fn home(CurrentUser(user): CurrentUser) -> Result<Response, AppError> {
+    render(&Home {
+        user_name: user.name,
+    })
+}
+
+fn render(template: &impl Template) -> Result<Response, AppError> {
+    Ok(Html(template.render()?).into_response())
 }

@@ -1,0 +1,41 @@
+use sqlx::SqlitePool;
+
+use super::{input, password, rate_limit, session};
+use crate::{repo::users, secret::Secret};
+
+pub enum Outcome {
+    /// Carries the token of the new session.
+    SignedIn(Secret),
+    /// Deliberately without a reason.
+    Refused,
+    Limited {
+        retry_after: i64,
+    },
+}
+
+pub async fn login(
+    db: &SqlitePool,
+    email: &str,
+    password: &Secret,
+    ip: &str,
+) -> anyhow::Result<Outcome> {
+    // No account can have an invalid email, so refusing it early reveals nothing.
+    let Ok(email) = input::email(email) else {
+        return Ok(Outcome::Refused);
+    };
+    if let Some(retry_after) = rate_limit::reserve(db, &email, ip).await? {
+        return Ok(Outcome::Limited { retry_after });
+    }
+
+    let account = users::find_password(db, &email).await?;
+    let stored_hash = account.as_ref().map(|(_, hash)| hash.as_str());
+    let verified = password::verify(password.expose(), stored_hash).await?;
+    let Some((user_id, password_hash)) = account.filter(|_| verified) else {
+        return Ok(Outcome::Refused);
+    };
+    let Some(token) = session::create(db, &user_id, Some(&password_hash)).await? else {
+        return Ok(Outcome::Refused);
+    };
+    rate_limit::forgive(db, &email, ip).await?;
+    Ok(Outcome::SignedIn(token))
+}

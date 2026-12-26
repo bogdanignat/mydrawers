@@ -1,0 +1,32 @@
+//! Commands for whoever has access to the server itself; they also work while it is running.
+
+use anyhow::{anyhow, ensure};
+
+use crate::{
+    auth::{input, password},
+    config::Config,
+    db,
+    repo::{mcp_tokens, sessions, users},
+    secret::Secret,
+};
+
+/// Returns the new random password. Everything opened with the old one stops working.
+pub async fn reset_password(config: &Config, email: &str) -> anyhow::Result<Secret> {
+    let path = &config.database_path;
+    // Opening it would create an empty database.
+    ensure!(path.exists(), "there is no database at {}", path.display());
+    let email = input::email(email).map_err(|reason| anyhow!(reason))?;
+    let new_password = Secret::random("")?;
+    let password_hash = password::hash(new_password.expose()).await?;
+
+    let db = db::open(path).await?;
+    let mut tx = db::begin_write(&db).await?;
+    let user_id = users::set_password(&mut *tx, &email, &password_hash)
+        .await?
+        .ok_or_else(|| anyhow!("no user has the email {email}"))?;
+    sessions::delete_for_user(&mut *tx, &user_id).await?;
+    mcp_tokens::revoke_all(&mut *tx, &user_id).await?;
+    tx.commit().await?;
+    db.close().await;
+    Ok(new_password)
+}

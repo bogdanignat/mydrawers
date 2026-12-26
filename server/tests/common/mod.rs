@@ -1,0 +1,133 @@
+//! The real router on a temporary database file.
+#![allow(dead_code)] // Every test binary uses only some of these helpers.
+
+use std::{env::VarError, net::SocketAddr, sync::Arc};
+
+use axum::{
+    body::{Body, to_bytes},
+    extract::ConnectInfo,
+    http::{Request, header},
+    response::Response,
+};
+use mydrawers::{
+    AppState, app,
+    auth::password,
+    config::Config,
+    db,
+    repo::users::{self, Role},
+};
+use tempfile::TempDir;
+use tower::ServiceExt;
+use url::form_urlencoded::Serializer;
+
+pub const EMAIL: &str = "ana@example.com";
+pub const PASSWORD: &str = "correct horse battery";
+pub const HTTPS: &[(&str, &str)] = &[
+    ("MYDRAWERS_PUBLIC_URL", "https://notes.example.com"),
+    ("MYDRAWERS_CLIENT_IP_HEADER", "none"),
+];
+
+pub struct TestApp {
+    pub state: AppState,
+    pub user_id: String,
+    _directory: TempDir,
+}
+
+pub fn config(vars: &[(&str, &str)]) -> Config {
+    Config::from_env(|name| {
+        let var = vars.iter().find(|(key, _)| *key == name);
+        var.map(|(_, value)| value.to_string())
+            .ok_or(VarError::NotPresent)
+    })
+    .unwrap()
+}
+
+impl TestApp {
+    pub async fn without_users(vars: &[(&str, &str)]) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let db = db::open(&directory.path().join("test.db")).await.unwrap();
+        Self {
+            state: AppState {
+                config: Arc::new(config(vars)),
+                db,
+            },
+            user_id: String::new(),
+            _directory: directory,
+        }
+    }
+
+    /// With one admin who signs in with `EMAIL` and `PASSWORD`.
+    pub async fn with(vars: &[(&str, &str)]) -> Self {
+        let mut app = Self::without_users(vars).await;
+        let hash = password::hash(PASSWORD).await.unwrap();
+        app.user_id = users::insert(&app.state.db, EMAIL, "Ana <3", Role::Admin, &hash)
+            .await
+            .unwrap();
+        app
+    }
+
+    pub async fn new() -> Self {
+        Self::with(&[]).await
+    }
+
+    pub async fn send(&self, mut request: Request<Body>) -> Response {
+        if request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .is_none()
+        {
+            let peer = SocketAddr::from(([192, 0, 2, 1], 50000));
+            request.extensions_mut().insert(ConnectInfo(peer));
+        }
+        app(self.state.clone()).oneshot(request).await.unwrap()
+    }
+
+    pub async fn get(&self, path: &str, cookie: &str) -> Response {
+        let request = Request::get(path).header(header::COOKIE, cookie);
+        self.send(request.body(Body::empty()).unwrap()).await
+    }
+
+    pub async fn post(&self, path: &str, fields: &[(&str, &str)]) -> Response {
+        self.send(form(path, fields)).await
+    }
+
+    pub async fn login(&self, email: &str, password: &str) -> Response {
+        self.post("/login", &[("email", email), ("password", password)])
+            .await
+    }
+
+    /// Signs in and returns the `name=value` part of the session cookie.
+    pub async fn session(&self) -> String {
+        let response = self.login(EMAIL, PASSWORD).await;
+        let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+        cookie.split(';').next().unwrap().to_owned()
+    }
+
+    pub async fn execute(&self, sql: &'static str) {
+        sqlx::query(sql).execute(&self.state.db).await.unwrap();
+    }
+
+    pub async fn number(&self, sql: &'static str) -> i64 {
+        let query = sqlx::query_scalar(sql);
+        query.fetch_one(&self.state.db).await.unwrap()
+    }
+}
+
+/// A form sent by the app's own page.
+pub fn form(path: &str, fields: &[(&str, &str)]) -> Request<Body> {
+    let body = Serializer::new(String::new()).extend_pairs(fields).finish();
+    Request::post(path)
+        .header("sec-fetch-site", "same-origin")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(body.into())
+        .unwrap()
+}
+
+pub fn location(response: &Response) -> &str {
+    response.headers()[header::LOCATION].to_str().unwrap()
+}
+
+pub async fn text(response: Response) -> String {
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    String::from_utf8(bytes.to_vec()).unwrap()
+}

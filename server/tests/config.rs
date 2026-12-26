@@ -3,14 +3,23 @@ use std::{env::VarError, ffi::OsString, path::Path};
 use mydrawers::config::{Config, ConfigError, Module};
 
 fn config_with(name: &str, value: &str) -> Result<Config, ConfigError> {
-    Config::from_env(|key| match key == name {
-        true => Ok(value.to_owned()),
-        false => Err(VarError::NotPresent),
+    config_with_all(&[(name, value)])
+}
+
+fn config_with_all(vars: &[(&str, &str)]) -> Result<Config, ConfigError> {
+    Config::from_env(|name| {
+        let var = vars.iter().find(|(key, _)| *key == name);
+        var.map(|(_, value)| value.to_string())
+            .ok_or(VarError::NotPresent)
     })
 }
 
 fn public_url(value: &str) -> Result<String, ConfigError> {
-    config_with("MYDRAWERS_PUBLIC_URL", value).map(|config| config.public_url)
+    config_with_all(&[
+        ("MYDRAWERS_PUBLIC_URL", value),
+        ("MYDRAWERS_CLIENT_IP_HEADER", "none"),
+    ])
+    .map(|config| config.public_url)
 }
 
 #[test]
@@ -21,6 +30,9 @@ fn defaults_apply_when_nothing_is_set() {
     assert_eq!(config.bind.to_string(), "0.0.0.0:8080");
     assert_eq!(config.database_path, Path::new("/data/mydrawers.db"));
     assert_eq!(config.public_url, "http://localhost:8080");
+    assert_eq!(config.client_ip_header, None);
+    assert!(config.admin_email.is_none() && config.admin_password.is_none());
+    assert!(!config.litestream);
 }
 
 #[test]
@@ -81,4 +93,40 @@ fn invalid_public_url_is_rejected() {
         assert!(matches!(error, ConfigError::InvalidPublicUrl(_)));
         assert!(!error.to_string().contains("secret"));
     }
+}
+
+#[test]
+fn https_requires_a_decision_about_the_client_ip_header() {
+    let https = ("MYDRAWERS_PUBLIC_URL", "https://notes.example.com");
+    let header = |value| config_with_all(&[https, ("MYDRAWERS_CLIENT_IP_HEADER", value)]);
+
+    for missing in [config_with_all(&[https]), header("")] {
+        assert_eq!(missing.unwrap_err(), ConfigError::MissingClientIpHeader);
+    }
+    assert_eq!(header("none").unwrap().client_ip_header, None);
+    let name = header("CF-Connecting-IP").unwrap().client_ip_header;
+    assert_eq!(name.unwrap(), "cf-connecting-ip");
+    let error = header("not a header").unwrap_err();
+    assert_eq!(
+        error,
+        ConfigError::InvalidClientIpHeader("not a header".to_owned())
+    );
+}
+
+#[test]
+fn admin_password_keeps_its_spaces_and_stays_out_of_debug() {
+    let config = config_with("MYDRAWERS_ADMIN_PASSWORD", " with spaces ").unwrap();
+    assert!(!format!("{config:?}").contains("with spaces"));
+    assert_eq!(config.admin_password.unwrap().expose(), " with spaces ");
+    let empty = config_with("MYDRAWERS_ADMIN_PASSWORD", "").unwrap();
+    assert!(empty.admin_password.is_none());
+}
+
+#[test]
+fn litestream_is_on_or_off() {
+    let litestream = |value| config_with("MYDRAWERS_LITESTREAM", value);
+    assert!(litestream("1").unwrap().litestream);
+    assert!(!litestream("0").unwrap().litestream);
+    let error = litestream("yes").unwrap_err();
+    assert_eq!(error, ConfigError::InvalidLitestream("yes".to_owned()));
 }

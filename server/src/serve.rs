@@ -1,4 +1,4 @@
-use std::{io, sync::Arc, time::Duration};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use tokio::{
     net::TcpListener,
@@ -8,24 +8,30 @@ use tokio::{
     time::sleep,
 };
 
-use crate::{AppState, app, config::Config};
+use crate::{AppState, app, auth::bootstrap, config::Config, db};
 
 /// How long open requests may take to finish after a stop signal.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
-pub async fn run(config: Config) -> io::Result<()> {
+pub async fn run(config: Config) -> anyhow::Result<()> {
     // Before anything else: as PID 1, a signal without a handler is ignored by the kernel.
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let (stop, stopping) = oneshot::channel();
 
+    let db = db::open(&config.database_path).await?;
+    bootstrap::run(&db, &config).await?;
+
     let listener = TcpListener::bind(config.bind).await?;
     tracing::info!("listening on {}", listener.local_addr()?);
 
+    let litestream = config.litestream;
     let state = AppState {
         config: Arc::new(config),
+        db: db.clone(),
     };
-    let server = axum::serve(listener, app(state)).with_graceful_shutdown(async move {
+    let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
+    let server = axum::serve(listener, service).with_graceful_shutdown(async move {
         select! {
             _ = terminate.recv() => {}
             _ = interrupt.recv() => {}
@@ -39,11 +45,13 @@ pub async fn run(config: Config) -> io::Result<()> {
         sleep(DRAIN_TIMEOUT).await;
     };
 
-    select! {
+    let result = select! {
         result = server => result,
         () = drain_deadline => {
             tracing::warn!("closing connections that are still open");
             Ok(())
         }
-    }
+    };
+    db::close(&db, litestream).await;
+    Ok(result?)
 }

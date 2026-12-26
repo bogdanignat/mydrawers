@@ -1,0 +1,105 @@
+mod common;
+
+use common::{EMAIL, TestApp};
+use mydrawers::{
+    auth::{
+        mcp_token::{authenticate, create, list, revoke},
+        scopes::{Scope, Scopes},
+    },
+    db::now,
+    repo::users::{self, Role},
+};
+
+async fn is_accepted(app: &TestApp, token: &str) -> bool {
+    authenticate(&app.state.db, token).await.unwrap().is_some()
+}
+
+async fn new_token(app: &TestApp, expires_at: Option<i64>) -> (String, String) {
+    let scopes = Scopes::default();
+    let created = create(&app.state.db, &app.user_id, "Laptop", &scopes, expires_at).await;
+    let (id, token) = created.unwrap();
+    (id, token.expose().to_owned())
+}
+
+#[tokio::test]
+async fn new_token_identifies_its_user_and_is_stored_only_as_a_hash() {
+    let app = TestApp::new().await;
+    let (id, token) = new_token(&app, None).await;
+    assert_eq!(token.len(), "mdr_".len() + 43);
+
+    let (user, scopes) = authenticate(&app.state.db, &token).await.unwrap().unwrap();
+    assert_eq!(user.email, EMAIL);
+    assert!(scopes.allows(Scope::NotesRead));
+    assert!(!scopes.allows(Scope::NotesWrite));
+
+    let tokens = list(&app.state.db, &app.user_id).await.unwrap();
+    assert_eq!(tokens.len(), 1);
+    assert_eq!((&tokens[0].id, tokens[0].name.as_str()), (&id, "Laptop"));
+    assert_eq!(tokens[0].token_prefix, token[..10]);
+    assert_eq!(tokens[0].scopes, "notes:read");
+    assert!(!format!("{tokens:?}").contains(&token));
+    for guess in ["", "mdr_", &token[..46]] {
+        assert!(!is_accepted(&app, guess).await);
+    }
+}
+
+#[tokio::test]
+async fn expired_tokens_and_disabled_users_are_refused() {
+    let app = TestApp::new().await;
+    let (_, expired) = new_token(&app, Some(now())).await;
+    assert!(!is_accepted(&app, &expired).await);
+
+    let (_, valid) = new_token(&app, Some(now() + 60)).await;
+    assert!(is_accepted(&app, &valid).await);
+    app.execute("UPDATE users SET disabled_at = 1").await;
+    assert!(!is_accepted(&app, &valid).await);
+}
+
+#[tokio::test]
+async fn only_the_owner_can_revoke() {
+    let app = TestApp::new().await;
+    let db = &app.state.db;
+    let (id, token) = new_token(&app, None).await;
+    let other = users::insert(db, "ion@example.com", "Ion", Role::Admin, "hash").await;
+    let other = other.unwrap();
+
+    assert!(list(db, &other).await.unwrap().is_empty());
+    assert!(!revoke(db, &other, &id).await.unwrap());
+    assert!(is_accepted(&app, &token).await);
+
+    assert!(revoke(db, &app.user_id, &id).await.unwrap());
+    assert!(!is_accepted(&app, &token).await);
+    assert!(!revoke(db, &app.user_id, &id).await.unwrap());
+}
+
+#[tokio::test]
+async fn last_use_is_written_at_most_once_an_hour() {
+    let app = TestApp::new().await;
+    let (_, token) = new_token(&app, None).await;
+    let last_used = "SELECT last_used_at FROM mcp_tokens";
+
+    assert!(is_accepted(&app, &token).await);
+    assert!(app.number(last_used).await >= now() - 60);
+
+    app.execute("UPDATE mcp_tokens SET last_used_at = unixepoch() - 3000")
+        .await;
+    assert!(is_accepted(&app, &token).await);
+    assert!(app.number(last_used).await <= now() - 3000);
+
+    app.execute("UPDATE mcp_tokens SET last_used_at = unixepoch() - 3600")
+        .await;
+    assert!(is_accepted(&app, &token).await);
+    assert!(app.number(last_used).await >= now() - 60);
+}
+
+#[test]
+fn scopes_default_to_reading_and_reject_unknown_names() {
+    assert_eq!(Scopes::parse(""), Some(Scopes::default()));
+    let write = Scopes::parse("notes:write").unwrap();
+    assert!(write.allows(Scope::NotesRead) && write.allows(Scope::NotesWrite));
+    let both = Scopes::parse("notes:read notes:write").unwrap();
+    assert_eq!(both.to_string(), "notes:read notes:write");
+    for unknown in ["notes:delete", "notes:read admin", "NOTES:READ"] {
+        assert_eq!(Scopes::parse(unknown), None);
+    }
+}

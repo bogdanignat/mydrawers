@@ -1,28 +1,18 @@
-use std::{env::VarError, sync::Arc};
+mod common;
 
 use axum::{
-    body::{Body, to_bytes},
+    body::Body,
     http::{Request, StatusCode, header},
     response::Response,
 };
-use mydrawers::{AppState, app, config::Config};
-use tower::ServiceExt;
+use common::{TestApp, text};
 
 async fn get(path: &str) -> Response {
-    send(Request::get(path).body(Body::empty()).unwrap()).await
+    TestApp::without_users(&[]).await.get(path, "").await
 }
 
 async fn send(request: Request<Body>) -> Response {
-    let config = Config::from_env(|_| Err(VarError::NotPresent)).unwrap();
-    let state = AppState {
-        config: Arc::new(config),
-    };
-    app(state).oneshot(request).await.unwrap()
-}
-
-async fn text(response: Response) -> String {
-    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    String::from_utf8(bytes.to_vec()).unwrap()
+    TestApp::without_users(&[]).await.send(request).await
 }
 
 #[tokio::test]
@@ -34,7 +24,8 @@ async fn healthz_answers_ok() {
 
 #[tokio::test]
 async fn home_page_links_the_embedded_assets() {
-    let response = get("/").await;
+    let app = TestApp::new().await;
+    let response = app.get("/", &app.session().await).await;
     assert_eq!(response.status(), StatusCode::OK);
 
     let html = text(response).await;

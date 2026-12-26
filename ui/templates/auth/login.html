@@ -1,0 +1,15 @@
+{% extends "layout.html" %}
+{% import "auth/form.html" as form %}
+
+{% block title %}Sign in · mydrawers{% endblock %}
+
+{% block content %}
+<form class="mx-auto max-w-sm space-y-4" method="post" action="/login">
+  <h1 class="text-2xl font-semibold">Sign in</h1>
+  {{ form::failure(error) }}
+  <input type="hidden" name="next" value="{{ next }}">
+  {{ form::field("Email", "email", "email", "username", email) }}
+  {{ form::field("Password", "password", "password", "current-password") }}
+  {{ form::submit("Sign in") }}
+</form>
+{% endblock %}
