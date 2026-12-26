@@ -2,7 +2,7 @@
 
 use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use anyhow::{Context, anyhow, ensure};
@@ -13,6 +13,7 @@ use openidconnect::{
     core::{CoreAuthPrompt, CoreClient, CoreProviderMetadata, CoreResponseType},
     reqwest::{self, redirect},
 };
+use tokio::time::Instant;
 
 use crate::{
     auth::input,
@@ -22,6 +23,10 @@ use crate::{
 };
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// How long to wait after a failed refresh of the metadata.
+const RETRY_AFTER: Duration = Duration::from_secs(60);
+/// Older metadata may contain keys that Google no longer trusts.
+const MAX_METADATA_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 type Client = CoreClient<
     EndpointSet,
@@ -36,13 +41,28 @@ pub struct Provider {
     config: GoogleConfig,
     redirect_url: String,
     /// Only a cache: it is fetched again after a restart.
-    connection: Mutex<Option<Arc<Connection>>>,
+    cache: Mutex<Option<Cached>>,
 }
 
 struct Connection {
     http: reqwest::Client,
     client: Client,
-    since: Instant,
+}
+
+struct Cached {
+    connection: Arc<Connection>,
+    read_at: Instant,
+    refresh_at: Instant,
+}
+
+impl Cached {
+    fn usable(&self) -> anyhow::Result<Arc<Connection>> {
+        ensure!(
+            self.read_at.elapsed() < MAX_METADATA_AGE,
+            "the provider's metadata is too old"
+        );
+        Ok(self.connection.clone())
+    }
 }
 
 /// Who signed in at Google, with a verified email.
@@ -60,7 +80,7 @@ impl Provider {
         Some(Self {
             config: config.google.clone()?,
             redirect_url: format!("{}/auth/google/callback", config.public_url),
-            connection: Mutex::default(),
+            cache: Mutex::default(),
         })
     }
 
@@ -95,7 +115,7 @@ impl Provider {
     /// Exchanges the code and checks the signature, issuer, audience, expiry and nonce of the
     /// returned ID token.
     pub async fn identify(&self, code: &Secret, started: &OauthState) -> anyhow::Result<Identity> {
-        let Connection { http, client, .. } = &*self.connect().await?;
+        let Connection { http, client } = &*self.connect().await?;
         let tokens = client
             .exchange_code(AuthorizationCode::new(code.expose().to_owned()))?
             .set_pkce_verifier(PkceCodeVerifier::new(started.pkce_verifier.clone()))
@@ -129,29 +149,37 @@ impl Provider {
     }
 
     async fn connect(&self) -> anyhow::Result<Arc<Connection>> {
-        let cached = self.cached().clone();
-        if let Some(connection) = &cached
-            && connection.since.elapsed() < self.config.metadata_lifetime
+        if let Some(cached) = &*self.cache()
+            && Instant::now() < cached.refresh_at
         {
-            return Ok(connection.clone());
+            return cached.usable();
         }
         // The lock is not held here: parallel requests at worst fetch the same thing twice.
-        let connection = match (self.discover().await, cached) {
-            (Ok(connection), _) => Arc::new(connection),
-            (Err(error), Some(old)) => {
-                tracing::warn!("still using the old metadata of the Google sign-in: {error:#}");
-                return Ok(old);
+        let discovered = self.discover().await;
+        let now = Instant::now();
+        let mut cache = self.cache();
+        match (discovered, &mut *cache) {
+            (Ok(connection), cache) => {
+                let connection = Arc::new(connection);
+                *cache = Some(Cached {
+                    connection: connection.clone(),
+                    read_at: now,
+                    refresh_at: now + self.config.metadata_lifetime,
+                });
+                Ok(connection)
             }
-            (Err(error), None) => return Err(error),
-        };
-        *self.cached() = Some(connection.clone());
-        Ok(connection)
+            (Err(error), Some(old)) => {
+                tracing::warn!("cannot refresh the metadata of the Google sign-in: {error:#}");
+                // Later if a parallel request has just refreshed it.
+                old.refresh_at = old.refresh_at.max(now + RETRY_AFTER);
+                old.usable()
+            }
+            (Err(error), None) => Err(error),
+        }
     }
 
-    fn cached(&self) -> MutexGuard<'_, Option<Arc<Connection>>> {
-        self.connection
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+    fn cache(&self) -> MutexGuard<'_, Option<Cached>> {
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     async fn discover(&self) -> anyhow::Result<Connection> {
@@ -171,10 +199,6 @@ impl Provider {
             )),
         )
         .set_redirect_uri(RedirectUrl::new(self.redirect_url.clone())?);
-        Ok(Connection {
-            http,
-            client,
-            since: Instant::now(),
-        })
+        Ok(Connection { http, client })
     }
 }

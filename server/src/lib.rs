@@ -5,6 +5,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod healthcheck;
+pub mod mcp;
 pub mod notes;
 mod pages;
 pub mod repo;
@@ -23,7 +24,7 @@ use axum::{
 use sqlx::SqlitePool;
 
 use auth::{csrf, google::provider::Provider};
-use config::Config;
+use config::{Config, Module};
 
 const FORM_LIMIT: usize = 16 * 1024;
 
@@ -34,10 +35,14 @@ pub struct AppState {
 }
 
 pub fn app(state: AppState) -> Router {
-    Router::new()
+    // Routes that do not use the session cookie are added here, outside the CSRF check.
+    let mut router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .route("/static/{*path}", get(assets::serve))
-        // Routes that do not use the session cookie are added here, outside the CSRF check.
+        .route("/static/{*path}", get(assets::serve));
+    if state.config.modules.contains(&Module::Notes) {
+        router = router.merge(mcp::http::routes(&state));
+    }
+    router
         .merge(browser_routes(state.clone()))
         // Last, so it also covers error responses and the 404 fallback.
         .layer(middleware::map_response(security::add_headers))

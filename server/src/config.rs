@@ -22,6 +22,8 @@ pub struct Config {
     /// Used only while there are no users; validated then.
     pub admin_email: Option<String>,
     pub admin_password: Option<Secret>,
+    /// Used only by `mydrawers mcp`.
+    pub mcp_token: Option<Secret>,
     /// Sign-in with Google is offered only when this is set.
     pub google: Option<GoogleConfig>,
     /// Litestream replicates the database and runs its checkpoints.
@@ -101,6 +103,7 @@ impl Config {
             admin_email: read("MYDRAWERS_ADMIN_EMAIL")?,
             // Not trimmed: spaces are part of a password.
             admin_password: read_exact("MYDRAWERS_ADMIN_PASSWORD")?.map(Secret::new),
+            mcp_token: read("MYDRAWERS_TOKEN")?.map(Secret::new),
             google: parse_google(read("GOOGLE_CLIENT_ID")?, read("GOOGLE_CLIENT_SECRET")?)?,
             // Not trimmed: the container's entrypoint also counts any non-empty value as set.
             litestream: read_exact("LITESTREAM_BUCKET")?.is_some(),

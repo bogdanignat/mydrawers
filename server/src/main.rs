@@ -1,5 +1,7 @@
 use clap::{Parser, Subcommand};
-use mydrawers::{admin, config::Config, healthcheck, serve};
+use mydrawers::{admin, config::Config, healthcheck, mcp, serve};
+use tracing::Level;
+use tracing_subscriber::{filter::Targets, fmt::MakeWriter, prelude::*};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -12,6 +14,8 @@ struct Cli {
 enum Command {
     /// Run the web server (default)
     Serve,
+    /// Serve MCP on stdin and stdout, for the user of the token in MYDRAWERS_TOKEN
+    Mcp,
     /// Exit with 0 if the local server answers on /healthz
     Healthcheck,
     /// Manage accounts
@@ -36,8 +40,13 @@ async fn main() -> anyhow::Result<()> {
 
     match command {
         Command::Serve => {
-            tracing_subscriber::fmt().init();
+            start_log(std::io::stdout);
             serve::run(config).await?;
+        }
+        Command::Mcp => {
+            // Stdout is only for the protocol.
+            start_log(std::io::stderr);
+            mcp::stdio::run(config).await?;
         }
         Command::Healthcheck => healthcheck::run(config.bind)?,
         Command::Admin(AdminCommand::ResetPassword { email }) => {
@@ -46,4 +55,15 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+fn start_log(writer: impl for<'a> MakeWriter<'a> + Send + Sync + 'static) {
+    // rmcp reports the start and the end of every request as info.
+    let levels = Targets::new()
+        .with_default(Level::INFO)
+        .with_target("rmcp", Level::WARN);
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer().with_writer(writer))
+        .with(levels)
+        .init();
 }

@@ -131,6 +131,19 @@ fn litestream_is_on_when_it_has_a_bucket() {
 }
 
 #[test]
+fn mcp_token_is_optional_and_stays_out_of_debug() {
+    assert!(
+        config_with("MYDRAWERS_TOKEN", "")
+            .unwrap()
+            .mcp_token
+            .is_none()
+    );
+    let config = config_with("MYDRAWERS_TOKEN", "mdr_example").unwrap();
+    assert!(!format!("{config:?}").contains("mdr_example"));
+    assert_eq!(config.mcp_token.unwrap().expose(), "mdr_example");
+}
+
+#[test]
 fn google_needs_both_variables() {
     let id = ("GOOGLE_CLIENT_ID", "client-id");
     let secret = ("GOOGLE_CLIENT_SECRET", "client-secret");

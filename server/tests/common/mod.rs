@@ -2,6 +2,8 @@
 #![allow(dead_code)] // Every test binary uses only some of these helpers.
 
 pub mod family;
+pub mod mcp;
+pub mod process;
 
 use std::{
     env::VarError,
