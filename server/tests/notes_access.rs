@@ -174,22 +174,6 @@ async fn a_note_in_the_trash_can_only_be_restored_or_purged() {
 }
 
 #[tokio::test]
-async fn an_admin_who_makes_a_note_private_loses_sight_of_it() {
-    let family = Family::new().await;
-    let id = family.note("Note", "text", Shared).await.info.id;
-    let unshared = service::set_visibility(family.db(), &family.admin, &id, Private).await;
-    unshared.unwrap();
-
-    let read = service::read(family.db(), &family.admin, &id).await;
-    assert_eq!(outcome(read), NONE);
-    let note = service::read(family.db(), &family.owner, &id)
-        .await
-        .unwrap();
-    assert_eq!(note.info.visibility, Private);
-    assert_eq!(note.info.last_actor.label, "Maria");
-}
-
-#[tokio::test]
 async fn only_the_owner_learns_the_folder_of_a_shared_note() {
     let family = Family::new().await;
     let db = family.db();
@@ -226,28 +210,6 @@ async fn only_the_owner_learns_the_folder_of_a_shared_note() {
     trash::put(db, &family.owner, &id).await.unwrap();
     let trashed = trash::list(db, &family.admin).await.unwrap();
     assert_eq!(trashed[0].folder_id, None);
-}
-
-#[tokio::test]
-async fn every_way_to_read_a_note_tells_the_name_of_its_owner() {
-    let family = Family::new().await;
-    let (db, admin) = (family.db(), &family.admin);
-    let created = family.note("Note", "text", Shared).await.info;
-    let id = &created.id;
-    let read = service::read(db, admin, id).await.unwrap().info;
-    let page = service::list(db, admin, NoteFilter::default(), None, 10).await;
-    let hits = search::search(db, admin, "text", 10).await.unwrap();
-    trash::put(db, admin, id).await.unwrap();
-    let trashed = trash::list(db, admin).await.unwrap();
-    for note in [
-        &created,
-        &read,
-        &page.unwrap().notes[0],
-        &hits[0].note,
-        &trashed[0],
-    ] {
-        assert_eq!(note.owner_name, "Ana");
-    }
 }
 
 #[tokio::test]

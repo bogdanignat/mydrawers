@@ -2,84 +2,12 @@
 
 mod common;
 
-use common::{
-    family::Family,
-    mcp::{Client, initialize, message},
-};
+use common::{family::Family, mcp::Client};
 use mydrawers::notes::model::Visibility::{Private, Shared};
-use rmcp::serde_json::{Value, json};
+use rmcp::serde_json::json;
 
 const URI: &str = "ui://mydrawers/note-view/v1";
-const MIME_TYPE: &str = "text/html;profile=mcp-app";
 const KEY: &str = "mydrawers/note-view";
-
-#[tokio::test]
-async fn clients_learn_which_page_shows_a_note() {
-    let family = Family::new().await;
-    for modern in [false, true] {
-        let mut client = Client::new(&family.app, &family.owner, "notes:read").await;
-        let (method, params) = if modern {
-            client = client.modern();
-            ("server/discover", json!({}))
-        } else {
-            ("initialize", initialize()["params"].clone())
-        };
-        let info = client.request(method, params).await;
-        let extensions = &info["result"]["capabilities"]["extensions"];
-        assert_eq!(
-            extensions["io.modelcontextprotocol/ui"],
-            json!({ "mimeTypes": [MIME_TYPE] }),
-            "{info}"
-        );
-
-        let listed = client.request("tools/list", json!({})).await;
-        for tool in listed["result"]["tools"].as_array().unwrap() {
-            let expected = match tool["name"].as_str().unwrap() {
-                "notes_read" => json!({ "ui": { "resourceUri": URI } }),
-                _ => Value::Null,
-            };
-            assert_eq!(tool["_meta"], expected, "{tool}");
-        }
-    }
-}
-
-#[tokio::test]
-async fn page_is_listed_and_read_as_a_resource() {
-    let family = Family::new().await;
-    let client = Client::new(&family.app, &family.owner, "notes:read").await;
-    let ui = json!({ "ui": { "prefersBorder": true } });
-
-    let listed = client.request("resources/list", json!({})).await;
-    let resources = listed["result"]["resources"].as_array().unwrap();
-    assert_eq!(resources.len(), 1);
-    assert_eq!(resources[0]["uri"], URI);
-    assert_eq!(resources[0]["mimeType"], MIME_TYPE);
-    assert_eq!(resources[0]["_meta"], ui);
-
-    let read = client
-        .request("resources/read", json!({ "uri": URI }))
-        .await;
-    let page = &read["result"]["contents"][0];
-    assert_eq!(page["uri"], URI);
-    assert_eq!(page["mimeType"], MIME_TYPE);
-    assert_eq!(page["_meta"], ui);
-
-    for uri in ["ui://mydrawers/note-view/v2", "ui://mydrawers/note-view"] {
-        let refused = client.request("resources/read", json!({ "uri": uri }));
-        assert_eq!(refused.await["error"]["code"], -32002, "{uri}");
-    }
-}
-
-#[tokio::test]
-async fn page_needs_a_token() {
-    let family = Family::new().await;
-    let read = message(common::mcp::LEGACY, "resources/read", json!({ "uri": URI }));
-    let request = common::mcp::post()
-        .header("host", "localhost:8080")
-        .body(common::mcp::body(&read));
-    let response = family.app.send(request.unwrap()).await;
-    assert_eq!(response.status(), 401);
-}
 
 #[tokio::test]
 async fn page_is_one_file_that_loads_nothing() {

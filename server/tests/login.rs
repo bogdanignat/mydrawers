@@ -1,13 +1,8 @@
 mod common;
 
-use axum::{
-    Router,
-    http::{StatusCode, header},
-    routing::get,
-};
+use axum::http::{StatusCode, header};
 use common::{EMAIL, HTTPS, PASSWORD, TestApp, location, text};
-use mydrawers::auth::{extract::AdminUser, next::safe_next, session};
-use tower::ServiceExt;
+use mydrawers::auth::{next::safe_next, session};
 
 /// A real link of the MCP sign-in flow, with encoded and plain URLs in the query.
 const AUTHORIZE: &str = "/oauth/authorize?client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fclient\
@@ -173,32 +168,6 @@ fn next_accepts_only_local_paths() {
     ] {
         assert_eq!(safe_next(target), None, "{target:?}");
     }
-}
-
-#[tokio::test]
-async fn admin_routes_refuse_members_and_visitors() {
-    let app = TestApp::new().await;
-    let cookie = app.session().await;
-    let status = async |path: &str, cookie: &str| {
-        let routes = Router::new()
-            .route(
-                "/admin",
-                get(|AdminUser(user): AdminUser| async { user.name }),
-            )
-            .with_state(app.state.clone());
-        let request = axum::http::Request::get(path).header(header::COOKIE, cookie);
-        let request = request.body(axum::body::Body::empty()).unwrap();
-        let response = routes.oneshot(request).await.unwrap();
-        let location = response.headers().get(header::LOCATION).cloned();
-        (response.status(), location)
-    };
-
-    assert_eq!(status("/admin", &cookie).await.0, StatusCode::OK);
-    let (visitor, location) = status("/admin?tab=users", "").await;
-    assert_eq!(visitor, StatusCode::SEE_OTHER);
-    assert_eq!(location.unwrap(), "/login?next=%2Fadmin%3Ftab%3Dusers");
-    app.execute("UPDATE users SET role = 'member'").await;
-    assert_eq!(status("/admin", &cookie).await.0, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

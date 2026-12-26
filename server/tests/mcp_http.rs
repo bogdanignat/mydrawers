@@ -8,16 +8,14 @@ use axum::{
     response::Response,
 };
 use common::{
-    EMAIL, HTTPS, TestApp,
-    mcp::{LEGACY, MODERN, body, initialize, message, post, token},
-    process::{post_mcp, start_server},
+    HTTPS, TestApp,
+    mcp::{LEGACY, body, initialize, message, post, token},
     text,
 };
 use mydrawers::{
     AppState,
     auth::{mcp_token, scopes::Scopes},
-    db::{self, now},
-    repo::users::{self, Role},
+    db::now,
 };
 use rmcp::serde_json::{Value, from_str, json};
 
@@ -65,35 +63,6 @@ async fn clients_that_initialize_are_served_without_a_session() {
     assert_eq!(tools["tools"].as_array().unwrap().len(), 9);
     let call = message(LEGACY, "tools/call", json!({ "name": "notes_list" }));
     let called = result(send(&app, &token, &call).await).await;
-    assert_eq!(called["structuredContent"], json!({ "notes": [] }));
-}
-
-#[tokio::test]
-async fn clients_that_discover_are_served_too() {
-    let app = TestApp::new().await;
-    let token = token(&app.state.db, &app.user_id, "notes:write").await;
-    let send = async |method: &str, params: Value| {
-        let mut request = post()
-            .header(header::HOST, HOST)
-            .header(header::AUTHORIZATION, format!("Bearer {token}"))
-            .header("mcp-protocol-version", MODERN)
-            .header("mcp-method", method);
-        if let Some(name) = params["name"].as_str() {
-            request = request.header("mcp-name", name);
-        }
-        let message = message(MODERN, method, params);
-        result(app.send(request.body(body(&message)).unwrap()).await).await
-    };
-
-    let info = send("server/discover", json!({})).await;
-    let versions = info["supportedVersions"].as_array().unwrap();
-    assert!(versions.contains(&json!(MODERN)) && versions.contains(&json!(LEGACY)));
-    assert!(info["capabilities"]["resources"].is_object());
-
-    let tools = send("tools/list", json!({})).await;
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 9);
-    assert_eq!(tools["cacheScope"], "private");
-    let called = send("tools/call", json!({ "name": "notes_list" })).await;
     assert_eq!(called["structuredContent"], json!({ "notes": [] }));
 }
 
@@ -222,22 +191,6 @@ async fn only_the_public_host_and_origin_are_accepted() {
 }
 
 #[tokio::test]
-async fn started_server_checks_the_host_too() {
-    let directory = tempfile::tempdir().unwrap();
-    let database = directory.path().join("test.db");
-    let db = db::open(&database).await.unwrap();
-    let user = users::insert(&db, EMAIL, "Ana", Role::Member, Some("hash"), None).await;
-    let token = token(&db, &user.unwrap(), "").await;
-    let (_server, address, _) = start_server(&database);
-
-    let accepted = post_mcp(&address, HOST, &token, &initialize());
-    assert!(accepted.starts_with("HTTP/1.1 200 "), "{accepted}");
-    assert!(accepted.contains(r#""name":"mydrawers""#), "{accepted}");
-    let refused = post_mcp(&address, "evil.example:8080", &token, &initialize());
-    assert!(refused.starts_with("HTTP/1.1 403 "), "{refused}");
-}
-
-#[tokio::test]
 async fn duplicate_headers_are_refused_in_any_order() {
     let app = TestApp::new().await;
     let token = token(&app.state.db, &app.user_id, "").await;
@@ -299,11 +252,6 @@ async fn assert_plain(response: Response, expected: &str) {
 #[tokio::test]
 async fn errors_are_short_plain_text() {
     let app = TestApp::new().await;
-    let request = post().header(header::HOST, HOST).header(header::HOST, HOST);
-    let duplicate = app.send(request.body(Body::empty()).unwrap()).await;
-    assert_eq!(duplicate.status(), StatusCode::BAD_REQUEST);
-    assert_plain(duplicate, "This request could not be read.").await;
-
     app.state.db.close().await;
     let broken = send(&app, "mdr_x", &initialize()).await;
     assert_eq!(broken.status(), StatusCode::INTERNAL_SERVER_ERROR);

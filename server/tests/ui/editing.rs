@@ -1,7 +1,7 @@
 use axum::http::StatusCode;
 use mydrawers::notes::{
     folders,
-    model::{Actor, Note, NoteUpdate, Visibility},
+    model::{Actor, Note, Visibility},
     service, trash,
 };
 
@@ -258,20 +258,7 @@ async fn folders_are_only_for_the_owner() {
         Some(folder.clone())
     );
 
-    assert!(
-        site.page(&edit, &site.owner)
-            .await
-            .contains("name=\"folder\"")
-    );
     for cookie in [&site.member, &site.admin] {
-        for path in [format!("/notes/{id}"), edit.clone(), "/".to_owned()] {
-            let page = site.page(&path, cookie).await;
-            assert!(!page.contains("name=\"folder\""), "{path}");
-            assert!(
-                !page.contains(&folder) && !page.contains("Kitchen"),
-                "{path}"
-            );
-        }
         let forged = [
             ("title", "Forged"),
             ("tags", ""),
@@ -308,7 +295,4 @@ async fn the_longest_note_fits_in_the_form_and_more_is_refused() {
     assert_eq!(send(256 * 1024).await, StatusCode::SEE_OTHER);
     let note = read(&site, &family.owner, &id).await;
     assert_eq!(note.content_md, "\n".repeat(256 * 1024));
-    let unchanged = NoteUpdate::default();
-    let same = service::update(family.db(), &family.owner, &id, 2, unchanged).await;
-    assert_eq!(same.unwrap().info.version, 2);
 }

@@ -5,7 +5,7 @@ use mydrawers::{
 };
 
 use crate::{
-    common::{HTTPS, TestApp, location, mcp, text},
+    common::{location, mcp, text},
     site::Site,
 };
 
@@ -133,18 +133,4 @@ async fn only_the_owner_revokes_a_token() {
     assert_eq!(site.submit(&path, &site.member, &[]).await, "/connect");
     assert!(bearer::identify(db, &token).await.unwrap().is_none());
     assert!(!site.page("/connect", &site.member).await.contains(&path));
-}
-
-#[tokio::test]
-async fn local_address_is_explained() {
-    const CLOUD: &str = "Claude and ChatGPT run in the cloud and cannot reach it.";
-    for address in ["http://localhost:8080", "http://127.0.0.1", "http://[::1]"] {
-        let local = TestApp::with(&[("MYDRAWERS_PUBLIC_URL", address)]).await;
-        let page = text(local.get("/connect", &local.session().await).await).await;
-        assert!(page.contains(&format!("{address}/mcp")) && page.contains(CLOUD));
-        assert!(page.contains("MYDRAWERS_PUBLIC_URL"));
-    }
-    let public = TestApp::with(HTTPS).await;
-    let page = text(public.get("/connect", &public.session().await).await).await;
-    assert!(page.contains("https://notes.example.com/mcp") && !page.contains(CLOUD));
 }

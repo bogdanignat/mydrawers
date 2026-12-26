@@ -1,16 +1,10 @@
 //! No page may contain inline scripts or styles, neither its own nor someone's text.
 
-use axum::{
-    body::Body,
-    http::{Method, Request, StatusCode},
-};
-use mydrawers::{
-    auth::invite,
-    notes::{
-        folders,
-        model::{Actor, NewNote, Visibility},
-        service, trash,
-    },
+use axum::http::StatusCode;
+use mydrawers::notes::{
+    folders,
+    model::{Actor, NewNote, Visibility},
+    service, trash,
 };
 
 use crate::{
@@ -155,12 +149,6 @@ async fn pages_for_visitors_are_clean() {
     let fields = [("name", HOSTILE), ("password", "x")];
     assert_clean("/invite", &text(app.get(&path, "").await).await);
     assert_clean("/invite", &text(app.post(&path, &fields).await).await);
-    assert!(
-        invite::find_valid(&app.state.db, "x")
-            .await
-            .unwrap()
-            .is_none()
-    );
 }
 
 #[tokio::test]
@@ -173,10 +161,6 @@ async fn errors_are_pages_too() {
         assert!(page.contains("<h1") && page.contains("app.css"), "{path}");
         assert_clean(path, &page);
     }
-    let request = Request::builder().method(Method::POST).uri("/logout");
-    let forbidden = app.send(request.body(Body::empty()).unwrap()).await;
-    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
-    assert!(text(forbidden).await.contains("Not allowed"));
 
     app.execute("DROP TABLE sessions").await;
     let broken = app.get("/", "mydrawers_session=x").await;

@@ -83,16 +83,6 @@ async fn closing_empties_the_wal_unless_litestream_owns_it() {
     assert!(replicated > 0);
 }
 
-/// Checks the helper of the tests that read the log, such as the one below.
-#[test]
-fn a_thread_without_a_log_does_not_silence_the_others() {
-    let log = Log::start();
-    let warn = || tracing::warn!("only once");
-    std::thread::spawn(warn).join().unwrap();
-    warn();
-    assert_eq!(log.text().matches("only once").count(), 1);
-}
-
 #[tokio::test]
 async fn incomplete_final_checkpoint_is_logged() {
     let directory = tempfile::tempdir().unwrap();

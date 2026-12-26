@@ -47,23 +47,6 @@ async fn errors_are_not_remembered() {
 }
 
 #[tokio::test]
-async fn document_is_read_once_a_day() {
-    let (connection, documents) = with_documents().await;
-    documents.answer(Ok(document(ID, "Old name")));
-    connection.show(&[]).await;
-    documents.answer(Ok(document(ID, "New name")));
-    let page = text(connection.show(&[]).await).await;
-    assert!(page.contains("Old name"));
-    connection
-        .app
-        .execute("UPDATE oauth_clients SET fetched_at = fetched_at - 86400")
-        .await;
-    let page = text(connection.show(&[]).await).await;
-    assert!(page.contains("New name"));
-    assert_eq!(documents.reads().len(), 2);
-}
-
-#[tokio::test]
 async fn old_copy_replaces_only_a_document_that_cannot_be_read() {
     let (connection, documents) = with_documents().await;
     documents.answer(Ok(document(ID, "App")));

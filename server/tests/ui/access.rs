@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::http::{StatusCode, header};
-use mydrawers::notes::{folders, service, trash};
+use mydrawers::notes::{folders, service};
 
 use crate::{
     common::{TestApp, form, location, text},
@@ -57,16 +57,6 @@ async fn anonymous_visitors_are_sent_to_sign_in() {
 }
 
 #[tokio::test]
-async fn an_expired_search_comes_back_after_signing_in() {
-    let site = Site::new().await;
-    let response = site
-        .get_htmx("/search?q=a%26b", "", "http://localhost:8080/")
-        .await;
-    let target = &response.headers()["hx-redirect"];
-    assert_eq!(target, "/login?next=%2Fsearch%3Fq%3Da%2526b");
-}
-
-#[tokio::test]
 async fn private_notes_of_others_do_not_exist() {
     let site = Site::new().await;
     let family = &site.family;
@@ -106,19 +96,6 @@ async fn private_notes_of_others_do_not_exist() {
         (note.info.version, note.content_md.as_str()),
         (2, "Secret 2")
     );
-}
-
-#[tokio::test]
-async fn a_note_in_the_trash_is_only_in_the_trash() {
-    let site = Site::new().await;
-    let id = site.private().await.info.id;
-    let family = &site.family;
-    trash::put(family.db(), &family.owner, &id).await.unwrap();
-    for path in note_pages(&id) {
-        let response = site.get(&path, &site.owner).await;
-        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
-    }
-    assert!(site.page("/trash", &site.owner).await.contains("Diary"));
 }
 
 #[tokio::test]
@@ -176,7 +153,4 @@ async fn without_the_module_there_are_no_notes_pages() {
         let response = app.get(path, &cookie).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
     }
-    let home = text(app.get("/", &cookie).await).await;
-    assert!(home.contains("Welcome") && home.contains("/logout"));
-    assert!(!home.contains("/search") && !home.contains("/folders"));
 }

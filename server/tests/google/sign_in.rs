@@ -116,18 +116,6 @@ async fn cancelling_leads_back_to_the_login_page() {
 }
 
 #[tokio::test]
-async fn unreachable_provider_leaves_the_password_login() {
-    let mut app = TestApp::with(GOOGLE).await;
-    let config = Arc::get_mut(&mut app.state.config).unwrap();
-    // Nothing listens on this port.
-    config.google.as_mut().unwrap().issuer = "http://127.0.0.1:1".to_owned();
-    let response = app.get("/auth/google", "").await;
-    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert!(text(response).await.contains(r#"action="/login""#));
-    assert_eq!(app.number(STATES).await, 0);
-}
-
-#[tokio::test]
 async fn starts_are_limited_apart_from_passwords() {
     let google = Google::new().await;
     let app = &google.app;

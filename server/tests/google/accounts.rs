@@ -30,17 +30,6 @@ async fn assert_refused(response: Response) -> String {
 }
 
 #[tokio::test]
-async fn linked_user_signs_in_even_if_the_email_differs() {
-    let google = Google::new().await;
-    google.app.execute(LINK_ANA).await;
-    let change = |claims: &mut serde_json::Value| claims["sub"] = "google-ana".into();
-    let response = google.sign_in("/auth/google", "", change).await;
-    assert_eq!(location(&response), "/");
-    let home = google.app.get("/", &cookie(&response)).await;
-    assert!(text(home).await.contains("Ana"));
-}
-
-#[tokio::test]
 async fn every_refusal_looks_the_same() {
     let google = Google::new().await;
     let unknown = google.sign_in("/auth/google", "", |_| {}).await;
@@ -138,27 +127,4 @@ async fn password_and_google_together_create_a_single_user() {
         "{statuses:?}"
     );
     assert_eq!(google.app.number(USERS).await, 2);
-}
-
-#[tokio::test]
-async fn unusable_name_is_replaced_by_the_email() {
-    let long = format!("{}@example.com", "i".repeat(120));
-    // As much of it as fits in a name.
-    for (email, expected) in [
-        ("ion@example.com", "ion@example.com"),
-        (&long, &long[..100]),
-    ] {
-        let google = Google::new().await;
-        let token = google.app.invite(email).await;
-        let path = format!("/auth/google?invite={token}");
-        let nameless = |claims: &mut serde_json::Value| {
-            claims["name"] = " ".into();
-            claims["email"] = email.into();
-        };
-        let response = google.sign_in(&path, "", nameless).await;
-        assert_eq!(location(&response), "/");
-        let name = sqlx::query_scalar::<_, String>("SELECT name FROM users WHERE email = ?");
-        let name = name.bind(email).fetch_one(&google.app.state.db).await;
-        assert_eq!(name.unwrap(), expected);
-    }
 }

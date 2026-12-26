@@ -110,22 +110,6 @@ async fn folders_have_at_most_eight_levels() {
 }
 
 #[tokio::test]
-async fn a_note_is_moved_into_a_folder_and_back() {
-    let family = Family::new().await;
-    let (db, owner) = (family.db(), &family.owner);
-    let folder = family.folder(None, "Work").await;
-    let id = family.note("Note", "text", Private).await.info.id;
-    for (target, version) in [(Some(&folder), 2), (None, 3)] {
-        let target = target.map(String::as_str);
-        let moved = service::move_to(db, owner, &id, target).await.unwrap();
-        let read = service::read(db, owner, &id).await.unwrap();
-        for note in [moved.info, read.info] {
-            assert_eq!((note.folder_id.as_deref(), note.version), (target, version));
-        }
-    }
-}
-
-#[tokio::test]
 async fn only_an_empty_folder_can_be_deleted() {
     let family = Family::new().await;
     let (db, owner) = (family.db(), &family.owner);

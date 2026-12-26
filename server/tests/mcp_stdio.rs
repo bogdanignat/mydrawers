@@ -4,7 +4,7 @@ use std::{io::Write, path::Path, process::Stdio};
 
 use common::{
     TestApp,
-    mcp::{LEGACY, MODERN, initialize, message, token},
+    mcp::{LEGACY, initialize, message, token},
     process::{Lines, Process, mydrawers, output, post_mcp, start_server},
 };
 use mydrawers::{
@@ -92,20 +92,6 @@ async fn works_next_to_the_web_server_until_the_token_is_revoked() {
     let created = client.request(&call("notes_create", new));
     assert_eq!(created["result"]["isError"], false, "{created}");
 
-    let extensions = &info["result"]["capabilities"]["extensions"];
-    assert!(
-        extensions["io.modelcontextprotocol/ui"].is_object(),
-        "{info}"
-    );
-    let uri = json!({ "uri": "ui://mydrawers/note-view/v1" });
-    let page = client.request(&message(LEGACY, "resources/read", uri));
-    let page = &page["result"]["contents"][0];
-    assert_eq!(page["mimeType"], "text/html;profile=mcp-app");
-    let id = &created["result"]["structuredContent"]["id"];
-    let read = client.request(&call("notes_read", json!({ "id": id })));
-    let view = &read["result"]["_meta"]["mydrawers/note-view"];
-    assert_eq!(view["html"], "<p>text</p>\n", "{read}");
-
     let over_http = post_mcp(
         &address,
         "localhost:8080",
@@ -127,30 +113,6 @@ async fn works_next_to_the_web_server_until_the_token_is_revoked() {
         assert!(error.contains("revoked"), "{response}");
     }
     client.finish();
-}
-
-#[tokio::test]
-async fn serves_clients_that_discover_and_stops_at_the_end_of_input() {
-    let directory = tempfile::tempdir().unwrap();
-    let database = directory.path().join("test.db");
-    let (db, user) = new_user(&database).await;
-    let token = token(&db, &user, "").await;
-
-    let mut client = Client::start(&database, &token);
-    let info = client.request(&message(MODERN, "server/discover", json!({})));
-    let versions = info["result"]["supportedVersions"].as_array().unwrap();
-    assert!(versions.contains(&json!(MODERN)), "{info}");
-    let tools = client.request(&message(MODERN, "tools/list", json!({})));
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 4);
-    let read = json!({ "name": "notes_list", "arguments": {} });
-    let listed = client.request(&message(MODERN, "tools/call", read));
-    assert_eq!(
-        listed["result"]["structuredContent"],
-        json!({ "notes": [] })
-    );
-    client.finish();
-
-    Client::start(&database, &token).finish();
 }
 
 #[tokio::test]

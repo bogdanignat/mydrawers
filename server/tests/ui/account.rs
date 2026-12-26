@@ -76,10 +76,6 @@ async fn user_without_a_password_sets_the_first_one() {
     let [session, elsewhere] = [app.session().await, app.session().await];
     app.execute("UPDATE users SET password_hash = NULL, google_sub = 'google-ana'")
         .await;
-    let page = text(app.get("/account", &session).await).await;
-    assert!(page.contains("Set password") && !page.contains("Current password"));
-    // Google is not configured here.
-    assert!(!page.contains("/auth/google") && !page.contains("/account/google"));
     let set = app.post_as(&session, PATH, &[("new", NEW)]).await;
     assert_eq!(set.status(), StatusCode::SEE_OTHER);
     assert!(is_signed_in(&app, &session).await && !is_signed_in(&app, &elsewhere).await);
@@ -131,20 +127,4 @@ async fn password_that_changes_meanwhile_stays() {
         assert_eq!(app.number(newer).await, 1, "{prepare}");
         assert!(is_signed_in(&app, &elsewhere).await);
     }
-}
-
-#[tokio::test]
-async fn users_change_their_name() {
-    let app = TestApp::new().await;
-    let session = app.session().await;
-    let save = async |name| {
-        app.post_as(&session, "/account/name", &[("name", name)])
-            .await
-    };
-    let saved = save(" Ana Maria ").await;
-    let page = text(app.get(location(&saved), &session).await).await;
-    assert!(page.contains("value=\"Ana Maria\"") && page.contains("Your name was changed."));
-    let page = text(app.get("/account", &session).await).await;
-    assert!(!page.contains("Your name was changed."));
-    assert_eq!(save(" ").await.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }

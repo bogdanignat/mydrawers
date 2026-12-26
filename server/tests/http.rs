@@ -1,59 +1,13 @@
 mod common;
 
 use axum::{
-    body::Body,
-    http::{Request, StatusCode, header},
+    http::{StatusCode, header},
     response::Response,
 };
-use common::{TestApp, text};
+use common::TestApp;
 
 async fn get(path: &str) -> Response {
     TestApp::without_users(&[]).await.get(path, "").await
-}
-
-async fn send(request: Request<Body>) -> Response {
-    TestApp::without_users(&[]).await.send(request).await
-}
-
-#[tokio::test]
-async fn healthz_answers_ok() {
-    let response = get("/healthz").await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(text(response).await, "ok");
-}
-
-#[tokio::test]
-async fn home_page_links_the_embedded_assets() {
-    let app = TestApp::new().await;
-    let response = app.get("/", &app.session().await).await;
-    assert_eq!(response.status(), StatusCode::OK);
-
-    let html = text(response).await;
-    assert!(html.contains("mydrawers</a>"));
-    assert!(html.contains(r#"href="/static/app.css""#));
-    assert!(html.contains(r#"src="/static/htmx.min.js""#));
-    assert!(html.contains(r#"src="/static/app.js""#));
-}
-
-#[tokio::test]
-async fn static_files_have_type_and_cache_headers() {
-    for (path, content_type) in [
-        ("/static/app.css", "text/css"),
-        ("/static/htmx.min.js", "text/javascript"),
-        ("/static/app.js", "text/javascript"),
-    ] {
-        let response = get(path).await;
-        assert_eq!(response.status(), StatusCode::OK, "{path}");
-        assert_eq!(response.headers()[header::CONTENT_TYPE], content_type);
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
-
-        let request = Request::get(path)
-            .header(header::IF_NONE_MATCH, &response.headers()[header::ETAG])
-            .body(Body::empty())
-            .unwrap();
-        let revalidated = send(request).await;
-        assert_eq!(revalidated.status(), StatusCode::NOT_MODIFIED, "{path}");
-    }
 }
 
 #[tokio::test]

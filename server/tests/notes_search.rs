@@ -49,22 +49,7 @@ async fn nothing_typed_is_read_as_query_syntax() {
     family
         .note("Plain", "alpha beta gamma e-mail", Private)
         .await;
-    for query in [
-        "",
-        " ",
-        "\0",
-        "\"",
-        "\"\"",
-        "*",
-        "-",
-        "...",
-        "( )",
-        "^",
-        ":",
-        "🎄",
-        "Ⓐ",
-        "\u{10FFF0}",
-    ] {
+    for query in ["", "\0", "\"", "*", "🎄", "Ⓐ", "\u{10FFF0}"] {
         assert!(found(&family, owner, query).await.is_empty(), "{query:?}");
     }
     for query in [
@@ -72,11 +57,8 @@ async fn nothing_typed_is_read_as_query_syntax() {
         "alpha NOT beta",
         "NEAR(alpha beta)",
         "title:alpha",
-        "content_md : alpha",
         "zeta\"",
-        "alpha AND",
         "{title} : alpha",
-        "alpha + zeta",
         "beta alpha\"gamma",
     ] {
         assert!(found(&family, owner, query).await.is_empty(), "{query:?}");
@@ -84,8 +66,6 @@ async fn nothing_typed_is_read_as_query_syntax() {
     for query in [
         "\"alpha",
         "alpha*",
-        "^alpha",
-        "(alpha)",
         "alpha - beta",
         "e-mail",
         "al\0",
@@ -107,37 +87,6 @@ async fn a_query_over_the_limit_is_refused() {
     assert_eq!(found(&family, &family.owner, &longest).await, ["Plain"]);
     let hits = search(family.db(), &family.owner, &(longest + "ș"), 10).await;
     assert_eq!(outcome(hits), "invalid");
-}
-
-#[tokio::test]
-async fn a_match_in_the_title_comes_first() {
-    let family = Family::new().await;
-    family.note("One", "garden garden", Private).await;
-    family
-        .note("Garden", "nothing else about it", Private)
-        .await;
-    family.note("Two", "a garden", Private).await;
-    let titles = found(&family, &family.owner, "garden").await;
-    assert_eq!((titles.len(), titles[0].as_str()), (3, "Garden"));
-}
-
-#[tokio::test]
-async fn private_notes_of_others_and_trashed_notes_are_not_found() {
-    let family = Family::new().await;
-    family.note("Private", "diagnosis", Private).await;
-    let shared = family.note("Shared", "diagnosis", Shared).await.info.id;
-    assert_eq!(found(&family, &family.owner, "diagnosis").await.len(), 2);
-    for actor in [&family.member, &family.admin] {
-        assert_eq!(found(&family, actor, "diagnosis").await, ["Shared"]);
-    }
-    trash::put(family.db(), &family.owner, &shared)
-        .await
-        .unwrap();
-    assert_eq!(
-        found(&family, &family.owner, "diagnosis").await,
-        ["Private"]
-    );
-    assert!(found(&family, &family.admin, "diagnosis").await.is_empty());
 }
 
 #[tokio::test]

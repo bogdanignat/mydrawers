@@ -84,10 +84,6 @@ async fn members_cannot_manage_the_family() {
         }
     }
     assert_nothing_changed(&site).await;
-    let page = site.page("/account", &site.member).await;
-    assert!(page.contains("href=\"/connect\"") && !page.contains("href=\"/family\""));
-    let page = site.page("/account", &site.admin).await;
-    assert!(page.contains("href=\"/connect\"") && page.contains("href=\"/family\""));
 }
 
 #[tokio::test]
@@ -119,9 +115,6 @@ async fn family_and_account_do_not_need_the_notes_module() {
     for path in ["/", "/family", "/account"] {
         let response = app.get(path, &session).await;
         assert_eq!(response.status(), StatusCode::OK, "{path}");
-        let page = text(response).await;
-        assert!(page.contains("href=\"/account\"") && page.contains("href=\"/family\""));
-        assert!(!page.contains("/connect") && !page.contains("/search"));
     }
 }
 

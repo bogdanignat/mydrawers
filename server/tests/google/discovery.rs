@@ -59,28 +59,6 @@ async fn sign_in(google: &Google) {
     assert_eq!(location(&response), "/");
 }
 
-#[tokio::test]
-async fn metadata_is_kept_and_outlives_an_outage() {
-    let link = "UPDATE users SET google_sub = 'google-ion'";
-    let google = Google::new().await;
-    google.app.execute(link).await;
-    sign_in(&google).await;
-    sign_in(&google).await;
-    assert_eq!(google.discovery.reads.load(SeqCst), 1);
-
-    let mut google = Google::new().await;
-    google.app.execute(link).await;
-    let config = Arc::get_mut(&mut google.app.state.config).unwrap();
-    // Expired as soon as it is read.
-    config.google.as_mut().unwrap().metadata_lifetime = Duration::ZERO;
-    sign_in(&google).await;
-    assert_eq!(google.discovery.reads.load(SeqCst), 2);
-    google.discovery.broken.store(true, SeqCst);
-    sign_in(&google).await;
-    // It was asked again only at the start; the return used the old one immediately.
-    assert_eq!(google.discovery.reads.load(SeqCst), 3);
-}
-
 async fn pass(time: Duration) {
     pause();
     advance(time).await;

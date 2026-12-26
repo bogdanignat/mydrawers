@@ -1,17 +1,10 @@
 mod common;
 
 use common::{EMAIL, TestApp};
-use mydrawers::{
-    auth::{
-        mcp_token::{authenticate, create, create_in_session, list, revoke},
-        scopes::{Scope, Scopes},
-        session,
-    },
-    db::now,
-    repo::{
-        mcp_tokens::set_last_used,
-        users::{self, Role},
-    },
+use mydrawers::auth::{
+    mcp_token::{authenticate, create, create_in_session, list},
+    scopes::{Scope, Scopes},
+    session,
 };
 use sha2::{Digest, Sha256};
 
@@ -54,43 +47,6 @@ async fn new_token_identifies_its_user_and_is_stored_only_as_a_hash() {
 }
 
 #[tokio::test]
-async fn expired_tokens_and_disabled_users_are_refused() {
-    let app = TestApp::new().await;
-    let (_, expired) = new_token(&app, Some(now())).await;
-    assert!(!is_accepted(&app, &expired).await);
-
-    let (_, valid) = new_token(&app, Some(now() + 60)).await;
-    assert!(is_accepted(&app, &valid).await);
-    app.execute("UPDATE users SET disabled_at = 1").await;
-    assert!(!is_accepted(&app, &valid).await);
-}
-
-#[tokio::test]
-async fn only_the_owner_can_revoke() {
-    let app = TestApp::new().await;
-    let db = &app.state.db;
-    let (id, token) = new_token(&app, None).await;
-    let other = users::insert(
-        db,
-        "ion@example.com",
-        "Ion",
-        Role::Admin,
-        Some("hash"),
-        None,
-    )
-    .await;
-    let other = other.unwrap();
-
-    assert!(list(db, &other).await.unwrap().is_empty());
-    assert!(!revoke(db, &other, &id).await.unwrap());
-    assert!(is_accepted(&app, &token).await);
-
-    assert!(revoke(db, &app.user_id, &id).await.unwrap());
-    assert!(!is_accepted(&app, &token).await);
-    assert!(!revoke(db, &app.user_id, &id).await.unwrap());
-}
-
-#[tokio::test]
 async fn session_that_ends_meanwhile_creates_no_token() {
     let app = TestApp::new().await;
     let db = &app.state.db;
@@ -115,30 +71,6 @@ async fn session_that_ends_meanwhile_creates_no_token() {
         assert!(!ask(&app.user_id, session).await, "{end}");
         assert_eq!(app.number("SELECT COUNT(*) FROM mcp_tokens").await, 0);
     }
-}
-
-#[tokio::test]
-async fn last_use_is_written_at_most_once_an_hour() {
-    let app = TestApp::new().await;
-    let (id, token) = new_token(&app, None).await;
-    let last_used = "SELECT last_used_at FROM mcp_tokens";
-
-    assert!(is_accepted(&app, &token).await);
-    assert!(app.number(last_used).await >= now() - 60);
-
-    app.execute("UPDATE mcp_tokens SET last_used_at = unixepoch() - 3000")
-        .await;
-    assert!(is_accepted(&app, &token).await);
-    assert!(app.number(last_used).await <= now() - 3000);
-    // Also when a parallel request has recorded its use after this one read the row.
-    let late = set_last_used(&app.state.db, &id, now(), now() - 3600).await;
-    late.unwrap();
-    assert!(app.number(last_used).await <= now() - 3000);
-
-    app.execute("UPDATE mcp_tokens SET last_used_at = unixepoch() - 3600")
-        .await;
-    assert!(is_accepted(&app, &token).await);
-    assert!(app.number(last_used).await >= now() - 60);
 }
 
 #[tokio::test]

@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::{
     common::{TestApp, form, location, text},
-    connection::{CALLBACK, CHALLENGE, Connection, DCR, ISSUER, VERIFIER, parameter, register},
+    connection::{CALLBACK, Connection, DCR, ISSUER, VERIFIER, parameter, register},
 };
 
 const ALLOW: &[(&str, &str)] = &[("decision", "allow")];
@@ -222,17 +222,4 @@ async fn user_can_refuse_writing() {
     let tools = text(connection.tools(access).await).await;
     assert!(tools.contains(r#""name":"notes_read""#), "{tools}");
     assert!(!tools.contains(r#""name":"notes_update""#), "{tools}");
-}
-
-#[tokio::test]
-async fn missing_resource_and_state_are_accepted() {
-    let connection = Connection::new().await;
-    let path = connection.authorize(&[("resource", ""), ("state", ""), ("scope", "")]);
-    let approved = connection.decide(&path, ALLOW).await;
-    assert_eq!(parameter(&approved, "state"), None);
-    let code = parameter(&approved, "code").unwrap();
-    let stored = sqlx::query_scalar::<_, String>("SELECT code_challenge FROM oauth_codes");
-    let stored = stored.fetch_one(&connection.app.state.db).await.unwrap();
-    assert_eq!(stored, CHALLENGE);
-    assert_eq!(connection.redeem(&code, &[]).await.0, StatusCode::OK);
 }

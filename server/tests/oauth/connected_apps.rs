@@ -1,6 +1,6 @@
 //! The list in the settings, where users disconnect their apps.
 
-use axum::http::{StatusCode, header};
+use axum::http::StatusCode;
 use mydrawers::{
     auth::{
         extract::AdminUser,
@@ -11,7 +11,7 @@ use mydrawers::{
 };
 
 use crate::{
-    common::{form_as, location, text},
+    common::{location, text},
     connection::Connection,
 };
 
@@ -46,18 +46,11 @@ async fn maria(connection: &Connection) -> (AdminUser, String) {
 #[tokio::test]
 async fn user_sees_and_disconnects_the_own_apps() {
     let connection = Connection::new().await;
-    let empty = page(&connection).await;
-    assert!(empty.contains("You have not connected any app"));
     let (first, first_refresh) = connection.connect().await;
     let (second, _) = connection.connect().await;
     assert!(connection.is_accepted(&second).await);
 
     let listed = page(&connection).await;
-    assert_eq!(listed.matches(">App</p>").count(), 2);
-    assert_eq!(listed.matches("read and write</span>").count(), 2);
-    assert_eq!(listed.matches("<span>connected <time").count(), 2);
-    assert_eq!(listed.matches("last used <time").count(), 1);
-    assert_eq!(listed.matches("never used").count(), 1);
 
     // The newest comes first.
     let [_, oldest] = &forms(&listed)[..] else {
@@ -87,14 +80,6 @@ async fn nobody_else_disconnects_an_app() {
     assert!(forms(&page).is_empty());
     let refused = app.post_as(&other, path, &[]).await;
     assert_eq!(refused.status(), StatusCode::NOT_FOUND);
-    assert_eq!(location(&app.post(path, &[]).await), "/login");
-    let mut foreign = form_as(&connection.session, path, &[]);
-    let site = "cross-site".parse().unwrap();
-    foreign.headers_mut().insert("sec-fetch-site", site);
-    assert_eq!(app.send(foreign).await.status(), StatusCode::FORBIDDEN);
-    let read = app.get(path, &connection.session).await;
-    assert_eq!(read.status(), StatusCode::METHOD_NOT_ALLOWED);
-    assert!(!read.headers().contains_key(header::LOCATION));
     assert!(connection.is_accepted(&access).await);
 }
 

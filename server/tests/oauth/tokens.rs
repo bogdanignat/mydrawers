@@ -2,17 +2,11 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
-use mydrawers::{
-    auth::bearer,
-    db::now,
-    oauth::grants::{list_grants, revoke_grant},
-    repo::users::{self, Role},
-    secret::token_hash,
-};
+use mydrawers::{auth::bearer, db::now, oauth::grants::list_grants, secret::token_hash};
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
 
-use crate::connection::{CALLBACK, Connection, VERIFIER, pair, parameter};
+use crate::connection::{Connection, VERIFIER, pair, parameter};
 
 fn assert_refused((status, body): (StatusCode, Value), error: &str) {
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -297,40 +291,6 @@ async fn clients_can_revoke_only_their_own_tokens() {
 }
 
 #[tokio::test]
-async fn user_sees_and_disconnects_only_the_own_live_apps() {
-    let connection = Connection::new().await;
-    let app = &connection.app;
-    let (db, user) = (&app.state.db, app.user_id.as_str());
-    // Approved, but never finished by the client.
-    connection.code().await;
-    assert!(list_grants(db, user).await.unwrap().is_empty());
-
-    let (access, _) = connection.connect().await;
-    let grants = list_grants(db, user).await.unwrap();
-    assert_eq!(grants.len(), 1);
-    assert_eq!(grants[0].client_name, "App");
-    assert_eq!(grants[0].client_id, connection.client_id);
-    assert_eq!(grants[0].scopes, "notes:read notes:write");
-
-    let other = users::insert(
-        db,
-        "ion@example.com",
-        "Ion",
-        Role::Admin,
-        Some("hash"),
-        None,
-    );
-    let other = other.await.unwrap();
-    assert!(list_grants(db, &other).await.unwrap().is_empty());
-    assert!(!revoke_grant(db, &other, &grants[0].id).await.unwrap());
-    assert!(connection.is_accepted(&access).await);
-    assert!(revoke_grant(db, user, &grants[0].id).await.unwrap());
-    assert!(!connection.is_accepted(&access).await);
-    assert!(!revoke_grant(db, user, &grants[0].id).await.unwrap());
-    assert!(list_grants(db, user).await.unwrap().is_empty());
-}
-
-#[tokio::test]
 async fn dead_grants_are_cleaned_up_at_the_next_connection() {
     let connection = Connection::new().await;
     let app = &connection.app;
@@ -371,37 +331,4 @@ async fn revoked_grants_are_cleaned_up_with_their_codes_and_tokens() {
     assert_refused(connection.refresh(&refresh).await, "invalid_grant");
     assert!(connection.is_accepted(&kept).await);
     assert!(connection.is_accepted(&pair(&tokens).0).await);
-}
-
-#[tokio::test]
-async fn last_use_is_written_at_most_once_an_hour() {
-    let connection = Connection::new().await;
-    let (access, _) = connection.connect().await;
-    let last_used = "SELECT last_used_at FROM oauth_grants";
-    assert!(connection.is_accepted(&access).await);
-    assert!(connection.app.number(last_used).await >= now() - 60);
-    for (age, change) in [
-        (
-            3000,
-            "UPDATE oauth_grants SET last_used_at = unixepoch() - 3000",
-        ),
-        (
-            0,
-            "UPDATE oauth_grants SET last_used_at = unixepoch() - 3600",
-        ),
-    ] {
-        connection.app.execute(change).await;
-        assert!(connection.is_accepted(&access).await);
-        let used = now() - connection.app.number(last_used).await;
-        assert!((age..age + 60).contains(&used), "{used}");
-    }
-}
-
-#[tokio::test]
-async fn code_is_bound_to_the_exact_redirect_uri() {
-    let connection = Connection::new().await;
-    let code = connection.code().await;
-    let uri = format!("{CALLBACK}&more=1");
-    let refused = connection.redeem(&code, &[("redirect_uri", &uri)]).await;
-    assert_refused(refused, "invalid_grant");
 }

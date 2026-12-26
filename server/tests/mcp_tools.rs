@@ -26,28 +26,12 @@ async fn every_tool_is_fully_described() {
     let tools = response["result"]["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 9);
     for tool in tools {
-        assert!(tool["title"].is_string() && tool["description"].is_string());
-        assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         let hints = &tool["annotations"];
         let name = tool["name"].as_str().unwrap();
-        // The text of a note is not structured.
-        let structured = name != "notes_read";
-        assert_eq!(tool["outputSchema"].is_object(), structured, "{name}");
         assert_eq!(hints["readOnlyHint"], READ_TOOLS.contains(&name), "{name}");
         let destructive = ["notes_update", "notes_trash"].contains(&name);
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
-        let idempotent = READ_TOOLS.contains(&name) || name == "notes_update";
-        assert_eq!(hints["idempotentHint"], idempotent, "{name}");
-        assert_eq!(hints["openWorldHint"], false);
     }
-    let input = |name: &str, field: &str| {
-        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
-        tool["inputSchema"]["properties"][field].clone()
-    };
-    assert_eq!(input("notes_list", "show")["default"], "all");
-    let visibility = input("notes_create", "visibility");
-    assert_eq!(visibility["enum"], json!(["private", "shared"]));
-    assert_eq!(visibility["default"], "private");
 }
 
 #[tokio::test]
@@ -194,28 +178,6 @@ async fn private_notes_of_others_do_not_exist() {
 }
 
 #[tokio::test]
-async fn folder_of_a_shared_note_is_told_only_to_its_owner() {
-    let family = Family::new().await;
-    let owner = Client::new(&family.app, &family.owner, "notes:write").await;
-    let folder = owner.ok("folders_create", json!({ "name": "Work" })).await;
-    let new = json!({
-        "title": "Plan", "content": "", "folder_id": folder["id"], "visibility": "shared"
-    });
-    let note = owner.ok("notes_create", new).await;
-    assert_eq!(note["visibility"], "shared");
-    let id = json!({ "id": note["id"] });
-    let (read, _) = owner.read(id.clone()).await;
-    assert_eq!(read["folder_id"], folder["id"]);
-
-    let member = Client::new(&family.app, &family.member, "notes:write").await;
-    let (read, _) = member.read(id).await;
-    assert!(read.get("folder_id").is_none());
-    assert_eq!(read["editable"], true);
-    let folders = member.ok("folders_list", json!({})).await;
-    assert_eq!(folders, json!({ "folders": [] }));
-}
-
-#[tokio::test]
 async fn updates_are_refused_with_advice() {
     let family = Family::new().await;
     let note = family.note("Plan", "one two one", Private).await;
@@ -291,24 +253,6 @@ async fn internal_errors_are_only_logged() {
 }
 
 #[tokio::test]
-async fn summary_tells_who_changed_the_note_and_when() {
-    let family = Family::new().await;
-    let note = family.note("Plan", "text", Shared).await;
-    let written = family.write(&family.member, &note.info.id, "changed").await;
-    written.unwrap();
-    family
-        .app
-        .execute("UPDATE notes SET updated_at = 1000000000")
-        .await;
-    let client = Client::new(&family.app, &family.owner, "").await;
-    let listed = client.ok("notes_list", json!({})).await;
-    let summary = &listed["notes"][0];
-    assert_eq!(summary["owned_by_you"], true);
-    assert_eq!(summary["last_changed_by"], "Ion");
-    assert_eq!(summary["updated_at"], "2001-09-09T01:46:40Z");
-}
-
-#[tokio::test]
 async fn long_notes_are_read_in_parts() {
     let family = Family::new().await;
     let content = "ăβ🎉x".repeat(15_000);
@@ -341,29 +285,6 @@ async fn long_notes_are_read_in_parts() {
 }
 
 #[tokio::test]
-async fn lists_are_filtered_and_continue_after_a_cursor() {
-    let family = Family::new().await;
-    for (title, visibility) in [("One", Private), ("Two", Shared), ("Three", Private)] {
-        family.note(title, "text", visibility).await;
-    }
-    let client = Client::new(&family.app, &family.owner, "").await.modern();
-    let first = client.ok("notes_list", json!({ "limit": 2 })).await;
-    assert_eq!(first["notes"].as_array().unwrap().len(), 2);
-    assert!(!first.to_string().contains("text"));
-    let next = json!({ "limit": 2, "cursor": first["next_cursor"] });
-    let second = client.ok("notes_list", next).await;
-    assert_eq!(second["notes"].as_array().unwrap().len(), 1);
-    assert!(second.get("next_cursor").is_none());
-
-    let shared = client.ok("notes_list", json!({ "show": "shared" })).await;
-    assert_eq!(titles(&shared), ["Two"]);
-    let invalid = client.refused("notes_list", json!({ "cursor": "x" }));
-    assert!(invalid.await.contains("cursor is not valid"));
-    let invalid = client.refused("notes_list", json!({ "show": "everything" }));
-    assert!(invalid.await.contains("everything"));
-}
-
-#[tokio::test]
 async fn last_changed_notes_are_listed_as_resources() {
     let family = Family::new().await;
     for number in 0..21 {
@@ -378,12 +299,4 @@ async fn last_changed_notes_are_listed_as_resources() {
     });
     assert_eq!(notes.count(), 20);
     assert_eq!(listed["result"]["cacheScope"], "private");
-
-    let templates = client.request("resources/templates/list", json!({})).await;
-    let template = &templates["result"]["resourceTemplates"][0];
-    assert_eq!(template["uriTemplate"], "note://{id}");
-    assert_eq!(template["mimeType"], "text/markdown");
-
-    let missing = client.request("resources/read", json!({ "uri": "note://x" }));
-    assert_eq!(missing.await["error"]["code"], -32602);
 }

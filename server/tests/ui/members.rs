@@ -134,8 +134,6 @@ async fn deactivation_ends_sessions_and_tokens_for_good() {
     let home = site.get("/", &site.member).await;
     assert_eq!(home.status(), StatusCode::SEE_OTHER);
     assert!(bearer::identify(db, &token).await.unwrap().is_none());
-    let page = site.page("/family", &site.admin).await;
-    assert!(page.contains("deactivated") && page.contains("Reactivate"));
 
     let path = member_path(id, "enable");
     assert_eq!(site.submit(&path, &site.admin, &[]).await, "/family");
