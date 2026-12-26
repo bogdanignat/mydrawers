@@ -209,5 +209,7 @@ async fn unreadable_forms_are_refused_without_details() {
 
     let incomplete = app.post("/login", &[("email", EMAIL)]).await;
     assert_eq!(incomplete.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(text(incomplete).await, "This request could not be read.");
+    let page = text(incomplete).await;
+    assert!(page.contains("This request could not be read."));
+    assert!(!page.contains("missing field"));
 }

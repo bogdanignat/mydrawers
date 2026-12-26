@@ -1,10 +1,12 @@
 pub mod admin;
 mod assets;
 pub mod auth;
+mod body;
 pub mod config;
 pub mod db;
 pub mod error;
 pub mod healthcheck;
+pub mod markdown;
 pub mod mcp;
 pub mod notes;
 mod pages;
@@ -16,15 +18,14 @@ pub mod serve;
 use std::sync::Arc;
 
 use axum::{
-    Extension, Router,
-    extract::DefaultBodyLimit,
-    middleware,
+    Extension, Router, middleware,
     routing::{get, post},
 };
 use sqlx::SqlitePool;
 
 use auth::{csrf, google::provider::Provider};
 use config::{Config, Module};
+use error::AppError;
 
 const FORM_LIMIT: usize = 16 * 1024;
 
@@ -44,6 +45,7 @@ pub fn app(state: AppState) -> Router {
     }
     router
         .merge(browser_routes(state.clone()))
+        .fallback(async || AppError::NotFound)
         // Last, so it also covers error responses and the 404 fallback.
         .layer(middleware::map_response(security::add_headers))
         .with_state(state)
@@ -55,9 +57,13 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         Some(provider) => google_routes(provider),
         None => Router::new(),
     };
+    let (notes, editor) = match state.config.modules.contains(&Module::Notes) {
+        true => (pages::notes::routes(), pages::notes::editor_routes()),
+        false => (Router::new().route("/", get(pages::home)), Router::new()),
+    };
     Router::new()
         .merge(google)
-        .route("/", get(pages::home))
+        .merge(notes)
         .route(
             "/invite/{token}",
             get(pages::invite::show).post(pages::invite::submit),
@@ -65,8 +71,11 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         .route("/login", get(pages::login::show).post(pages::login::submit))
         .route("/logout", post(pages::login::logout))
         .route("/setup", get(pages::setup::show).post(pages::setup::submit))
-        .route_layer(DefaultBodyLimit::max(FORM_LIMIT))
+        .route_layer(middleware::map_request_with_state(FORM_LIMIT, body::read))
+        // After the layer above, because it reads longer forms with its own limit.
+        .merge(editor)
         .route_layer(middleware::from_fn_with_state(state, csrf::protect))
+        .route_layer(middleware::from_fn(pages::htmx::redirect_the_whole_page))
         .route_layer(middleware::map_response(security::forbid_storing))
 }
 

@@ -1,0 +1,236 @@
+//! Notes as HTML that is safe to put in a page, whoever wrote them.
+
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+    sync::LazyLock,
+};
+
+use ammonia::{Builder, UrlRelative};
+use askama::filters::HtmlSafe;
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
+use tokio::task::spawn_blocking;
+
+const TAGS: [&str; 26] = [
+    "a",
+    "blockquote",
+    "br",
+    "code",
+    "del",
+    "div",
+    "em",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hr",
+    "li",
+    "ol",
+    "p",
+    "pre",
+    "strong",
+    "table",
+    "tbody",
+    "td",
+    "th",
+    "thead",
+    "tr",
+    "ul",
+];
+
+/// Deeper elements lose their tags and keep their text: a line of thousands of `>` would take
+/// minutes to sanitize.
+const MAX_DEPTH: usize = 32;
+
+/// Made only by `render`, so templates show it without escaping it again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SafeHtml(String);
+
+impl HtmlSafe for SafeHtml {}
+
+impl fmt::Display for SafeHtml {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// `render` for the pages: a long note must not keep a thread of the server from other requests.
+pub async fn render_in_background(markdown: String) -> anyhow::Result<SafeHtml> {
+    Ok(spawn_blocking(move || render(&markdown)).await?)
+}
+
+pub fn render(markdown: &str) -> SafeHtml {
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let mut depth = 0;
+    let shallow = Parser::new_ext(markdown, options).filter(move |event| match event {
+        Event::Start(_) => {
+            depth += 1;
+            depth <= MAX_DEPTH
+        }
+        Event::End(_) => {
+            depth -= 1;
+            depth < MAX_DEPTH
+        }
+        _ => true,
+    });
+    let events = shallow.filter_map(|event| match event {
+        Event::Html(text) | Event::InlineHtml(text) => Some(Event::Text(text)),
+        // What remains of an image is its alternative text: loading it would tell its server who
+        // reads the note.
+        Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) => None,
+        Event::TaskListMarker(done) => Some(Event::Text(if done { "☑ " } else { "☐ " }.into())),
+        event => Some(event),
+    });
+    let mut unsafe_html = String::new();
+    html::push_html(&mut unsafe_html, events);
+    // These are only tags, because `<` is escaped in the text and in the attributes.
+    let unsafe_html = unsafe_html
+        .replace("<th style=\"text-align: ", "<th align=\"")
+        .replace("<td style=\"text-align: ", "<td align=\"")
+        .replace("<table>", "<div><table>")
+        .replace("</table>", "</table></div>");
+    SafeHtml(SANITIZER.clean(&unsafe_html).to_string())
+}
+
+static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| {
+    let align = HashMap::from([("align", HashSet::from(["left", "center", "right"]))]);
+    let mut builder = Builder::default();
+    builder
+        .tags(HashSet::from(TAGS))
+        .generic_attributes(HashSet::new())
+        .tag_attributes(HashMap::from([
+            ("a", HashSet::from(["href", "title"])),
+            ("ol", HashSet::from(["start"])),
+        ]))
+        .tag_attribute_values(HashMap::from([("td", align.clone()), ("th", align)]))
+        // What can be wider than the page is scrolled with the keyboard too.
+        .set_tag_attribute_values(HashMap::from([
+            ("pre", HashMap::from([("tabindex", "0")])),
+            (
+                "div",
+                HashMap::from([
+                    ("tabindex", "0"),
+                    ("role", "group"),
+                    ("aria-label", "Table"),
+                ]),
+            ),
+        ]))
+        .url_schemes(HashSet::from(["http", "https", "mailto"]))
+        .url_relative(UrlRelative::Deny)
+        .link_rel(Some("noopener noreferrer nofollow"));
+    builder
+});
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn html(markdown: &str) -> String {
+        render(markdown).to_string()
+    }
+
+    #[test]
+    fn markdown_becomes_html() {
+        for (markdown, expected) in [
+            ("# Hi *there*", "<h1>Hi <em>there</em></h1>\n"),
+            (
+                "~~old~~ **new**",
+                "<p><del>old</del> <strong>new</strong></p>\n",
+            ),
+            ("3. three", "<ol start=\"3\">\n<li>three</li>\n</ol>\n"),
+            (
+                "- [x] done\n- [ ] open",
+                "<ul>\n<li>☑ done</li>\n<li>☐ open</li>\n</ul>\n",
+            ),
+            (
+                "```js\na < b\n```",
+                "<pre tabindex=\"0\"><code>a &lt; b\n</code></pre>\n",
+            ),
+        ] {
+            assert_eq!(html(markdown), expected, "{markdown}");
+        }
+    }
+
+    #[test]
+    fn tables_can_be_scrolled_and_keep_their_alignment() {
+        let html = html("|a|b|c|d|\n|:-|:-:|-:|-|\n|1|2|3|`<td style=\"text-align: left\">`|");
+        let (wrapper, table) = html.split_once("<table>").unwrap();
+        for attribute in ["role=\"group\"", "aria-label=\"Table\"", "tabindex=\"0\""] {
+            assert!(wrapper.contains(attribute), "{html}");
+        }
+        assert_eq!(
+            table,
+            "<thead><tr><th align=\"left\">a</th><th align=\"center\">b</th>\
+             <th align=\"right\">c</th><th>d</th></tr></thead><tbody>\n\
+             <tr><td align=\"left\">1</td><td align=\"center\">2</td><td align=\"right\">3</td>\
+             <td><code>&lt;td style=\"text-align: left\"&gt;</code></td></tr>\n\
+             </tbody></table></div>\n"
+        );
+    }
+
+    #[test]
+    fn raw_html_is_shown_as_text() {
+        for markdown in [
+            "<script>alert(1)</script>",
+            "a <img src=x onerror=alert(1)> b",
+            "<div style=\"color:red\" hx-get=\"/\">\n\n<svg onload=alert(1)>\n\n</div>",
+            "<iframe src=\"https://example.com\"></iframe>",
+            "<!-- <b> -->",
+            "<pre tabindex=\"5\"><table><td align=\"left\">",
+        ] {
+            let html = html(markdown);
+            let tags = html.split('<').skip(1);
+            for tag in tags {
+                assert!(tag.trim_start_matches('/').starts_with("p>"), "{html}");
+            }
+            assert!(html.contains("&lt;"), "{html}");
+        }
+    }
+
+    #[test]
+    fn only_links_to_web_and_mail_addresses_remain() {
+        for target in [
+            "https://example.com/a",
+            "http://example.com",
+            "mailto:a@b.c",
+        ] {
+            assert_eq!(
+                html(&format!("[x]({target})")),
+                format!("<p><a href=\"{target}\" rel=\"noopener noreferrer nofollow\">x</a></p>\n")
+            );
+        }
+        for target in [
+            "javascript:alert(1)",
+            "JavaScript&#58;alert(1)",
+            "java&#10;script:alert(1)",
+            "data:text/html,x",
+            "vbscript:x",
+            "file:///etc/passwd",
+            "//example.com",
+            "/logout",
+            "#top",
+        ] {
+            assert!(
+                !html(&format!("[x]({target})")).contains("href"),
+                "{target}"
+            );
+        }
+    }
+
+    #[test]
+    fn images_become_their_alternative_text() {
+        let expected = "<p>A <em>cat</em> here</p>\n";
+        assert_eq!(html("![A *cat*](https://example.com/c.png) here"), expected);
+    }
+
+    #[test]
+    fn nesting_is_limited_and_the_text_remains() {
+        let html = html(&format!("{}deep\n\nafter", ">".repeat(256 * 1024)));
+        assert_eq!(html.matches("<blockquote>").count(), MAX_DEPTH);
+        assert_eq!(html.matches("</blockquote>").count(), MAX_DEPTH);
+        assert!(html.contains("deep") && html.ends_with("<p>after</p>\n"));
+    }
+}

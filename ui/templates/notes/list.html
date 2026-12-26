@@ -1,0 +1,33 @@
+{% extends "shell.html" %}
+{% import "notes/macros.html" as notes %}
+
+{% block title %}{{ heading }} · mydrawers{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-3">
+  {{ ui::heading(heading) }}
+  <div class="flex gap-2">
+    {% if let Some(id) = folder_id %}
+    {{ ui::link(format!("/folders/{id}"), "Edit folder") }}
+    {{ ui::primary_link(format!("/notes/new?folder={id}"), "New note") }}
+    {% else %}
+    {{ ui::primary_link("/notes/new", "New note") }}
+    {% endif %}
+  </div>
+</div>
+{% if notes.is_empty() %}
+<p class="py-10 text-center text-muted">There are no notes here.</p>
+{% else %}
+<ul class="divide-y divide-line rounded-xl border border-line bg-surface">
+  {% for note in notes %}
+  <li class="relative px-4 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-hover">{{ notes::row(note, shell.user_id) }}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if newest.is_some() || older.is_some() %}
+<nav class="flex justify-between gap-3" aria-label="Pages">
+  {% if let Some(url) = newest %}{{ ui::link(url, "Newest notes") }}{% endif %}
+  {% if let Some(url) = older %}<span class="ms-auto">{{ ui::link(url, "Older notes") }}</span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

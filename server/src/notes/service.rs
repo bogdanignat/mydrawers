@@ -73,6 +73,19 @@ pub async fn update(
     expected_version: i64,
     update: NoteUpdate,
 ) -> Result<Note> {
+    save(db, actor, id, expected_version, update, None).await
+}
+
+/// Like `update`, and in the same transaction moves the note, if there is a `folder_id`, as
+/// `move_to` does.
+pub async fn save(
+    db: &SqlitePool,
+    actor: &Actor,
+    id: &str,
+    expected_version: i64,
+    update: NoteUpdate,
+    folder_id: Option<Option<&str>>,
+) -> Result<Note> {
     let mut tx = begin_write(db).await?;
     let note = access::find_active(&mut *tx, actor, id).await?;
     check_version(&note, expected_version)?;
@@ -91,6 +104,9 @@ pub async fn update(
             notes::set_tags(&mut tx, id, &tags).await?;
             changed = true;
         }
+    }
+    if let Some(folder_id) = folder_id {
+        changed |= set_folder(&mut tx, actor, &note, folder_id).await?;
     }
     finish(tx, actor, note, changed).await
 }
@@ -141,15 +157,26 @@ pub async fn move_to(
 ) -> Result<Note> {
     let mut tx = begin_write(db).await?;
     let note = access::find_active(&mut *tx, actor, id).await?;
+    let changed = set_folder(&mut tx, actor, &note, folder_id).await?;
+    finish(tx, actor, note, changed).await
+}
+
+/// `false` if the note is already there.
+async fn set_folder(
+    tx: &mut SqliteConnection,
+    actor: &Actor,
+    note: &Note,
+    folder_id: Option<&str>,
+) -> Result<bool> {
     access::check(actor, &note.info, Operation::Move)?;
     if let Some(folder_id) = folder_id {
         folders::find(&mut *tx, actor, folder_id).await?;
     }
     let changed = note.info.folder_id.as_deref() != folder_id;
     if changed {
-        notes::set_folder(&mut *tx, id, folder_id).await?;
+        notes::set_folder(tx, &note.info.id, folder_id).await?;
     }
-    finish(tx, actor, note, changed).await
+    Ok(changed)
 }
 
 /// The current version is told only to actors who can see the note, so `note` must come from
