@@ -8,11 +8,17 @@ use axum::{
     response::Response,
 };
 use common::{
-    HTTPS, TestApp,
+    EMAIL, HTTPS, TestApp,
     mcp::{LEGACY, MODERN, body, initialize, message, post, token},
+    process::{post_mcp, start_server},
     text,
 };
-use mydrawers::{AppState, auth::mcp_token, auth::scopes::Scopes, db::now};
+use mydrawers::{
+    AppState,
+    auth::{mcp_token, scopes::Scopes},
+    db::{self, now},
+    repo::users::{self, Role},
+};
 use rmcp::serde_json::{Value, from_str, json};
 
 const HOST: &str = "localhost:8080";
@@ -209,6 +215,54 @@ async fn only_the_public_host_and_origin_are_accepted() {
     ] {
         let status = status(app, &[("host", host), ("origin", origin)]).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{origin}");
+    }
+}
+
+#[tokio::test]
+async fn started_server_checks_the_host_too() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("test.db");
+    let db = db::open(&database).await.unwrap();
+    let user = users::insert(&db, EMAIL, "Ana", Role::Member, Some("hash"), None).await;
+    let token = token(&db, &user.unwrap(), "").await;
+    let (_server, address, _) = start_server(&database);
+
+    let accepted = post_mcp(&address, HOST, &token, &initialize());
+    assert!(accepted.starts_with("HTTP/1.1 200 "), "{accepted}");
+    assert!(accepted.contains(r#""name":"mydrawers""#), "{accepted}");
+    let refused = post_mcp(&address, "evil.example:8080", &token, &initialize());
+    assert!(refused.starts_with("HTTP/1.1 403 "), "{refused}");
+}
+
+#[tokio::test]
+async fn duplicate_headers_are_refused_in_any_order() {
+    let app = TestApp::new().await;
+    let token = token(&app.state.db, &app.user_id, "").await;
+    let authorization = format!("Bearer {token}");
+    let valid = [
+        ("host", HOST),
+        ("origin", "http://localhost:8080"),
+        ("authorization", &authorization),
+    ];
+    let status = async |headers: &[(&str, &str)]| {
+        let mut request = post();
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let request = request.body(body(&initialize())).unwrap();
+        app.send(request).await.status()
+    };
+    assert_eq!(status(&valid).await, StatusCode::OK);
+    for other in [
+        ("host", "evil.example"),
+        ("origin", "https://evil.example"),
+        ("authorization", "Bearer mdr_wrong"),
+    ] {
+        let last = [&valid[..], &[other]].concat();
+        let first = [&[other], &valid[..]].concat();
+        for headers in [last, first] {
+            assert_eq!(status(&headers).await, StatusCode::BAD_REQUEST, "{other:?}");
+        }
     }
 }
 

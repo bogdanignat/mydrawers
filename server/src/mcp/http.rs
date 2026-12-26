@@ -1,28 +1,37 @@
 //! Stateless Streamable HTTP on `/mcp`: every request carries its token, and nothing is kept
 //! between requests.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Router,
+    body::{Body, to_bytes},
     extract::{Request, State},
-    http::{HeaderValue, header::HOST, uri::Authority},
+    http::{
+        HeaderValue, StatusCode,
+        header::{AUTHORIZATION, HOST, ORIGIN},
+        uri::Authority,
+    },
     middleware,
 };
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
+use tokio::time::timeout;
 use url::Url;
 
 use super::{caller::CallerSource, server::Server};
-use crate::{AppState, auth::bearer, security};
+use crate::{AppState, auth::bearer, error::AppError, security};
 
 const BODY_LIMIT: usize = 1024 * 1024;
+const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
 
 pub fn routes(state: &AppState) -> Router<AppState> {
     Router::new()
         .route_service("/mcp", service(state))
+        // The last one added runs first.
+        .route_layer(middleware::map_request(read_body))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             bearer::require,
@@ -31,10 +40,10 @@ pub fn routes(state: &AppState) -> Router<AppState> {
             state.clone(),
             add_default_port,
         ))
+        .route_layer(middleware::map_request(refuse_duplicate_headers))
         .route_layer(middleware::map_response(security::forbid_storing))
 }
 
-/// Answers only requests that went through `bearer::require`.
 fn service(state: &AppState) -> StreamableHttpService<Server, NeverSessionManager> {
     let public_url = Url::parse(&state.config.public_url).expect("checked by Config");
     let hosts = allowed_hosts(&public_url);
@@ -44,7 +53,6 @@ fn service(state: &AppState) -> StreamableHttpService<Server, NeverSessionManage
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
-        .with_max_request_body_bytes(BODY_LIMIT)
         .with_allowed_origins(origins)
         .with_allowed_hosts(hosts);
     let server = Server::new(state.db.clone(), CallerSource::HttpRequest);
@@ -64,6 +72,15 @@ fn allowed_hosts(public_url: &Url) -> Vec<String> {
     hosts.collect()
 }
 
+/// Software in front of the server may have looked at the other value.
+async fn refuse_duplicate_headers(request: Request) -> Result<Request, AppError> {
+    let duplicate = |name| request.headers().get_all(name).iter().nth(1).is_some();
+    if [HOST, ORIGIN, AUTHORIZATION].into_iter().any(duplicate) {
+        return Err(AppError::BadRequest(StatusCode::BAD_REQUEST));
+    }
+    Ok(request)
+}
+
 /// Clients leave the default port out of `Host`, but rmcp compares it with `allowed_hosts` as it is.
 async fn add_default_port(State(state): State<AppState>, mut request: Request) -> Request {
     let port = if state.config.is_https() { 443 } else { 80 };
@@ -77,21 +94,29 @@ async fn add_default_port(State(state): State<AppState>, mut request: Request) -
     request
 }
 
+/// rmcp would wait for the body without a time limit.
+async fn read_body(request: Request) -> Result<Request, AppError> {
+    let (parts, body) = request.into_parts();
+    let body = timeout(BODY_TIMEOUT, to_bytes(body, BODY_LIMIT))
+        .await
+        .map_err(|_| AppError::BadRequest(StatusCode::REQUEST_TIMEOUT))?
+        // Too large, or the client is gone and does not see the answer.
+        .map_err(|_| AppError::BadRequest(StatusCode::PAYLOAD_TOO_LARGE))?;
+    Ok(Request::from_parts(parts, Body::from(body)))
+}
+
 #[cfg(test)]
 mod tests {
     use std::env::VarError;
 
-    use axum::{
-        body::{Body, to_bytes},
-        http::header::{ACCEPT, CONTENT_TYPE},
-    };
+    use axum::http::header::{ACCEPT, CONTENT_TYPE};
     use tower::ServiceExt;
 
     use super::*;
     use crate::{config::Config, db};
 
     #[tokio::test]
-    async fn request_without_an_identity_is_an_internal_error() {
+    async fn tools_need_a_token_even_without_the_middleware() {
         let directory = tempfile::tempdir().unwrap();
         let state = AppState {
             config: Arc::new(Config::from_env(|_| Err(VarError::NotPresent)).unwrap()),
@@ -109,7 +134,7 @@ mod tests {
         let response = service(&state).oneshot(request).await.unwrap();
         let body = to_bytes(Body::new(response.into_body()), usize::MAX).await;
         let body = String::from_utf8(body.unwrap().to_vec()).unwrap();
-        assert!(body.contains("-32603"), "{body}");
-        assert!(!body.contains("identity"), "{body}");
+        assert!(body.contains("-32600"), "{body}");
+        assert!(!body.contains("result"), "{body}");
     }
 }

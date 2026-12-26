@@ -1,53 +1,48 @@
 mod common;
 
-use std::{
-    io::{BufRead, BufReader, Lines, Read, Write},
-    net::TcpStream,
-    path::Path,
-    process::{Child, ChildStdout, Stdio},
-};
+use std::{io::Write, path::Path, process::Stdio};
 
 use common::{
     TestApp,
     mcp::{LEGACY, MODERN, initialize, message, token},
-    process::{mydrawers, start_server},
+    process::{Lines, Process, mydrawers, output, post_mcp, start_server},
 };
 use mydrawers::{db, repo::mcp_tokens, repo::users};
 use rmcp::serde_json::{Value, from_str, json};
 use sqlx::SqlitePool;
 
-struct Process {
-    child: Child,
-    output: Lines<BufReader<ChildStdout>>,
+struct Client {
+    process: Process,
+    output: Lines,
 }
 
-impl Process {
+impl Client {
     fn start(database: &Path, token: &str) -> Self {
-        let mut child = mydrawers("mcp", "127.0.0.1:0")
+        let mut command = mydrawers("mcp", "127.0.0.1:0");
+        command
             .env("MYDRAWERS_DATABASE_PATH", database)
             .env("MYDRAWERS_TOKEN", token)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let output = BufReader::new(child.stdout.take().unwrap()).lines();
-        Self { child, output }
+            .stdout(Stdio::piped());
+        let mut process = Process(command.spawn().unwrap());
+        let output = Lines::of(process.0.stdout.take().unwrap());
+        Self { process, output }
     }
 
     fn send(&mut self, message: &Value) {
-        writeln!(self.child.stdin.as_mut().unwrap(), "{message}").unwrap();
+        writeln!(self.process.0.stdin.as_mut().unwrap(), "{message}").unwrap();
     }
 
     fn request(&mut self, message: &Value) -> Value {
         self.send(message);
-        from_str(&self.output.next().unwrap().unwrap()).unwrap()
+        from_str(&self.output.next().unwrap()).unwrap()
     }
 
     /// Closes stdin. Nothing else may have been written to stdout.
     fn finish(mut self) {
-        drop(self.child.stdin.take());
-        assert_eq!(self.child.wait().unwrap().code(), Some(0));
-        assert!(self.output.next().is_none());
+        drop(self.process.0.stdin.take());
+        assert_eq!(self.process.wait().code(), Some(0));
+        assert_eq!(self.output.next(), None);
     }
 }
 
@@ -76,23 +71,27 @@ async fn works_next_to_the_web_server_until_the_token_is_revoked() {
     let database = directory.path().join("test.db");
     let (db, user) = new_user(&database).await;
     let token = token(&db, &user, "notes:write").await;
-    let (mut server, address, _) = start_server(&database);
-    let mut process = Process::start(&database, &token);
+    let (server, address, _) = start_server(&database);
+    let mut client = Client::start(&database, &token);
 
-    let info = process.request(&initialize());
+    let info = client.request(&initialize());
     assert_eq!(info["result"]["protocolVersion"], LEGACY);
-    process.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
-    let tools = process.request(&message(LEGACY, "tools/list", json!({})));
+    client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+    let tools = client.request(&message(LEGACY, "tools/list", json!({})));
     assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 9);
     let new = json!({ "title": "From stdio", "content": "text" });
-    let created = process.request(&call("notes_create", new));
+    let created = client.request(&call("notes_create", new));
     assert_eq!(created["result"]["isError"], false, "{created}");
 
-    let over_http = post(&address, &token, &call("notes_list", json!({})));
+    let over_http = post_mcp(
+        &address,
+        "localhost:8080",
+        &token,
+        &call("notes_list", json!({})),
+    );
     assert!(over_http.starts_with("HTTP/1.1 200 OK"), "{over_http}");
     assert!(over_http.contains("From stdio"), "{over_http}");
-    server.kill().unwrap();
-    server.wait().unwrap();
+    drop(server);
 
     mcp_tokens::revoke_all(&db, &user).await.unwrap();
     for refused in [
@@ -100,27 +99,11 @@ async fn works_next_to_the_web_server_until_the_token_is_revoked() {
         message(LEGACY, "tools/list", json!({})),
         message(LEGACY, "resources/list", json!({})),
     ] {
-        let response = process.request(&refused);
+        let response = client.request(&refused);
         let error = response["error"]["message"].as_str().unwrap();
         assert!(error.contains("revoked"), "{response}");
     }
-    process.finish();
-}
-
-fn post(address: &str, token: &str, message: &Value) -> String {
-    let body = message.to_string();
-    let mut stream = TcpStream::connect(address).unwrap();
-    write!(
-        stream,
-        "POST /mcp HTTP/1.1\r\nHost: localhost:8080\r\nConnection: close\r\n\
-         Authorization: Bearer {token}\r\nAccept: application/json, text/event-stream\r\n\
-         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    )
-    .unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
-    response
+    client.finish();
 }
 
 #[tokio::test]
@@ -130,21 +113,21 @@ async fn serves_clients_that_discover_and_stops_at_the_end_of_input() {
     let (db, user) = new_user(&database).await;
     let token = token(&db, &user, "").await;
 
-    let mut process = Process::start(&database, &token);
-    let info = process.request(&message(MODERN, "server/discover", json!({})));
+    let mut client = Client::start(&database, &token);
+    let info = client.request(&message(MODERN, "server/discover", json!({})));
     let versions = info["result"]["supportedVersions"].as_array().unwrap();
     assert!(versions.contains(&json!(MODERN)), "{info}");
-    let tools = process.request(&message(MODERN, "tools/list", json!({})));
+    let tools = client.request(&message(MODERN, "tools/list", json!({})));
     assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 4);
     let read = json!({ "name": "notes_list", "arguments": {} });
-    let listed = process.request(&message(MODERN, "tools/call", read));
+    let listed = client.request(&message(MODERN, "tools/call", read));
     assert_eq!(
         listed["result"]["structuredContent"],
         json!({ "notes": [] })
     );
-    process.finish();
+    client.finish();
 
-    Process::start(&database, &token).finish();
+    Client::start(&database, &token).finish();
 }
 
 #[tokio::test]
@@ -157,7 +140,7 @@ async fn does_not_start_without_a_valid_token() {
         if let Some(token) = token {
             command.env("MYDRAWERS_TOKEN", token);
         }
-        let output = command.output().unwrap();
+        let output = output(&mut command);
         assert!(!output.status.success() && output.stdout.is_empty());
         String::from_utf8(output.stderr).unwrap()
     };

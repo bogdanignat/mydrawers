@@ -1,3 +1,4 @@
+use chrono::{DateTime, SecondsFormat};
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 
@@ -46,8 +47,10 @@ pub struct NoteSummary {
     tags: Vec<String>,
     /// Grows with every change. Needed by notes_update.
     version: i64,
-    /// Last change, in Unix seconds.
-    updated_at: i64,
+    /// Name of the user or of the AI client that made the last change.
+    last_changed_by: String,
+    /// Last change, as an ISO 8601 date in UTC.
+    updated_at: String,
 }
 
 impl NoteSummary {
@@ -61,7 +64,13 @@ impl NoteSummary {
             visibility: note.visibility.into(),
             folder_id: note.folder_id,
             version: note.version,
-            updated_at: note.updated_at,
+            last_changed_by: note.last_actor.label,
+            updated_at: iso_date(note.updated_at),
         }
     }
+}
+
+fn iso_date(unix_seconds: i64) -> String {
+    let date = DateTime::from_timestamp_secs(unix_seconds).unwrap_or_default();
+    date.to_rfc3339_opts(SecondsFormat::Secs, true)
 }

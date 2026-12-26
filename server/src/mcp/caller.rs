@@ -48,12 +48,13 @@ impl From<Identity> for Caller {
     }
 }
 
-/// How a server learns who makes a request.
+/// Where the token of a request comes from. It is checked for each request, because it can be
+/// revoked at any time.
 #[derive(Clone)]
 pub enum CallerSource {
-    /// From `bearer::require`, which has checked the token of this HTTP request.
+    /// The headers of the HTTP request.
     HttpRequest,
-    /// The same token for all requests, checked each time because it can be revoked.
+    /// The same token for all requests.
     Token(Secret),
 }
 
@@ -63,23 +64,22 @@ impl CallerSource {
         db: &SqlitePool,
         context: &RequestContext<RoleServer>,
     ) -> Result<Caller, ErrorData> {
-        let identity = match self {
+        let token = match self {
             Self::HttpRequest => {
                 let parts = context.extensions.get::<Parts>();
-                let identity = parts.and_then(|parts| parts.extensions.get::<Identity>());
-                identity
-                    .cloned()
-                    .ok_or_else(|| internal_error("the HTTP request has no identity"))?
+                parts.and_then(|parts| bearer::token(&parts.headers))
             }
-            Self::Token(token) => {
-                let identity = bearer::identify(db, token.expose()).await;
-                identity.map_err(internal_error)?.ok_or_else(|| {
-                    let message = "The access token was revoked or has expired. \
-                        Ask the user to connect again with a new one.";
-                    ErrorData::invalid_request(message, None)
-                })?
-            }
+            Self::Token(token) => Some(token.expose()),
         };
+        let identity = match token {
+            Some(token) => bearer::identify(db, token).await.map_err(internal_error)?,
+            None => None,
+        };
+        let identity = identity.ok_or_else(|| {
+            let message = "The access token was revoked or has expired. \
+                Ask the user to connect again with a new one.";
+            ErrorData::invalid_request(message, None)
+        })?;
         Ok(identity.into())
     }
 }

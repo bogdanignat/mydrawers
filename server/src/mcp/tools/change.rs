@@ -174,6 +174,9 @@ impl Server {
         Extension(caller): Extension<Caller>,
         Parameters(input): Parameters<AppendToNote>,
     ) -> Result<Json<NoteSummary>, Failure> {
+        if input.text.is_empty() {
+            return Err(Error::Invalid("The text to add cannot be empty.").into());
+        }
         let note = service::append(&self.db, &caller.actor, &input.id, &input.text).await?;
         Ok(Json(NoteSummary::new(&caller.actor, note.info)))
     }
@@ -184,7 +187,7 @@ impl Server {
         annotations(
             read_only_hint = false,
             destructive_hint = true,
-            idempotent_hint = true,
+            idempotent_hint = false,
             open_world_hint = false
         )
     )]

@@ -10,7 +10,7 @@ use std::{
 
 use common::{
     EMAIL, PASSWORD,
-    process::{mydrawers, start_server},
+    process::{mydrawers, output, start_server},
 };
 use mydrawers::{
     auth::{mcp_token, password, scopes::Scopes, session},
@@ -23,8 +23,9 @@ use mydrawers::{
 };
 
 fn healthcheck_passes(address: &str) -> bool {
-    let output = mydrawers("healthcheck", address).output().unwrap();
-    output.status.success()
+    output(&mut mydrawers("healthcheck", address))
+        .status
+        .success()
 }
 
 #[test]
@@ -38,7 +39,7 @@ fn stops_cleanly_on_signal_even_with_a_stalled_client() {
         let mut stalled = TcpStream::connect(&address).unwrap();
         stalled.write_all(b"GET / HTTP/1.1\r\n").unwrap();
 
-        let kill = format!("kill -{signal} {}", server.id());
+        let kill = format!("kill -{signal} {}", server.0.id());
         assert!(
             Command::new("sh")
                 .args(["-c", &kill])
@@ -47,7 +48,7 @@ fn stops_cleanly_on_signal_even_with_a_stalled_client() {
                 .success()
         );
         let asked_to_stop = Instant::now();
-        assert_eq!(server.wait().unwrap().code(), Some(0), "SIG{signal}");
+        assert_eq!(server.wait().code(), Some(0), "SIG{signal}");
         assert!(asked_to_stop.elapsed() < Duration::from_secs(2));
         assert!(!healthcheck_passes(&address));
     }
@@ -55,10 +56,7 @@ fn stops_cleanly_on_signal_even_with_a_stalled_client() {
 
 #[test]
 fn refuses_to_start_with_an_unknown_module() {
-    let output = mydrawers("serve", "127.0.0.1:0")
-        .env("MYDRAWERS_MODULES", "tasks")
-        .output()
-        .unwrap();
+    let output = output(mydrawers("serve", "127.0.0.1:0").env("MYDRAWERS_MODULES", "tasks"));
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("unknown module `tasks`"));
 }
@@ -67,9 +65,8 @@ fn refuses_to_start_with_an_unknown_module() {
 async fn start_without_users_logs_the_setup_token_once() {
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("test.db");
-    let (mut server, _, log) = start_server(&database);
-    server.kill().unwrap();
-    server.wait().unwrap();
+    let (server, _, log) = start_server(&database);
+    drop(server);
 
     assert_eq!(log.lines().count(), 1, "{log}");
     assert!(log.contains("http://localhost:8080/setup"));
@@ -79,13 +76,28 @@ async fn start_without_users_logs_the_setup_token_once() {
     assert!(valid.unwrap());
 }
 
+#[tokio::test]
+async fn start_deletes_the_expired_google_sign_ins() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("test.db");
+    let db = db::open(&database).await.unwrap();
+    let states = "INSERT INTO oauth_states
+            (state_hash, browser_hash, pkce_verifier, nonce, redirect_to, expires_at)
+        VALUES (x'01', x'00', 'expired', 'nonce', '/', unixepoch() - 1),
+               (x'02', x'00', 'in progress', 'nonce', '/', unixepoch() + 600)";
+    sqlx::query(states).execute(&db).await.unwrap();
+    let _server = start_server(&database);
+    let left = sqlx::query_scalar::<_, String>("SELECT pkce_verifier FROM oauth_states");
+    assert_eq!(left.fetch_all(&db).await.unwrap(), ["in progress"]);
+}
+
 fn reset_password(database: &Path, email: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_mydrawers"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mydrawers"));
+    command
         .args(["admin", "reset-password", "--email", email])
         .env_clear()
-        .env("MYDRAWERS_DATABASE_PATH", database)
-        .output()
-        .unwrap()
+        .env("MYDRAWERS_DATABASE_PATH", database);
+    output(&mut command)
 }
 
 #[tokio::test]
@@ -110,13 +122,12 @@ async fn reset_password_works_next_to_the_server_and_ends_all_access() {
     let attempts = "INSERT INTO login_attempts (email, ip, created_at)
         VALUES ('ana@example.com', '192.0.2.1', 0), ('ion@example.com', '192.0.2.1', 0)";
     sqlx::query(attempts).execute(&db).await.unwrap();
-    let (mut server, address, _) = start_server(&database);
+    let (server, address, _) = start_server(&database);
 
     let output = reset_password(&database, " ANA@example.com");
     assert!(output.status.success(), "{output:?}");
     assert!(healthcheck_passes(&address));
-    server.kill().unwrap();
-    server.wait().unwrap();
+    drop(server);
 
     let printed = String::from_utf8(output.stdout).unwrap();
     let new_password = printed.strip_suffix('\n').unwrap();

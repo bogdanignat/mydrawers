@@ -107,6 +107,20 @@ impl<'a> Client<'a> {
         structured.clone()
     }
 
+    /// The metadata and the text that `notes_read` returns.
+    pub async fn read(&self, arguments: Value) -> (Value, String) {
+        let result = self.call("notes_read", arguments).await;
+        assert_eq!(result["isError"], false, "{result}");
+        // Some clients would show the model only this, without the text.
+        assert!(result.get("structuredContent").is_none(), "{result}");
+        let blocks = result["content"].as_array().unwrap();
+        let [metadata, text] = &blocks[..] else {
+            panic!("{result}");
+        };
+        let metadata = from_str(metadata["text"].as_str().unwrap()).unwrap();
+        (metadata, text["text"].as_str().unwrap().to_owned())
+    }
+
     /// The message of a tool that has to fail.
     pub async fn refused(&self, tool: &str, arguments: Value) -> String {
         let result = self.call(tool, arguments).await;

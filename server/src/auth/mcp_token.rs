@@ -57,10 +57,6 @@ pub async fn authenticate(
     let Some(scopes) = Scopes::parse(&active.scopes) else {
         return Ok(None);
     };
-    let tokens = mcp_tokens::list(db, &active.user.id).await?;
-    let Some(info) = tokens.into_iter().find(|info| info.id == active.token_id) else {
-        return Ok(None);
-    };
     let now = now();
     let stale_at = now - LAST_USED_PRECISION;
     // The update checks this again; here it avoids waiting for the write lock on every request.
@@ -69,5 +65,5 @@ pub async fn authenticate(
     {
         tracing::warn!(%error, "could not record the use of an MCP token");
     }
-    Ok(Some((active.user, scopes, info.name)))
+    Ok(Some((active.user, scopes, active.token_name)))
 }

@@ -1,5 +1,7 @@
 mod common;
 
+use std::{fs, fs::File, sync::Mutex};
+
 use common::{
     family::Family,
     mcp::{Client, TOKEN_NAME},
@@ -27,13 +29,16 @@ async fn every_tool_is_fully_described() {
     for tool in tools {
         assert!(tool["title"].is_string() && tool["description"].is_string());
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
-        assert_eq!(tool["outputSchema"]["type"], "object", "{tool}");
         let hints = &tool["annotations"];
         let name = tool["name"].as_str().unwrap();
+        // The text of a note is not structured.
+        let structured = name != "notes_read";
+        assert_eq!(tool["outputSchema"].is_object(), structured, "{name}");
         assert_eq!(hints["readOnlyHint"], READ_TOOLS.contains(&name), "{name}");
         let destructive = ["notes_update", "notes_trash"].contains(&name);
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
-        assert!(hints["idempotentHint"].is_boolean());
+        let idempotent = READ_TOOLS.contains(&name) || name == "notes_update";
+        assert_eq!(hints["idempotentHint"], idempotent, "{name}");
         assert_eq!(hints["openWorldHint"], false);
     }
     let input = |name: &str, field: &str| {
@@ -69,7 +74,7 @@ async fn read_only_token_neither_sees_nor_calls_the_writing_tools() {
         let message = client.refused(tool, arguments).await;
         assert!(message.contains("can only read"), "{tool}: {message}");
     }
-    let read = client.ok("notes_read", json!({ "id": id })).await;
+    let (read, _) = client.read(json!({ "id": id })).await;
     assert_eq!(
         (&read["version"], &read["editable"]),
         (&json!(1), &json!(false))
@@ -113,9 +118,8 @@ async fn note_goes_through_all_tools() {
         "id": id, "expected_version": 2, "old_text": "the bag", "new_text": "two bags"
     });
     assert_eq!(client.ok("notes_update", replaced).await["version"], 3);
-    let read = client.call("notes_read", json!({ "id": id })).await;
-    assert_eq!(read["content"][1]["text"], "Pack two bags\nBuy tickets");
-    let metadata = &read["structuredContent"];
+    let (metadata, text) = client.read(json!({ "id": id })).await;
+    assert_eq!(text, "Pack two bags\nBuy tickets");
     assert_eq!(metadata["owner"], "Ana");
     assert_eq!(metadata["owned_by_you"], true);
     assert_eq!(metadata["editable"], true);
@@ -200,11 +204,11 @@ async fn folder_of_a_shared_note_is_told_only_to_its_owner() {
     let note = owner.ok("notes_create", new).await;
     assert_eq!(note["visibility"], "shared");
     let id = json!({ "id": note["id"] });
-    let read = owner.ok("notes_read", id.clone()).await;
+    let (read, _) = owner.read(id.clone()).await;
     assert_eq!(read["folder_id"], folder["id"]);
 
     let member = Client::new(&family.app, &family.member, "notes:write").await;
-    let read = member.ok("notes_read", id).await;
+    let (read, _) = member.read(id).await;
     assert!(read.get("folder_id").is_none());
     assert_eq!(read["editable"], true);
     let folders = member.ok("folders_list", json!({})).await;
@@ -255,17 +259,64 @@ async fn updates_are_refused_with_advice() {
     assert_eq!(unchanged.content_md, "one two one!");
     assert_eq!(unchanged.info.version, 2);
 
+    let empty = client.refused("notes_append", json!({ "id": id, "text": "" }));
+    assert_eq!(empty.await, "The text to add cannot be empty.");
+
     let unknown = client.request("tools/call", json!({ "name": "notes_purge" }));
     assert_eq!(unknown.await["error"]["code"], -32602);
 }
 
 #[tokio::test]
-async fn internal_errors_are_not_told() {
+async fn internal_errors_are_only_logged() {
     let family = Family::new().await;
+    let note = family.note("Plan", "text", Private).await;
+    let directory = tempfile::tempdir().unwrap();
+    let log = directory.path().join("log");
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(Mutex::new(
+            File::options()
+                .create(true)
+                .append(true)
+                .open(&log)
+                .unwrap(),
+        ))
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
     let client = Client::new(&family.app, &family.owner, "notes:write").await;
     family.app.execute("DROP TABLE note_tags").await;
     let message = client.refused("notes_list", json!({})).await;
     assert_eq!(message, "Something went wrong. Please try again.");
+
+    let uri = format!("note://{}", note.info.id);
+    for (method, params) in [
+        ("resources/list", json!({})),
+        ("resources/read", json!({ "uri": uri })),
+    ] {
+        fs::write(&log, "").unwrap();
+        let response = client.request(method, params).await;
+        let message = &response["error"]["message"];
+        assert_eq!(message, "Something went wrong. Please try again.");
+        let log = fs::read_to_string(&log).unwrap();
+        assert!(log.contains("no such table: note_tags"), "{method}: {log}");
+    }
+}
+
+#[tokio::test]
+async fn summary_tells_who_changed_the_note_and_when() {
+    let family = Family::new().await;
+    let note = family.note("Plan", "text", Shared).await;
+    let written = family.write(&family.member, &note.info.id, "changed").await;
+    written.unwrap();
+    family
+        .app
+        .execute("UPDATE notes SET updated_at = 1000000000")
+        .await;
+    let client = Client::new(&family.app, &family.owner, "").await;
+    let listed = client.ok("notes_list", json!({})).await;
+    let summary = &listed["notes"][0];
+    assert_eq!(summary["owned_by_you"], true);
+    assert_eq!(summary["last_changed_by"], "Ion");
+    assert_eq!(summary["updated_at"], "2001-09-09T01:46:40Z");
 }
 
 #[tokio::test]
@@ -277,9 +328,7 @@ async fn long_notes_are_read_in_parts() {
     let read = async |arguments: Value| {
         let mut arguments = arguments;
         arguments["id"] = json!(note.info.id);
-        let result = client.call("notes_read", arguments).await;
-        let text = result["content"][1]["text"].as_str().unwrap().to_owned();
-        (result["structuredContent"].clone(), text)
+        client.read(arguments).await
     };
 
     let (first, start) = read(json!({})).await;

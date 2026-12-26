@@ -33,23 +33,23 @@ pub async fn identify(db: &SqlitePool, token: &str) -> sqlx::Result<Option<Ident
     }))
 }
 
-/// Lets through only requests with a valid token, and adds its `Identity` to their extensions.
+/// Refuses requests without a valid token before their body is read. The body can come much later,
+/// so whoever acts on it has to `identify` the token again.
 pub async fn require(
     State(state): State<AppState>,
-    mut request: Request,
+    request: Request,
     next: Next,
 ) -> Result<Response, AppError> {
     let Some(token) = token(request.headers()) else {
         return Ok(unauthorized("Bearer"));
     };
-    let Some(identity) = identify(&state.db, token).await? else {
+    if identify(&state.db, token).await?.is_none() {
         return Ok(unauthorized(r#"Bearer error="invalid_token""#));
-    };
-    request.extensions_mut().insert(identity);
+    }
     Ok(next.run(request).await)
 }
 
-fn token(headers: &HeaderMap) -> Option<&str> {
+pub fn token(headers: &HeaderMap) -> Option<&str> {
     let (scheme, token) = headers.get(AUTHORIZATION)?.to_str().ok()?.split_once(' ')?;
     scheme
         .eq_ignore_ascii_case("bearer")

@@ -23,7 +23,7 @@ const LISTED: u32 = 20;
 /// Only the last changed notes; the tools find the others.
 pub async fn list(db: &SqlitePool, actor: &Actor) -> Result<ListResourcesResult, ErrorData> {
     let page = service::list(db, actor, NoteFilter::default(), None, LISTED).await;
-    let notes = page.map_err(internal_error)?.notes.into_iter();
+    let notes = page.map_err(protocol_error)?.notes.into_iter();
     let resources = notes.map(|note| {
         Resource::new(format!("{SCHEME}{}", note.id), note.title)
             .with_description(format!("Note of {}", note.owner_name))
@@ -50,11 +50,17 @@ pub async fn read(
         Some(id) => service::read(db, actor, id).await,
         None => Err(Error::NotFound),
     };
-    let note = note.map_err(|error| match error {
-        Error::NotFound => ErrorData::resource_not_found("This note does not exist.", None),
-        error => internal_error(error),
-    })?;
+    let note = note.map_err(protocol_error)?;
     let contents = ResourceContents::text(note.content_md, uri).with_mime_type(MIME_TYPE);
     let result = ReadResourceResult::new(vec![contents]);
     Ok(result.with_cache_scope(CacheScope::Private).into())
+}
+
+fn protocol_error(error: Error) -> ErrorData {
+    match error {
+        Error::NotFound => ErrorData::resource_not_found("This note does not exist.", None),
+        // Its own message hides the cause, which the log needs.
+        Error::Internal(details) => internal_error(details),
+        error => internal_error(error),
+    }
 }
