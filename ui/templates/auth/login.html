@@ -12,4 +12,5 @@
   {{ form::field("Password", "password", "password", "current-password") }}
   {{ form::submit("Sign in") }}
 </form>
+{{ form::google(google_url, "Sign in with Google") }}
 {% endblock %}

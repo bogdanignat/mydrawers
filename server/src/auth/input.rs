@@ -2,6 +2,9 @@
 
 type Checked<T> = Result<T, &'static str>;
 
+/// In characters.
+pub const MAX_NAME: usize = 100;
+
 /// Emails are compared and stored only in this form. Accepts what `<input type="email">` accepts,
 /// so that every stored email can be typed in the login form.
 pub fn email(raw: &str) -> Checked<String> {
@@ -19,7 +22,7 @@ pub fn email(raw: &str) -> Checked<String> {
 
 pub fn name(raw: &str) -> Checked<String> {
     let name = raw.trim();
-    if name.is_empty() || name.chars().count() > 100 || name.contains(char::is_control) {
+    if name.is_empty() || name.chars().count() > MAX_NAME || name.contains(char::is_control) {
         return Err("Enter a name of at most 100 characters.");
     }
     Ok(name.to_owned())

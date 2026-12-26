@@ -88,7 +88,7 @@ async fn every_start_replaces_the_setup_token() {
 async fn start_during_the_creation_of_a_user_leaves_no_setup_token() {
     let app = TestApp::without_users(&[]).await;
     let mut tx = db::begin_write(&app.state.db).await.unwrap();
-    let user = users::insert(&mut *tx, EMAIL, "Ana", Role::Admin, "hash").await;
+    let user = users::insert(&mut *tx, EMAIL, "Ana", Role::Admin, Some("hash"), None).await;
     user.unwrap();
     // The start sees no users yet, then waits for the write lock.
     let (started, ()) = tokio::join!(bootstrap::run(&app.state.db, &app.state.config), async {

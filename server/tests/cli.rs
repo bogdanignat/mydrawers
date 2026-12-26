@@ -12,7 +12,10 @@ use common::{EMAIL, PASSWORD};
 use mydrawers::{
     auth::{mcp_token, password, scopes::Scopes, session},
     db,
-    repo::{setup_token, users},
+    repo::{
+        setup_token,
+        users::{self, Role},
+    },
     secret::token_hash,
 };
 
@@ -120,7 +123,14 @@ async fn reset_password_works_next_to_the_server_and_ends_all_access() {
     let database = directory.path().join("test.db");
     let db = db::open(&database).await.unwrap();
     let old_hash = password::hash(PASSWORD).await.unwrap();
-    let user = users::insert(&db, EMAIL, "Ana", users::Role::Admin, &old_hash);
+    let user = users::insert(
+        &db,
+        EMAIL,
+        "Ana",
+        Role::Admin,
+        Some(&old_hash),
+        Some("google-ana"),
+    );
     let user = user.await.unwrap();
     let cookie = session::create(&db, &user, None).await.unwrap().unwrap();
     let scopes = Scopes::default();
@@ -148,6 +158,8 @@ async fn reset_password_works_next_to_the_server_and_ends_all_access() {
     assert!(signed_in.is_none());
     let accepted = mcp_token::authenticate(&db, token.expose()).await.unwrap();
     assert!(accepted.is_none());
+    let linked = users::find_by_google_sub(&db, "google-ana").await.unwrap();
+    assert!(linked.is_none());
     let late_login = session::create(&db, &user, Some(&old_hash)).await.unwrap();
     assert!(late_login.is_none());
     // Only the user's own attempts are forgotten.

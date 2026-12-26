@@ -1,6 +1,7 @@
-use axum::http::{HeaderMap, HeaderName, header::COOKIE, header::SET_COOKIE};
-use sqlx::{SqliteConnection, SqlitePool};
+use axum::http::{HeaderMap, HeaderName};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
+use super::cookie;
 use crate::{
     config::Config,
     db,
@@ -8,6 +9,7 @@ use crate::{
     secret::{Secret, token_hash},
 };
 
+const COOKIE: &str = "mydrawers_session";
 const LIFETIME: i64 = 30 * 24 * 60 * 60;
 
 /// Returns `None` if the user was disabled, or `verified_password_hash` was replaced, in the meantime.
@@ -36,7 +38,7 @@ pub async fn create_in(
     Ok(created.then_some(token))
 }
 
-pub async fn find_user(db: &SqlitePool, token: &str) -> sqlx::Result<Option<User>> {
+pub async fn find_user(db: impl SqliteExecutor<'_>, token: &str) -> sqlx::Result<Option<User>> {
     sessions::find_user(db, token_hash(token)).await
 }
 
@@ -45,36 +47,13 @@ pub async fn delete(db: &SqlitePool, token: &str) -> sqlx::Result<()> {
 }
 
 pub fn cookie(config: &Config, token: &Secret) -> [(HeaderName, String); 1] {
-    set_cookie(config, token.expose(), LIFETIME)
+    [cookie::set(config, COOKIE, token.expose(), LIFETIME)]
 }
 
 pub fn expired_cookie(config: &Config) -> [(HeaderName, String); 1] {
-    set_cookie(config, "", 0)
+    [cookie::set(config, COOKIE, "", 0)]
 }
 
 pub fn token_from_cookie<'a>(config: &Config, headers: &'a HeaderMap) -> Option<&'a str> {
-    headers
-        .get_all(COOKIE)
-        .iter()
-        .filter_map(|header| header.to_str().ok())
-        .flat_map(|header| header.split(';'))
-        .filter_map(|cookie| cookie.trim().split_once('='))
-        .find(|(name, _)| *name == cookie_name(config))
-        .map(|(_, token)| token)
-}
-
-fn set_cookie(config: &Config, value: &str, max_age: i64) -> [(HeaderName, String); 1] {
-    let name = cookie_name(config);
-    let secure = if config.is_https() { "; Secure" } else { "" };
-    let cookie =
-        format!("{name}={value}; Max-Age={max_age}; Path=/; HttpOnly; SameSite=Lax{secure}");
-    [(SET_COOKIE, cookie)]
-}
-
-/// Browsers accept the `__Host-` prefix only on a `Secure` cookie, so plain http needs another name.
-fn cookie_name(config: &Config) -> &'static str {
-    match config.is_https() {
-        true => "__Host-mydrawers_session",
-        false => "mydrawers_session",
-    }
+    cookie::get(config, headers, COOKIE)
 }

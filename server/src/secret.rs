@@ -23,6 +23,12 @@ impl Secret {
         )))
     }
 
+    /// `None` if `value` does not have the form that `random` gives without a prefix.
+    pub fn parse(value: &str) -> Option<Self> {
+        let bytes = BASE64_URL_SAFE_NO_PAD.decode(value).ok()?;
+        (bytes.len() == 32).then(|| Self(value.to_owned()))
+    }
+
     pub fn expose(&self) -> &str {
         &self.0
     }

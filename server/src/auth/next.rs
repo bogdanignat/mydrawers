@@ -13,10 +13,19 @@ pub fn safe_next(target: &str) -> Option<&str> {
 
 /// The login page that leads back to `target`.
 pub fn login_url(target: &str) -> String {
+    with_next("/login", target)
+}
+
+/// The start of the Google sign-in that leads back to `target`.
+pub fn google_url(target: &str) -> String {
+    with_next("/auth/google", target)
+}
+
+fn with_next(page: &str, target: &str) -> String {
     match target {
-        "/" => "/login".to_owned(),
+        "" | "/" => page.to_owned(),
         _ => format!(
-            "/login?next={}",
+            "{page}?next={}",
             byte_serialize(target.as_bytes()).collect::<String>()
         ),
     }
