@@ -12,7 +12,8 @@ One Rust binary, one SQLite file, one container.
 ## Layout
 
 - `server/src/lib.rs`: `app(state) -> Router`, the entry point for integration tests.
-- `server/src/main.rs`: CLI only (`serve` is the default, `healthcheck` is used by the image).
+- `server/src/main.rs`: CLI only (`serve` is the default, `mcp` is MCP over stdio, `healthcheck` is
+  used by the image).
 - `server/src/config.rs`: all `MYDRAWERS_*` variables, parsed once at startup into a typed struct.
 - `server/src/security.rs`: security headers, applied to every response.
 - `server/tests/`: integration tests.
@@ -46,6 +47,9 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
   new one.
 - Routes that use the session cookie go in `browser_routes`, behind the CSRF check; the others go
   directly in `app`.
+- MCP (`server/src/mcp/`) only translates between clients and the notes service. Tokens become an
+  identity only in `auth::bearer::identify`, scopes are checked only in `Caller::may_use`: a tool
+  without `read_only_hint = true` needs `notes:write`.
 - Modules stay small, under about 200 lines, with one responsibility.
 - UI texts, code, comments and docs are in English.
 - Dependencies: add only what is used, prefer releases older than 7 days, commit `Cargo.lock`.

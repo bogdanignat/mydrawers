@@ -1,3 +1,4 @@
+pub mod bearer;
 pub mod bootstrap;
 pub mod client_ip;
 pub mod csrf;

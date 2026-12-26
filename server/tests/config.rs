@@ -130,3 +130,16 @@ fn litestream_is_on_or_off() {
     let error = litestream("yes").unwrap_err();
     assert_eq!(error, ConfigError::InvalidLitestream("yes".to_owned()));
 }
+
+#[test]
+fn mcp_token_is_optional_and_stays_out_of_debug() {
+    assert!(
+        config_with("MYDRAWERS_TOKEN", "")
+            .unwrap()
+            .mcp_token
+            .is_none()
+    );
+    let config = config_with("MYDRAWERS_TOKEN", "mdr_example").unwrap();
+    assert!(!format!("{config:?}").contains("mdr_example"));
+    assert_eq!(config.mcp_token.unwrap().expose(), "mdr_example");
+}

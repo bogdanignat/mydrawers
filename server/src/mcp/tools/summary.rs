@@ -1,0 +1,67 @@
+use rmcp::schemars::{self, JsonSchema};
+use serde::{Deserialize, Serialize};
+
+use crate::notes::model::{self, Actor, NoteInfo};
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[schemars(inline)]
+pub enum Visibility {
+    #[default]
+    Private,
+    Shared,
+}
+
+impl From<Visibility> for model::Visibility {
+    fn from(visibility: Visibility) -> Self {
+        match visibility {
+            Visibility::Private => Self::Private,
+            Visibility::Shared => Self::Shared,
+        }
+    }
+}
+
+impl From<model::Visibility> for Visibility {
+    fn from(visibility: model::Visibility) -> Self {
+        match visibility {
+            model::Visibility::Private => Self::Private,
+            model::Visibility::Shared => Self::Shared,
+        }
+    }
+}
+
+/// A note without its text.
+#[derive(Serialize, JsonSchema)]
+pub struct NoteSummary {
+    id: String,
+    title: String,
+    /// Name of the user who owns the note.
+    owner: String,
+    /// False if the note belongs to another user, who shared it.
+    owned_by_you: bool,
+    visibility: Visibility,
+    /// Only for your own notes, when they are in a folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder_id: Option<String>,
+    tags: Vec<String>,
+    /// Grows with every change. Needed by notes_update.
+    version: i64,
+    /// Last change, in Unix seconds.
+    updated_at: i64,
+}
+
+impl NoteSummary {
+    pub fn new(actor: &Actor, note: NoteInfo) -> Self {
+        Self {
+            owned_by_you: note.owner_id == actor.user.id,
+            tags: note.tags().into_iter().map(str::to_owned).collect(),
+            id: note.id,
+            title: note.title,
+            owner: note.owner_name,
+            visibility: note.visibility.into(),
+            folder_id: note.folder_id,
+            version: note.version,
+            updated_at: note.updated_at,
+        }
+    }
+}

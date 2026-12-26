@@ -31,7 +31,9 @@ async fn new_token_identifies_its_user_and_is_stored_only_as_a_hash() {
     let (id, token) = new_token(&app, None).await;
     assert_eq!(token.len(), "mdr_".len() + 43);
 
-    let (user, scopes) = authenticate(&app.state.db, &token).await.unwrap().unwrap();
+    let accepted = authenticate(&app.state.db, &token).await.unwrap();
+    let (user, scopes, name) = accepted.unwrap();
+    assert_eq!(name, "Laptop");
     assert_eq!(user.email, EMAIL);
     assert!(scopes.allows(Scope::NotesRead));
     assert!(!scopes.allows(Scope::NotesWrite));
