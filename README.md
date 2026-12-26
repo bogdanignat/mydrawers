@@ -5,6 +5,8 @@ A self-hosted notes app for you and your family, made to be used mostly from you
 Tell Claude or ChatGPT "save this recipe in my notes" or "what did we decide about the trip?", and it reads
 and writes notes that live on **your** server. A simple web page lets you do the same by hand.
 
+![A note with a table and a checklist](docs/images/note.png)
+
 - **One small container.** One Rust binary, one SQLite file. No other services.
 - **Works with your AI apps** over [MCP](https://modelcontextprotocol.io): Claude, ChatGPT, Claude Code,
   Cursor and others. They connect by signing in (OAuth 2.1) or with a token.
