@@ -14,3 +14,9 @@
 {% macro submit(label) %}
 <button class="w-full rounded-md bg-stone-900 px-3 py-2 font-medium text-white hover:bg-stone-700" type="submit">{{ label }}</button>
 {% endmacro %}
+
+{% macro google(url, label) %}
+{% if let Some(url) = url %}
+<a class="mx-auto mt-4 block max-w-sm rounded-md border border-stone-300 bg-white px-3 py-2 text-center font-medium hover:bg-stone-100" href="{{ url }}">{{ label }}</a>
+{% endif %}
+{% endmacro %}

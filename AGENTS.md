@@ -14,7 +14,8 @@ One Rust binary, one SQLite file, one container.
 - `server/src/lib.rs`: `app(state) -> Router`, the entry point for integration tests.
 - `server/src/main.rs`: CLI only (`serve` is the default, `mcp` is MCP over stdio, `healthcheck` is
   used by the image).
-- `server/src/config.rs`: all `MYDRAWERS_*` variables, parsed once at startup into a typed struct.
+- `server/src/config.rs`: all `MYDRAWERS_*` variables, `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET`, parsed once at startup into a typed struct.
 - `server/src/security.rs`: security headers, applied to every response.
 - `server/tests/`: integration tests.
 - `ui/templates/`, `ui/styles/app.css`: sources. `ui/static/` is embedded in the binary;

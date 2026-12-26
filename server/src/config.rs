@@ -2,6 +2,7 @@ use std::{
     env::VarError,
     net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     path::PathBuf,
+    time::Duration,
 };
 
 use axum::http::HeaderName;
@@ -23,9 +24,25 @@ pub struct Config {
     pub admin_password: Option<Secret>,
     /// Used only by `mydrawers mcp`.
     pub mcp_token: Option<Secret>,
+    /// Sign-in with Google is offered only when this is set.
+    pub google: Option<GoogleConfig>,
     /// Litestream replicates the database and runs its checkpoints.
     pub litestream: bool,
 }
+
+#[derive(Debug, Clone)]
+pub struct GoogleConfig {
+    pub client_id: String,
+    pub client_secret: Secret,
+    /// Always `GOOGLE_ISSUER`, except in tests.
+    pub issuer: String,
+    /// Always `GOOGLE_METADATA_LIFETIME`, except in tests.
+    pub metadata_lifetime: Duration,
+}
+
+const GOOGLE_ISSUER: &str = "https://accounts.google.com";
+/// Google announces new signing keys long before it uses them.
+const GOOGLE_METADATA_LIFETIME: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Module {
@@ -50,6 +67,8 @@ pub enum ConfigError {
     MissingClientIpHeader,
     #[error("MYDRAWERS_CLIENT_IP_HEADER: `{0}` is not a header name")]
     InvalidClientIpHeader(String),
+    #[error("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither")]
+    IncompleteGoogle,
     #[error("MYDRAWERS_LITESTREAM: `{0}` is neither 1 nor 0")]
     InvalidLitestream(String),
 }
@@ -87,6 +106,7 @@ impl Config {
             // Not trimmed: spaces are part of a password.
             admin_password: read_exact("MYDRAWERS_ADMIN_PASSWORD")?.map(Secret::new),
             mcp_token: read("MYDRAWERS_TOKEN")?.map(Secret::new),
+            google: parse_google(read("GOOGLE_CLIENT_ID")?, read("GOOGLE_CLIENT_SECRET")?)?,
             litestream: parse_litestream(&read_or("MYDRAWERS_LITESTREAM", "0")?)?,
         })
     }
@@ -151,6 +171,22 @@ fn parse_client_ip_header(
             Ok(name) => Ok(Some(name)),
             Err(_) => Err(ConfigError::InvalidClientIpHeader(value)),
         },
+    }
+}
+
+fn parse_google(
+    client_id: Option<String>,
+    client_secret: Option<String>,
+) -> Result<Option<GoogleConfig>, ConfigError> {
+    match (client_id, client_secret) {
+        (Some(client_id), Some(client_secret)) => Ok(Some(GoogleConfig {
+            client_id,
+            client_secret: Secret::new(client_secret),
+            issuer: GOOGLE_ISSUER.to_owned(),
+            metadata_lifetime: GOOGLE_METADATA_LIFETIME,
+        })),
+        (None, None) => Ok(None),
+        _ => Err(ConfigError::IncompleteGoogle),
     }
 }
 

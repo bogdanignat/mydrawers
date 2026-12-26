@@ -58,7 +58,14 @@ fn call(tool: &str, arguments: Value) -> Value {
 
 async fn new_user(database: &Path) -> (SqlitePool, String) {
     let db = db::open(database).await.unwrap();
-    let user = users::insert(&db, "ana@example.com", "Ana", users::Role::Member, "hash");
+    let user = users::insert(
+        &db,
+        "ana@example.com",
+        "Ana",
+        users::Role::Member,
+        Some("hash"),
+        None,
+    );
     let user = user.await.unwrap();
     (db, user)
 }

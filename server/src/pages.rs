@@ -1,3 +1,5 @@
+pub mod google;
+pub mod invite;
 pub mod login;
 pub mod setup;
 

@@ -143,3 +143,23 @@ fn mcp_token_is_optional_and_stays_out_of_debug() {
     assert!(!format!("{config:?}").contains("mdr_example"));
     assert_eq!(config.mcp_token.unwrap().expose(), "mdr_example");
 }
+
+#[test]
+fn google_needs_both_variables() {
+    let id = ("GOOGLE_CLIENT_ID", "client-id");
+    let secret = ("GOOGLE_CLIENT_SECRET", "client-secret");
+    let google = |vars: &[_]| config_with_all(vars).map(|config| config.google);
+
+    assert!(google(&[]).unwrap().is_none());
+    // Docker compose passes unset variables as empty.
+    let empty = [("GOOGLE_CLIENT_ID", ""), ("GOOGLE_CLIENT_SECRET", "")];
+    assert!(google(&empty).unwrap().is_none());
+    for vars in [&[id][..], &[secret], &[id, empty[1]]] {
+        assert_eq!(google(vars).unwrap_err(), ConfigError::IncompleteGoogle);
+    }
+
+    let google = google(&[id, secret]).unwrap().unwrap();
+    assert_eq!(google.issuer, "https://accounts.google.com");
+    assert_eq!(google.client_secret.expose(), "client-secret");
+    assert!(!format!("{google:?}").contains("client-secret"));
+}

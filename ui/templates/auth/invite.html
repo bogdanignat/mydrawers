@@ -1,0 +1,16 @@
+{% extends "layout.html" %}
+{% import "auth/form.html" as form %}
+
+{% block title %}Invitation · mydrawers{% endblock %}
+
+{% block content %}
+<form class="mx-auto max-w-sm space-y-4" method="post">
+  <h1 class="text-2xl font-semibold">Create your account</h1>
+  <p class="text-sm text-stone-600">You will sign in as <strong>{{ email }}</strong>.</p>
+  {{ form::failure(error) }}
+  {{ form::field("Name", "name", "text", "name", name) }}
+  {{ form::field("Password (at least 12 characters)", "password", "password", "new-password") }}
+  {{ form::submit("Create account") }}
+</form>
+{{ form::google(google_url, "Continue with Google") }}
+{% endblock %}

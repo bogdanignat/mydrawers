@@ -69,7 +69,15 @@ async fn only_the_owner_can_revoke() {
     let app = TestApp::new().await;
     let db = &app.state.db;
     let (id, token) = new_token(&app, None).await;
-    let other = users::insert(db, "ion@example.com", "Ion", Role::Admin, "hash").await;
+    let other = users::insert(
+        db,
+        "ion@example.com",
+        "Ion",
+        Role::Admin,
+        Some("hash"),
+        None,
+    )
+    .await;
     let other = other.unwrap();
 
     assert!(list(db, &other).await.unwrap().is_empty());

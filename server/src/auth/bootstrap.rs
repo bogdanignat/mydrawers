@@ -75,7 +75,15 @@ pub async fn create_first_admin(
     {
         return Ok(None);
     }
-    let id = users::insert(&mut *tx, email, name, Role::Admin, password_hash).await?;
+    let id = users::insert(
+        &mut *tx,
+        email,
+        name,
+        Role::Admin,
+        Some(password_hash),
+        None,
+    )
+    .await?;
     setup_token::delete(&mut *tx).await?;
     tx.commit().await?;
     Ok(Some(id))
