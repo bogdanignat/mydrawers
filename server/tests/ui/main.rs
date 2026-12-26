@@ -1,0 +1,17 @@
+//! The pages for signed-in users, as HTML over HTTP.
+
+#[path = "../common/mod.rs"]
+mod common;
+
+mod access;
+mod account;
+mod connect;
+mod editing;
+mod files;
+mod folders;
+mod markup;
+mod members;
+mod reading;
+mod settings;
+mod site;
+mod slow_forms;

@@ -1,0 +1,17 @@
+{% extends "centered.html" %}
+{% import "ui.html" as ui %}
+{% import "auth/google.html" as google %}
+
+{% block title %}Sign in · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading("Sign in") }}
+{{ ui::failure(error) }}
+<form class="grid gap-4" method="post" action="/login">
+  <input type="hidden" name="next" value="{{ next }}">
+  {{ ui::field("Email", "email", "email", "username", email) }}
+  {{ ui::field("Password", "password", "password", "current-password") }}
+  {{ ui::primary("Sign in") }}
+</form>
+{{ google::link(google_url, "Sign in with Google") }}
+{% endblock %}

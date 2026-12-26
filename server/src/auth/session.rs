@@ -1,0 +1,73 @@
+use axum::http::{HeaderMap, HeaderName};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
+
+use super::cookie;
+use crate::{
+    config::Config,
+    db,
+    repo::{sessions, users::User},
+    secret::{Secret, token_hash},
+};
+
+const COOKIE: &str = "mydrawers_session";
+const LIFETIME: i64 = 30 * 24 * 60 * 60;
+
+/// Returns `None` if the user was disabled, or `verified_password_hash` was replaced, in the meantime.
+/// Pass `None` as the hash only when the user proved their identity without a password.
+pub async fn create(
+    db: &SqlitePool,
+    user_id: &str,
+    verified_password_hash: Option<&str>,
+) -> anyhow::Result<Option<Secret>> {
+    let mut tx = db::begin_write(db).await?;
+    let token = create_in(&mut tx, user_id, verified_password_hash).await?;
+    tx.commit().await?;
+    Ok(token)
+}
+
+/// Like `create`, inside the caller's write transaction.
+pub async fn create_in(
+    tx: &mut SqliteConnection,
+    user_id: &str,
+    verified_password_hash: Option<&str>,
+) -> anyhow::Result<Option<Secret>> {
+    let token = Secret::random("")?;
+    let hash = token_hash(token.expose());
+    sessions::delete_expired(&mut *tx).await?;
+    let created = sessions::insert(tx, hash, user_id, verified_password_hash, LIFETIME).await?;
+    Ok(created.then_some(token))
+}
+
+pub async fn find_user(db: impl SqliteExecutor<'_>, token: &str) -> sqlx::Result<Option<User>> {
+    sessions::find_user(db, token_hash(token)).await
+}
+
+/// Whether the browser is still signed in as this user. For write transactions: the session may have
+/// ended since the request was let in.
+pub async fn is_still(
+    tx: &mut SqliteConnection,
+    session: Option<&str>,
+    user_id: &str,
+) -> sqlx::Result<bool> {
+    let user = match session {
+        Some(token) => find_user(tx, token).await?,
+        None => None,
+    };
+    Ok(user.is_some_and(|user| user.id == user_id))
+}
+
+pub async fn delete(db: &SqlitePool, token: &str) -> sqlx::Result<()> {
+    sessions::delete(db, token_hash(token)).await
+}
+
+pub fn cookie(config: &Config, token: &Secret) -> [(HeaderName, String); 1] {
+    [cookie::set(config, COOKIE, token.expose(), LIFETIME)]
+}
+
+pub fn expired_cookie(config: &Config) -> [(HeaderName, String); 1] {
+    [cookie::set(config, COOKIE, "", 0)]
+}
+
+pub fn token_from_cookie<'a>(config: &Config, headers: &'a HeaderMap) -> Option<&'a str> {
+    cookie::get(config, headers, COOKIE)
+}

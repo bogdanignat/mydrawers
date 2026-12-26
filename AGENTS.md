@@ -1,0 +1,73 @@
+# mydrawers
+
+Self-hosted, MCP-first notes app: notes are used mostly from an AI chat, with a simple web UI next to it.
+One Rust binary, one SQLite file, one container.
+
+## Stack
+
+- Server: Rust (edition 2024), axum, tokio.
+- UI: Askama templates, Tailwind v4 (standalone CLI), HTMX 2 (vendored). No Node, no bundler.
+- Runtime: Docker, `linux/amd64`, non-root, read-only root filesystem, data in `/data`.
+
+## Layout
+
+- `server/src/lib.rs`: `app(state) -> Router`, the entry point for integration tests.
+- `server/src/main.rs`: CLI only (`serve` is the default, `mcp` is MCP over stdio, `healthcheck` is
+  used by the image).
+- `server/src/config.rs`: all `MYDRAWERS_*` variables, `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET`, parsed once at startup into a typed struct.
+  Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
+- `server/src/oauth/`: the OAuth authorization server for `/mcp` (metadata, clients, consent, tokens).
+- `server/src/security.rs`: security headers, applied to every response.
+- `server/src/pages/`: the web pages, on top of the services. `ui/templates/ui.html`: their shared components.
+- `server/tests/`: integration tests.
+- `ui/templates/`, `ui/styles/app.css`: sources. `ui/static/` is embedded in the binary;
+  `ui/static/app.css` is generated and not committed.
+- `ui/mcp-apps/`: the page that shows a note in the chat, one file in the binary. To try it without
+  a chat: `python3 -m http.server 8099 --bind 127.0.0.1 --directory ui/mcp-apps`, then open
+  `http://127.0.0.1:8099/dev-host.html`.
+- `docker/`: entrypoint and Litestream config of the image. `docs/litestream.md`: backup and restore.
+- `cloudflare/`: Worker that runs the image on Cloudflare Containers. `docs/cloudflare.md`: deploy steps.
+
+## Commands
+
+Nothing is installed on the host. `cargo` runs only in the dev container:
+
+```sh
+# Everything CI checks: CSS, fmt, clippy, tests
+docker compose -f docker-compose.dev.yml run --rm dev scripts/check.sh
+# Any other cargo command
+docker compose -f docker-compose.dev.yml run --rm --workdir /work/server dev cargo fmt
+# Production image
+docker compose up --build
+# Litestream: restore after a sudden and a normal stop, with a local S3 server
+scripts/test-litestream.sh
+# Worker: types, tsc, tests
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/cloudflare:/work" -w /work node:24 \
+  sh -c 'npm ci && npm run check'
+# New random password for a user, printed once
+docker compose exec mydrawers mydrawers admin reset-password --email <email>
+```
+
+## Rules
+
+- Security first, then simplicity: validate at the boundaries, fail closed, and test every refusal.
+- The CSP allows no inline scripts or styles. Do not relax it and do not re-enable eval in HTMX.
+- One application: no abstract core and no module registry. Optional parts are a plain
+  `if config.modules.contains(...)`; an unknown module name stops the startup.
+- No important state in memory: the container can be stopped at any time and scaled to zero.
+- SQL lives only in repositories (`server/src/repo/`, `server/src/notes/repository/`) and migrations.
+  Transactions that write start with `db::begin_write`. A released migration is never edited; add a
+  new one.
+- Routes that use the session cookie go in `browser_routes`, behind the CSRF check; the others go
+  directly in `app`.
+- MCP (`server/src/mcp/`) only translates between clients and the notes service. Tokens become an
+  identity only in `auth::bearer::identify`, scopes are checked only in `Caller::may_use`: a tool
+  without `read_only_hint = true` needs `notes:write`.
+- OAuth clients are never trusted: only an approval on the consent page gives access, a request that is
+  not valid gets a page and never a redirect, and addresses from clients are read only with `oauth::fetch`.
+- Modules stay small, under about 200 lines, with one responsibility.
+- UI texts, code, comments and docs are in English.
+- Dependencies: add only what is used, prefer releases older than 7 days, commit `Cargo.lock`.
+- A release is a tag `v<version>` equal to the version in `server/Cargo.toml`; it publishes the image.
+- Never commit `.env` files, keys or personal data.

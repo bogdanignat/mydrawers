@@ -1,0 +1,27 @@
+{% extends "shell.html" %}
+
+{% block title %}Trash · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading("Trash") }}
+{% if notes.is_empty() %}
+<p class="py-10 text-center text-muted">The trash is empty.</p>
+{% else %}
+<ul class="divide-y divide-line rounded-xl border border-line bg-surface">
+  {% for note in notes %}
+  <li class="space-y-2 px-4 py-3">
+    <p class="font-medium break-words">{{ note.title }}</p>
+    <p class="text-sm break-words text-muted">{% if note.owner_id != shell.user_id %}owned by {{ note.owner_name }}, {% endif %}{% if let Some(time) = note.deleted_at %}deleted {{ ui::time(time) }}{% endif %}</p>
+    {# Next to a float, the open confirmation can take the whole width below both buttons. #}
+    <div class="flow-root">
+      {% if can_restore(note) %}<div class="float-start me-2">{{ ui::post(format!("/trash/{}/restore", note.id), "Restore") }}</div>{% endif %}
+      {% if can_purge(note) %}{{ ui::confirm(format!("/trash/{}/delete", note.id), "Delete forever", "The note and its history cannot be brought back.", "Delete this note forever") }}{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% if can_empty() %}
+{{ ui::confirm("/trash/empty", "Empty the trash", "All your notes in the trash, with their history, cannot be brought back.", "Delete them all forever") }}
+{% endif %}
+{% endif %}
+{% endblock %}

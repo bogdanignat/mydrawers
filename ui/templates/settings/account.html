@@ -1,0 +1,44 @@
+{% extends "shell.html" %}
+
+{% block title %}Account · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading("Account") }}
+<p class="break-words text-muted">You sign in as {{ email }}.</p>
+{{ ui::failure(error) }}
+{% if let Some(notice) = notice %}
+<p class="rounded-md bg-selected px-3 py-2" role="status">{{ notice }}</p>
+{% endif %}
+<div class="max-w-md space-y-8">
+  <section class="space-y-4" aria-labelledby="name">
+    <h2 class="text-xl font-semibold" id="name">Name</h2>
+    <form class="space-y-4" method="post" action="/account/name">
+      {{ ui::field("Name", "name", autocomplete="name", value=shell.user_name, max="100") }}
+      {{ ui::primary("Save name") }}
+    </form>
+  </section>
+  <section class="space-y-4" aria-labelledby="password">
+    <h2 class="text-xl font-semibold" id="password">Password</h2>
+    <p class="text-sm text-muted">{% if !methods.password %}You sign in only with Google. You can also set a password. {% endif %}Your other devices will be signed out.</p>
+    <form class="space-y-4" method="post" action="/account/password">
+      {% if methods.password %}{{ ui::field("Current password", "current", "password", "current-password") }}{% endif %}
+      {{ ui::field("New password", "new", "password", "new-password", hint="(at least 12 characters)") }}
+      {% if methods.password %}{{ ui::primary("Change password") }}{% else %}{{ ui::primary("Set password") }}{% endif %}
+    </form>
+  </section>
+  {% if google_enabled %}
+  <section class="space-y-4" aria-labelledby="google">
+    <h2 class="text-xl font-semibold" id="google">Google</h2>
+    {% if !methods.google %}
+    <p class="text-sm text-muted">Link a Google account to sign in with it.</p>
+    {{ ui::link("/auth/google?link=1&next=/account", "Link Google") }}
+    {% else if methods.password %}
+    <p class="text-sm text-muted">You can sign in with your Google account.</p>
+    {{ ui::post("/account/google/unlink", "Unlink Google") }}
+    {% else %}
+    <p class="text-sm text-muted">Google is your only way to sign in. To unlink it, set a password first.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

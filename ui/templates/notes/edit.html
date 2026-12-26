@@ -1,0 +1,48 @@
+{% extends "shell.html" %}
+{% import "notes/macros.html" as notes %}
+
+{% block title %}{% if note_id.is_some() %}Edit{% else %}New note{% endif %} · mydrawers{% endblock %}
+
+{% block content %}
+{% if note_id.is_some() %}{{ ui::heading("Edit note") }}{% else %}{{ ui::heading("New note") }}{% endif %}
+{{ ui::failure(error) }}
+{% if current.is_some() %}
+<p class="text-muted">Your text is below, with the current version after it. Copy into yours what you want to keep; saving again replaces the current version.</p>
+{% endif %}
+<form class="space-y-4" method="post" action="{% if let Some(id) = note_id %}/notes/{{ id }}/edit{% else %}/notes/new{% endif %}">
+  <input type="hidden" name="expected_version" value="{{ form.expected_version }}">
+  {{ ui::field("Title", "title", value=form.title, max="200") }}
+  <label class="block">
+    <span class="text-sm font-medium">Text</span> <span class="text-sm text-muted">(Markdown)</span>
+    {# The parser drops the first line break, so that one must not be the note's. #}
+    <textarea class="mt-1 block min-h-[50dvh] w-full rounded-md border border-control bg-surface px-3 py-2 font-mono text-base leading-relaxed" name="content" rows="18">
+{{ form.content }}</textarea>
+  </label>
+  {{ ui::field("Tags", "tags", value=form.tags, max="2000", hint="(separated by commas)", required=false) }}
+  {% if let Some(selected) = form.folder %}
+  <input type="hidden" name="original_folder" value="{{ form.original_folder }}">
+  {{ ui::folder_select("Folder", "folder", shell.folders, selected.as_str(), "No folder") }}
+  {% endif %}
+  <div class="flex flex-wrap items-center gap-3">
+    {{ ui::primary("Save") }}
+    {% if let Some(id) = note_id %}{{ ui::link(format!("/notes/{id}"), "Discard changes") }}{% else %}{{ ui::link("/", "Discard") }}{% endif %}
+  </div>
+</form>
+{% if let Some(current) = current %}
+<section class="space-y-3 border-t border-line pt-6" aria-labelledby="current">
+  <h2 class="text-xl font-semibold" id="current">Current version</h2>
+  <p class="text-sm text-muted">{{ notes::edited(current.info) }}</p>
+  <p class="font-medium break-words">{{ current.info.title }}</p>
+  <p class="text-sm break-words text-muted">Tags: {% if current.info.tags().is_empty() %}none{% else %}{{ current.info.tags().join(", ") }}{% endif %}</p>
+  <p class="text-sm text-muted">Visibility: {% if current.info.visibility == crate::notes::model::Visibility::Shared %}shared{% else %}private{% endif %}</p>
+  {% if let Some(folder) = current_folder %}
+  <p class="text-sm break-words text-muted">Folder: {{ folder }}</p>
+  {% endif %}
+  <label class="block">
+    <span class="text-sm font-medium">Current text</span>
+    <textarea class="mt-1 block w-full rounded-md border border-line bg-canvas px-3 py-2 font-mono text-base leading-relaxed" rows="14" readonly>
+{{ current.content_md }}</textarea>
+  </label>
+</section>
+{% endif %}
+{% endblock %}

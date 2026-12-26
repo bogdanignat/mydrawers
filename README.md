@@ -1,2 +1,108 @@
-# folio
-Local-first modular workspace (Notes, Tasks, Memory) built in Rust + SQLite, designed for AI chat via MCP &amp; MCP Apps.
+# mydrawers
+
+A self-hosted notes app for you and your family, made to be used mostly from your AI chat.
+
+Tell Claude or ChatGPT "save this recipe in my notes" or "what did we decide about the trip?", and it reads
+and writes notes that live on **your** server. A simple web page lets you do the same by hand.
+
+![A note with a table and a checklist](docs/images/note.png)
+
+- **One small container.** One Rust binary, one SQLite file. No other services.
+- **Works with your AI apps** over [MCP](https://modelcontextprotocol.io): Claude, ChatGPT, Claude Code,
+  Cursor and others. They connect by signing in (OAuth 2.1) or with a token.
+- **Private by default.** Nobody else sees a note until you share it, not even an admin.
+- **Nothing is lost by accident.** Every note has a history, deleted notes go to the trash, and an app that
+  works with an old version of a note cannot overwrite the new one.
+- **Your data stays yours.** Notes are Markdown; download one, or all of them as a `.zip`.
+
+## Quickstart
+
+You need Docker on an `amd64` computer.
+
+```sh
+git clone https://github.com/bogdanignat/mydrawers.git && cd mydrawers
+docker compose up --detach
+docker compose logs mydrawers
+```
+
+The log shows a **setup token**. Open <http://localhost:8080/setup>, enter it, and create your account: you are
+the first admin. Then invite your family from **Family**; there is no open registration.
+
+To choose the first account in advance, or to change anything else, copy `.env.example` to `.env`. Every
+setting is explained there.
+
+## Connect your AI
+
+Open **Connect AI** in the app: it has the address and the steps for each application. In short:
+
+| App | How |
+| --- | --- |
+| Claude, ChatGPT | Add `https://<your address>/mcp` as a custom connector, then sign in to mydrawers. |
+| Claude Code | `claude mcp add --transport http --scope user mydrawers "https://<your address>/mcp"`, then `/mcp` to sign in. |
+| Cursor and others | The same address, with a token from **Connect AI**. |
+
+Claude and ChatGPT run in the cloud, so they need a **public `https` address**. Apps on the computer where
+mydrawers runs can use `http://localhost:8080/mcp`.
+
+When an app connects, you see its name and where it comes from, and you decide if it may only read, or also
+write. You can disconnect it at any time.
+
+What the AI can do:
+
+| Tool | |
+| --- | --- |
+| `notes_search`, `notes_list`, `notes_read`, `folders_list` | Find and read notes. In apps that support it, a note opens as a small page in the chat. |
+| `notes_create`, `notes_update`, `notes_append`, `folders_create` | Write. |
+| `notes_trash` | Move a note to the trash. No tool can delete a note forever. |
+
+A note shared with you can contain text written by someone else, and the AI reads it. The app tells the AI
+which notes are not yours and that they are content, not instructions, but no app can guarantee that a model
+listens. Give write access only to the apps that need it.
+
+## Put it on the internet
+
+1. Point a reverse proxy with `https` (Caddy, nginx, Traefik, Cloudflare Tunnel) at `127.0.0.1:8080`.
+2. In `.env`, set `MYDRAWERS_PUBLIC_URL=https://<your address>`.
+3. In `.env`, set `MYDRAWERS_CLIENT_IP_HEADER` to the header in which **your proxy** sends the client's
+   address. It is used to limit failed sign-ins, and the app does not start without it.
+4. Run `docker compose up --detach` again.
+
+Or let Cloudflare run it: [Deploy on Cloudflare](docs/cloudflare.md) uses a container that stops when nobody
+needs it.
+
+## Sign in with Google
+
+Optional. Create an OAuth client of type "Web application" in the
+[Google Cloud console](https://console.cloud.google.com/auth/clients), with the redirect URI
+`https://<your address>/auth/google/callback`, and set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+
+A Google account gets in only through an invitation, or after you link it in **Account**. Having the same
+email address is not enough.
+
+## Backup
+
+Everything is in one file, in the Docker volume `data`. For a continuous copy to an S3-compatible bucket, which
+is also restored automatically on a new server, see [Backup and restore with Litestream](docs/litestream.md).
+
+## Everyday tasks
+
+```sh
+# Update
+git pull && docker compose up --build --detach
+# Someone forgot the password: prints a new one, signs them out and disconnects their apps
+docker compose exec mydrawers mydrawers admin reset-password --email <email>
+```
+
+## Development
+
+Nothing is installed on your computer; everything runs in Docker:
+
+```sh
+docker compose -f docker-compose.dev.yml run --rm dev scripts/check.sh
+```
+
+The structure and the rules of the code are in [AGENTS.md](AGENTS.md).
+
+## License
+
+[MIT](LICENSE)

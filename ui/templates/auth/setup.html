@@ -1,0 +1,17 @@
+{% extends "centered.html" %}
+{% import "ui.html" as ui %}
+
+{% block title %}Set up · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading("Create the first account") }}
+<p class="text-muted">The setup token is in the server log. This account will be the admin.</p>
+{{ ui::failure(error) }}
+<form class="grid gap-4" method="post" action="/setup">
+  {{ ui::field("Setup token", "token", "password", "off") }}
+  {{ ui::field("Name", "name", "text", "name", name) }}
+  {{ ui::field("Email", "email", "email", "username", email) }}
+  {{ ui::field("Password", "password", "password", "new-password", hint="(at least 12 characters)") }}
+  {{ ui::primary("Create account") }}
+</form>
+{% endblock %}

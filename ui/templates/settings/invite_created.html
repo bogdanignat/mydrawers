@@ -1,0 +1,11 @@
+{% extends "shell.html" %}
+
+{% block title %}Invitation created · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading("Invitation created") }}
+<p class="break-words">This is the invitation link for <strong>{{ email }}</strong>. Copy it now: it will not be shown again.</p>
+{{ ui::copyable("invitation", "the invitation link", link) }}
+<p class="text-muted">Send it yourself, in a way that only they can read: whoever opens it first gets the account. It expires in 7 days.</p>
+{{ ui::link("/family", "Back to Family") }}
+{% endblock %}

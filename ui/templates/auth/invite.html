@@ -1,0 +1,17 @@
+{% extends "centered.html" %}
+{% import "ui.html" as ui %}
+{% import "auth/google.html" as google %}
+
+{% block title %}Invitation · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading("Create your account") }}
+<p class="break-words text-muted">You will sign in as <strong class="text-ink">{{ email }}</strong>.</p>
+{{ ui::failure(error) }}
+<form class="grid gap-4" method="post">
+  {{ ui::field("Name", "name", "text", "name", name) }}
+  {{ ui::field("Password", "password", "password", "new-password", hint="(at least 12 characters)") }}
+  {{ ui::primary("Create account") }}
+</form>
+{{ google::link(google_url, "Continue with Google") }}
+{% endblock %}

@@ -1,0 +1,15 @@
+# No fixed project name: each checkout or worktree gets its own cache volumes.
+services:
+  dev:
+    build:
+      context: .
+      target: dev
+    platform: linux/amd64
+    volumes:
+      - .:/work
+      - cargo-home:/cache/cargo
+      - cargo-target:/cache/target
+
+volumes:
+  cargo-home:
+  cargo-target:

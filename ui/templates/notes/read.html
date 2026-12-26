@@ -1,0 +1,41 @@
+{% extends "shell.html" %}
+{% import "notes/macros.html" as notes %}
+
+{% block title %}{{ note.title }} · mydrawers{% endblock %}
+
+{% block content %}
+<article class="space-y-6">
+  <header class="space-y-3 border-b border-line pb-5">
+    <h1 class="text-3xl font-semibold tracking-tight break-words">{{ note.title }}</h1>
+    <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
+      {{ notes::owner(note, shell.user_id) }}
+      {{ notes::edited(note) }}
+    </p>
+    {% if !note.tags().is_empty() %}
+    <ul class="flex flex-wrap gap-2 text-sm" aria-label="Tags">
+      {% for tag in note.tags() %}
+      <li class="max-w-full"><a class="flex min-h-11 min-w-11 items-center rounded-md border border-line px-3 hover:bg-hover lg:min-h-8" href="{{ crate::pages::notes::links::tag(tag) }}"><span class="truncate">#{{ tag }}</span></a></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    <div class="flex flex-wrap gap-2">
+      {{ ui::link(format!("/notes/{}/edit", self.note.id), "Edit") }}
+      {% if can_share %}{{ ui::post(format!("/notes/{}/share", self.note.id), "Share") }}{% endif %}
+      {% if can_unshare %}{{ ui::post(format!("/notes/{}/unshare", self.note.id), "Unshare") }}{% endif %}
+      {{ ui::link(format!("/notes/{}/history", self.note.id), "History") }}
+      {{ ui::link(format!("/notes/{}/download", self.note.id), "Download .md") }}
+      {% if can_trash %}{{ ui::post(format!("/notes/{}/trash", self.note.id), "Move to trash") }}{% endif %}
+      {% if can_move && !shell.folders.is_empty() %}
+      <details class="group open:w-full">
+        <summary class="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md border border-line bg-surface ps-3 pe-2 text-sm font-medium hover:bg-hover lg:min-h-9">Move to a folder<span class="group-open:rotate-180">{{ icons::icon("chevron") }}</span></summary>
+        <form class="mt-2 flex max-w-md flex-wrap items-end gap-3" method="post" action="/notes/{{ note.id }}/move">
+          <div class="min-w-48 flex-1">{{ ui::folder_select("Folder", "folder", shell.folders, note.folder_id.as_deref().unwrap_or_default(), "No folder") }}</div>
+          {{ ui::primary("Move") }}
+        </form>
+      </details>
+      {% endif %}
+    </div>
+  </header>
+  <div class="prose prose-note max-w-[70ch] break-words">{{ content }}</div>
+</article>
+{% endblock %}

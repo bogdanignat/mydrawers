@@ -1,0 +1,8 @@
+*
+!docker
+!server
+!ui
+server/target
+ui/static/app.css
+**/.env
+**/.env.*
