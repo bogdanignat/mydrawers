@@ -38,11 +38,15 @@ use crate::{
 const EDITOR_LIMIT: usize = 2 * 1024 * 1024;
 
 /// The pages with the text of a note in their form.
-pub fn editor_routes() -> Router<AppState> {
+pub fn editor_routes(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/notes/new", get(edit::new).post(edit::create))
         .route("/notes/{id}/edit", get(edit::show).post(edit::save))
         .route_layer(middleware::map_request_with_state(EDITOR_LIMIT, body::read))
+        // Strangers must not make the server wait for so much. The handlers check the user again.
+        .route_layer(middleware::from_extractor_with_state::<CurrentUser, _>(
+            state,
+        ))
 }
 
 pub fn routes() -> Router<AppState> {

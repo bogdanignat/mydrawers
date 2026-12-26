@@ -15,6 +15,14 @@ use crate::{
 
 const LIFETIME: i64 = 7 * 24 * 60 * 60;
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The one who asks is no longer an active admin.
+    NotAdmin,
+    /// Carries the error to show in the form.
+    Invalid(&'static str),
+}
+
 pub enum Acceptance {
     /// Carries the token of the new user's session.
     SignedIn(Secret),
@@ -26,27 +34,29 @@ pub enum Acceptance {
     InvalidInvite,
 }
 
-/// Returns the token, which cannot be shown again later, or an error to show to the admin.
+/// Returns the token, which cannot be shown again later.
 /// Replaces the open invitation of the same email.
 pub async fn create(
     db: &SqlitePool,
     AdminUser(admin): &AdminUser,
     email: &str,
     role: Role,
-) -> anyhow::Result<Result<Secret, &'static str>> {
-    let email = match input::email(email) {
-        Ok(email) => email,
-        Err(error) => return Ok(Err(error)),
-    };
+) -> anyhow::Result<Result<Secret, Refusal>> {
     let token = Secret::random("")?;
     let hash = token_hash(token.expose());
     let mut tx = db::begin_write(db).await?;
-    // They may have been disabled or demoted since the request was let in.
+    // They may have been disabled or demoted since the request was let in. Checked before the email:
+    // the page with its error is only for admins.
     if !users::is_active_admin(&mut *tx, &admin.id).await? {
-        return Ok(Err("Only an active admin can invite people."));
+        return Ok(Err(Refusal::NotAdmin));
     }
+    let email = match input::email(email) {
+        Ok(email) => email,
+        Err(error) => return Ok(Err(Refusal::Invalid(error))),
+    };
     if users::email_exists(&mut *tx, &email).await? {
-        return Ok(Err("There is already an account with this email."));
+        let error = "There is already an account with this email.";
+        return Ok(Err(Refusal::Invalid(error)));
     }
     invites::revoke_for_email(&mut *tx, &email).await?;
     invites::insert(&mut *tx, &email, role, hash, &admin.id, LIFETIME).await?;
@@ -58,14 +68,19 @@ pub async fn list(db: &SqlitePool) -> sqlx::Result<Vec<InviteInfo>> {
     invites::list(db).await
 }
 
-/// `false` if there is no such invitation, it is already accepted or revoked, or the admin is no
-/// longer an active one.
-pub async fn revoke(db: &SqlitePool, AdminUser(admin): &AdminUser, id: &str) -> sqlx::Result<bool> {
+/// `false` if there is no such invitation, or it is already accepted or revoked.
+pub async fn revoke(
+    db: &SqlitePool,
+    AdminUser(admin): &AdminUser,
+    id: &str,
+) -> sqlx::Result<Result<bool, Refusal>> {
     let mut tx = db::begin_write(db).await?;
-    let revoked =
-        users::is_active_admin(&mut *tx, &admin.id).await? && invites::revoke(&mut *tx, id).await?;
+    if !users::is_active_admin(&mut *tx, &admin.id).await? {
+        return Ok(Err(Refusal::NotAdmin));
+    }
+    let revoked = invites::revoke(&mut *tx, id).await?;
     tx.commit().await?;
-    Ok(revoked)
+    Ok(Ok(revoked))
 }
 
 pub async fn find_valid(db: &SqlitePool, token: &str) -> sqlx::Result<Option<Invite>> {

@@ -6,7 +6,10 @@ use axum::{
     response::Response,
 };
 use common::{EMAIL, PASSWORD, TestApp, cookie, form, location, text};
-use mydrawers::{auth::invite, repo::users::Role};
+use mydrawers::{
+    auth::invite::{self, Refusal},
+    repo::users::Role,
+};
 
 const ION: &str = "ion@example.com";
 const USERS: &str = "SELECT COUNT(*) FROM users";
@@ -136,11 +139,13 @@ async fn admins_see_and_revoke_invitations() {
     assert_eq!(invites[0].expires_at - invites[0].created_at, week);
 
     let admin = app.admin();
-    assert!(invite::revoke(db, &admin, &invites[0].id).await.unwrap());
+    let revoked = invite::revoke(db, &admin, &invites[0].id).await;
+    assert_eq!(revoked.unwrap(), Ok(true));
     assert_invalid(&app, &open).await;
     // Already revoked, already accepted, unknown.
     for id in [&invites[0].id, &invites[1].id, "unknown"] {
-        assert!(!invite::revoke(db, &admin, id).await.unwrap());
+        let revoked = invite::revoke(db, &admin, id).await;
+        assert_eq!(revoked.unwrap(), Ok(false));
     }
 }
 
@@ -164,8 +169,9 @@ async fn former_admin_cannot_change_invitations() {
     ] {
         app.execute(change).await;
         let created = invite::create(db, &admin, ION, Role::Admin).await;
-        assert!(created.unwrap().is_err(), "{change}");
-        assert!(!invite::revoke(db, &admin, id).await.unwrap(), "{change}");
+        assert_eq!(created.unwrap().unwrap_err(), Refusal::NotAdmin, "{change}");
+        let revoked = invite::revoke(db, &admin, id).await;
+        assert_eq!(revoked.unwrap(), Err(Refusal::NotAdmin), "{change}");
         app.execute(undo).await;
         // The earlier invitation was not touched.
         assert!(is_usable(&app).await, "{change}");
@@ -178,7 +184,8 @@ async fn invitation_is_refused_for_an_existing_user_or_a_bad_email() {
     let app = TestApp::new().await;
     for email in [" ANA@example.com", "ion"] {
         let created = invite::create(&app.state.db, &app.admin(), email, Role::Member).await;
-        assert!(created.unwrap().is_err(), "{email}");
+        let refusal = created.unwrap().unwrap_err();
+        assert!(matches!(refusal, Refusal::Invalid(_)), "{email}");
     }
     assert_eq!(app.number("SELECT COUNT(*) FROM invites").await, 0);
 }

@@ -7,7 +7,7 @@
 {{ ui::failure(error) }}
 <section class="space-y-4" aria-labelledby="members">
   <h2 class="text-xl font-semibold" id="members">Members</h2>
-  <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+  <ul class="divide-y divide-line rounded-xl border border-line bg-surface">
     {% for member in members %}
     <li class="space-y-2 px-4 py-3">
       <p class="font-medium break-words">{{ member.user.name }}{% if member.user.id == shell.user_id %} (you){% endif %}</p>
@@ -20,8 +20,9 @@
       {% if is_only_admin(member) %}
       <p class="text-sm text-muted">The only active admin cannot be deactivated or become a member.</p>
       {% else %}
-      <div class="flex flex-wrap items-start gap-2">
-        <form method="post" action="/family/members/{{ member.user.id }}/role">
+      {# Next to a float, the open confirmation can take the whole width below both buttons. #}
+      <div class="flow-root">
+        <form class="float-start me-2" method="post" action="/family/members/{{ member.user.id }}/role">
           {% if member.user.role == Role::Admin %}
           <input type="hidden" name="role" value="member">
           {{ ui::button("Make member") }}
@@ -33,7 +34,7 @@
         {% if member.disabled_at.is_some() %}
         {{ ui::post(format!("/family/members/{}/enable", member.user.id), "Reactivate") }}
         {% else %}
-        {{ ui::confirm(format!("/family/members/{}/disable", member.user.id), "Deactivate", "They are signed out everywhere and their AI apps lose access, until you reactivate them. Their notes are kept.", "Deactivate this member") }}
+        {{ ui::confirm(format!("/family/members/{}/disable", member.user.id), "Deactivate", "They are signed out everywhere and their AI apps are disconnected. If you reactivate them, they have to connect their apps again. Their notes are kept.", "Deactivate this member") }}
         {% endif %}
       </div>
       {% endif %}
@@ -45,7 +46,7 @@
 <section class="space-y-4" aria-labelledby="invitations">
   <h2 class="text-xl font-semibold" id="invitations">Invitations</h2>
   {% if !invites.is_empty() %}
-  <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+  <ul class="divide-y divide-line rounded-xl border border-line bg-surface">
     {% for invite in invites %}
     <li class="space-y-2 px-4 py-3">
       <p class="font-medium break-all">{{ invite.email }}</p>

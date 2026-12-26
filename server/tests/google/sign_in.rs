@@ -1,11 +1,11 @@
 //! The way to Google and back.
 
-use std::{fs, fs::File, sync::Arc, sync::Mutex};
+use std::sync::Arc;
 
 use axum::http::{StatusCode, header};
 
 use crate::{
-    common::{EMAIL, HTTPS, PASSWORD, TestApp, location, text},
+    common::{EMAIL, HTTPS, PASSWORD, TestApp, location, log::Log, text},
     provider::{GOOGLE, Google},
 };
 
@@ -151,12 +151,7 @@ async fn starts_are_limited_apart_from_passwords() {
 #[tokio::test]
 async fn log_has_no_secrets() {
     let google = Google::new().await;
-    let directory = tempfile::tempdir().unwrap();
-    let log = directory.path().join("log");
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(Mutex::new(File::create(&log).unwrap()))
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let log = Log::start();
 
     let invite = google.app.invite("ion@example.com").await;
     google.app.get(&format!("/invite/{invite}"), "").await;
@@ -165,7 +160,7 @@ async fn log_has_no_secrets() {
     let code = google.issue(&started, "secret-token".to_owned());
     google.callback(&started, &code, &started.browser).await;
 
-    let log = fs::read_to_string(&log).unwrap();
+    let log = log.text();
     assert!(log.contains("Google sign-in failed"), "{log}");
     let browser = started.browser.split_once('=').unwrap().1;
     for secret in [

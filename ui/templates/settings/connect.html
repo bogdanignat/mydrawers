@@ -9,7 +9,7 @@
 <p class="text-muted">Your AI apps can search, read and write your notes through this address.</p>
 {{ ui::copyable("address", "the address", endpoint) }}
 {% if is_local %}
-<p class="rounded-md bg-selected px-3 py-2">This address works only on this computer. Claude and ChatGPT run in the cloud and cannot reach it. Apps on the same computer, such as Claude Code and Cursor, can.</p>
+<p class="rounded-md bg-selected px-3 py-2">This address works only on this computer. Apps on the same computer, such as Claude Code and Cursor, can use it. Claude and ChatGPT run in the cloud and cannot reach it. For them, mydrawers needs a public <code>https</code> address, set in <code>MYDRAWERS_PUBLIC_URL</code>; see “Put it on the internet” in its README.</p>
 {% endif %}
 
 <section class="space-y-4" aria-labelledby="apps">
@@ -17,7 +17,7 @@
   <div class="divide-y divide-line rounded-xl border border-line bg-surface">
     {% call client::steps("Claude") %}
     <ol class="list-decimal space-y-2 ps-5">
-      <li>Open <a class="font-medium text-accent underline underline-offset-4" href="https://claude.ai/customize/connectors">Connectors</a> in Claude. Select <strong>Add</strong>, then <strong>Add custom connector</strong>.</li>
+      <li>Open {{ client::link("https://claude.ai/customize/connectors", "Connectors") }} in Claude. Select <strong>Add</strong>, then <strong>Add custom connector</strong>.</li>
       <li>Enter the address above and continue. Keep the sign-in settings that Claude has detected, and select <strong>Add</strong>.</li>
       <li>Select <strong>Connect</strong> and sign in to mydrawers.</li>
     </ol>
@@ -25,42 +25,65 @@
     {% endcall %}
     {% call client::steps("ChatGPT") %}
     <ol class="list-decimal space-y-2 ps-5">
-      <li>Open <a class="font-medium text-accent underline underline-offset-4" href="https://chatgpt.com/plugins">Plugins</a> in ChatGPT on the web. Select the plus button, then <strong>Add custom MCP server</strong>.</li>
+      <li>Open {{ client::link("https://chatgpt.com/plugins", "Plugins") }} in ChatGPT on the web. Select the plus button, then <strong>Add custom MCP server</strong>.</li>
       <li>Enter a name and a description. Under <strong>Connection</strong>, enter the address above.</li>
       <li>Choose OAuth for authentication, read the warning, and select <strong>I understand and want to continue</strong>, then <strong>Create as a plugin</strong>.</li>
-      <li>Sign in to mydrawers when ChatGPT asks. In a new conversation, type <kbd>@</kbd> and select the plugin.</li>
+      <li>Sign in to mydrawers when ChatGPT asks, and install the new plugin.</li>
+      <li>In a new conversation, type <kbd>@</kbd> and select the plugin.</li>
     </ol>
     <p class="text-sm text-muted">Whether you can add your own server depends on your ChatGPT plan and on the settings of your workspace.</p>
     {% endcall %}
     {% call client::steps("Claude Code") %}
     <p>Run this in a terminal, then start Claude Code, enter <code>/mcp</code> and sign in to mydrawers:</p>
     {{ ui::copyable("claude-code-sign-in", "the command", crate::pages::connect::snippets::claude_code_with_sign_in(endpoint)) }}
-    <p>Or use a <a class="font-medium text-accent underline underline-offset-4" href="#tokens">token</a> instead of signing in:</p>
-    {{ ui::copyable("claude-code", "the command with a token", crate::pages::connect::snippets::claude_code(endpoint, crate::pages::connect::snippets::PLACEHOLDER)) }}
+    <p>Or use a {{ client::link("#tokens", "token") }} instead of signing in:</p>
+    {{ client::claude_code_with_token(endpoint, crate::pages::connect::snippets::PLACEHOLDER) }}
     {% endcall %}
-    {% call client::steps("Cursor") %}
-    <p>Create a <a class="font-medium text-accent underline underline-offset-4" href="#tokens">token</a> and add this to <code>~/.cursor/mcp.json</code>. Without the <code>headers</code>, Cursor asks you to sign in to mydrawers.</p>
+    {% call client::steps("Cursor (Grok Build)") %}
+    <p>Create a {{ client::link("#tokens", "token") }} and add this to <code>~/.cursor/mcp.json</code>. Without the <code>headers</code>, Cursor asks you to sign in to mydrawers.</p>
     {{ ui::copyable("cursor", "the configuration for Cursor", crate::pages::connect::snippets::cursor(endpoint, crate::pages::connect::snippets::PLACEHOLDER)) }}
     {% endcall %}
     {% call client::steps("Another app") %}
-    <p>Add a remote MCP server (Streamable HTTP) with the address above. Sign in when the app asks, or let it send a <a class="font-medium text-accent underline underline-offset-4" href="#tokens">token</a> in the header <code>Authorization: Bearer {{ crate::pages::connect::snippets::PLACEHOLDER }}</code>.</p>
+    <p>Add a remote MCP server (Streamable HTTP) with the address above. Sign in when the app asks, or let it send a {{ client::link("#tokens", "token") }} in the header <code>Authorization: Bearer {{ crate::pages::connect::snippets::PLACEHOLDER }}</code>.</p>
     <p>An app on the computer where mydrawers runs in Docker can also start it as a local (stdio) server. It needs a token, and the name of your container, as shown by <code>docker ps</code>:</p>
     {{ ui::copyable("stdio", "the configuration for stdio", crate::pages::connect::snippets::stdio(crate::pages::connect::snippets::PLACEHOLDER)) }}
     {% endcall %}
   </div>
 </section>
 
+<section class="space-y-4" aria-labelledby="connected">
+  <h2 class="text-xl font-semibold" id="connected">Connected apps</h2>
+  {% if apps.is_empty() %}
+  <p class="text-muted">You have not connected any app by signing in.</p>
+  {% else %}
+  <p class="text-muted">You have connected these by signing in. Each app chose its name itself.</p>
+  <ul class="divide-y divide-line rounded-xl border border-line bg-surface">
+    {% for app in apps %}
+    <li class="space-y-2 px-4 py-3">
+      <p class="font-medium break-words">{{ app.client_name }}</p>
+      <p class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
+        <span>{% if can_write(app.scopes) %}read and write{% else %}read only{% endif %}</span>
+        <span>connected {{ ui::time(app.created_at) }}</span>
+        <span>{% if let Some(time) = app.last_used_at %}last used {{ ui::time(time) }}{% else %}never used{% endif %}</span>
+      </p>
+      {{ ui::confirm(format!("/connect/apps/{}/disconnect", app.id), "Disconnect", "The app loses access at once.", "Disconnect this app") }}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
 <section class="space-y-4" aria-labelledby="tokens">
   <h2 class="text-xl font-semibold" id="tokens">Tokens</h2>
   <p class="text-muted">For apps that cannot sign in. Whoever has a token can use your notes, so create one for each app and revoke those you no longer use.</p>
   {% if !tokens.is_empty() %}
-  <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+  <ul class="divide-y divide-line rounded-xl border border-line bg-surface">
     {% for token in tokens %}
     <li class="space-y-2 px-4 py-3">
       <p class="font-medium break-words">{{ token.name }}</p>
       <p class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
         <code>{{ token.token_prefix }}…</code>
-        <span>{% if can_write(token) %}read and write{% else %}read only{% endif %}</span>
+        <span>{% if can_write(token.scopes) %}read and write{% else %}read only{% endif %}</span>
         <span>{% if let Some(time) = token.expires_at %}{% if has_expired(token) %}expired{% else %}expires{% endif %} {{ ui::time(time) }}{% else %}never expires{% endif %}</span>
         <span>{% if let Some(time) = token.last_used_at %}last used {{ ui::time(time) }}{% else %}never used{% endif %}</span>
       </p>

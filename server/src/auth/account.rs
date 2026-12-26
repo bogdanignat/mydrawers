@@ -35,16 +35,14 @@ pub async fn change_password(
         return Ok(Outcome::Rejected(error));
     }
     let stored_hash = users::password_hash(db, &user.id).await?;
-    let mut attempt = None;
-    if stored_hash.is_some() {
-        // The same limit as at sign-in: a stolen session must not help to guess the password.
-        match rate_limit::reserve(db, &user.email, ip).await? {
-            Reservation::Made(id) => attempt = Some(id),
-            Reservation::Limited { retry_after } => return Ok(Outcome::Limited { retry_after }),
-        }
-        if !password::verify(current, stored_hash.as_deref()).await? {
-            return Ok(Outcome::Rejected("The current password is wrong."));
-        }
+    // The same limit as at sign-in: a stolen session must not help to guess the password, nor keep the
+    // server busy with hashing.
+    let attempt = match rate_limit::reserve(db, &user.email, ip).await? {
+        Reservation::Made(id) => id,
+        Reservation::Limited { retry_after } => return Ok(Outcome::Limited { retry_after }),
+    };
+    if stored_hash.is_some() && !password::verify(current, stored_hash.as_deref()).await? {
+        return Ok(Outcome::Rejected("The current password is wrong."));
     }
     let new_hash = password::hash(new.expose()).await?;
 
@@ -54,9 +52,7 @@ pub async fn change_password(
         return Ok(Outcome::Rejected(error));
     }
     sessions::delete_others(&mut *tx, &user.id, token_hash(session)).await?;
-    if let Some(attempt) = attempt {
-        rate_limit::forgive(&mut tx, &user.email, ip, attempt).await?;
-    }
+    rate_limit::forgive(&mut tx, &user.email, ip, attempt).await?;
     tx.commit().await?;
     Ok(Outcome::Changed)
 }

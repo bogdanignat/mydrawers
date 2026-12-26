@@ -5,6 +5,7 @@ mod common;
 
 mod approval;
 mod authorize;
+mod connected_apps;
 mod connection;
 mod documents;
 mod end_to_end;

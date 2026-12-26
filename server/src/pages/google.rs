@@ -55,13 +55,16 @@ pub async fn start(
 ) -> Result<Response, AppError> {
     let Query(query) = query?;
     let next = safe_next(&query.next).unwrap_or("/");
-    let link_user_id = match query.link {
+    let link_user = match query.link {
         Some(1) => Some(user_who_links(&state, &headers).await?),
         _ => None,
     };
     let reservation = rate_limit::reserve_google_start(&state.db, &ip).await?;
     if let Reservation::Limited { retry_after } = reservation {
-        return login::limited(&state.config, "", next, retry_after);
+        return match &link_user {
+            Some(user) => account_page::limited(&state, user, retry_after).await,
+            None => login::limited(&state.config, "", next, retry_after),
+        };
     }
     let invite_id = match query.invite {
         Some(token) => match find_valid(&state.db, token.expose()).await? {
@@ -71,11 +74,11 @@ pub async fn start(
         None => None,
     };
 
-    let linking = link_user_id.is_some();
+    let linking = link_user.is_some();
     let purpose = Purpose {
         redirect_to: next,
         invite_id,
-        link_user_id,
+        link_user_id: link_user.map(|user| user.id),
     };
     let browser = cookie::get(&state.config, &headers, flow::COOKIE);
     match flow::start(&state.db, &state.config, &provider, browser, purpose).await {
@@ -91,14 +94,12 @@ pub async fn start(
 
 /// Another site must not be able to start this: with its own account signed in at Google, it would
 /// get into the user's account here.
-async fn user_who_links(state: &AppState, headers: &HeaderMap) -> Result<String, AppError> {
+async fn user_who_links(state: &AppState, headers: &HeaderMap) -> Result<User, AppError> {
     if !csrf::is_same_origin(headers, &state.config.public_url) {
         return Err(AppError::Forbidden);
     }
-    match signed_in(state, headers).await? {
-        Some(user) => Ok(user.id),
-        None => Err(AppError::SignIn("/login".to_owned())),
-    }
+    let user = signed_in(state, headers).await?;
+    user.ok_or_else(|| AppError::SignIn("/login".to_owned()))
 }
 
 async fn signed_in(state: &AppState, headers: &HeaderMap) -> sqlx::Result<Option<User>> {

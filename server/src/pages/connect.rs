@@ -5,11 +5,11 @@ pub mod snippets;
 use askama::Template;
 use axum::{
     extract::{Form, State, rejection::FormRejection},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
-use url::{Host, Url};
+use url::Url;
 
 use super::{Segments, render, shell::Shell};
 use crate::{
@@ -18,10 +18,13 @@ use crate::{
         extract::CurrentUser,
         input, mcp_token,
         scopes::{Scope, Scopes},
+        session,
     },
+    config::is_loopback,
     db::now,
     error::AppError,
-    repo::{mcp_tokens::TokenInfo, users::User},
+    oauth::grants,
+    repo::{mcp_tokens::TokenInfo, oauth_grants::GrantInfo, users::User},
 };
 
 const PATH: &str = "/connect";
@@ -44,6 +47,7 @@ struct ConnectPage<'a> {
     endpoint: String,
     /// The address works only on the computer where the server runs.
     is_local: bool,
+    apps: Vec<GrantInfo>,
     /// Without the revoked ones.
     tokens: Vec<TokenInfo>,
     form: &'a TokenForm,
@@ -51,9 +55,8 @@ struct ConnectPage<'a> {
 }
 
 impl ConnectPage<'_> {
-    fn can_write(&self, token: &TokenInfo) -> bool {
-        let scopes = Scopes::parse(&token.scopes);
-        scopes.is_some_and(|scopes| scopes.allows(Scope::NotesWrite))
+    fn can_write(&self, scopes: &str) -> bool {
+        Scopes::parse(scopes).is_some_and(|scopes| scopes.allows(Scope::NotesWrite))
     }
 
     fn has_expired(&self, token: &TokenInfo) -> bool {
@@ -93,11 +96,15 @@ pub async fn show(
 pub async fn create_token(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
+    headers: HeaderMap,
     form: Result<Form<TokenForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let Form(form) = form?;
     // The page offers only valid choices.
     let unreadable = || AppError::BadRequest(StatusCode::UNPROCESSABLE_ENTITY);
+    if !ACCESS.iter().any(|(access, _)| *access == form.access) {
+        return Err(unreadable());
+    }
     let scopes = Scopes::parse(&form.access).ok_or_else(unreadable)?;
     let days = match form.lifetime.as_str() {
         "30" => Some(30),
@@ -116,10 +123,15 @@ pub async fn create_token(
     // Loaded first: a failure after the token is created would lose it.
     let shell = Shell::open(&state, &user, PATH).await?;
     let expires_at = days.map(|days| now() + days * DAY);
-    let (_, token) = mcp_token::create(&state.db, &user.id, &name, &scopes, expires_at).await?;
+    let session = session::token_from_cookie(&state.config, &headers);
+    let created =
+        mcp_token::create_in_session(&state.db, &user.id, session, &name, &scopes, expires_at);
+    let Some(token) = created.await? else {
+        return Err(AppError::SignIn("/login".to_owned()));
+    };
     render(&TokenCreatedPage {
         shell,
-        endpoint: endpoint(&state),
+        endpoint: state.config.mcp_url(),
         name: &name,
         token: token.expose(),
     })
@@ -136,6 +148,17 @@ pub async fn revoke_token(
     }
 }
 
+pub async fn disconnect_app(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Segments(id): Segments<String>,
+) -> Result<Response, AppError> {
+    match grants::revoke_grant(&state.db, &user.id, &id).await? {
+        true => Ok(Redirect::to(PATH).into_response()),
+        false => Err(AppError::NotFound),
+    }
+}
+
 async fn page(
     state: &AppState,
     user: &User,
@@ -144,26 +167,14 @@ async fn page(
 ) -> Result<Response, AppError> {
     let mut tokens = mcp_token::list(&state.db, &user.id).await?;
     tokens.retain(|token| token.revoked_at.is_none());
+    let public_url = Url::parse(&state.config.public_url);
     render(&ConnectPage {
         shell: Shell::open(state, user, PATH).await?,
-        endpoint: endpoint(state),
-        is_local: is_loopback(&state.config.public_url),
+        endpoint: state.config.mcp_url(),
+        is_local: public_url.is_ok_and(|url| is_loopback(url.host())),
+        apps: grants::list_grants(&state.db, &user.id).await?,
         tokens,
         form,
         error,
-    })
-}
-
-fn endpoint(state: &AppState) -> String {
-    format!("{}/mcp", state.config.public_url)
-}
-
-fn is_loopback(public_url: &str) -> bool {
-    let url = Url::parse(public_url);
-    url.is_ok_and(|url| match url.host() {
-        Some(Host::Domain(name)) => name == "localhost",
-        Some(Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(Host::Ipv6(ip)) => ip.is_loopback(),
-        None => false,
     })
 }

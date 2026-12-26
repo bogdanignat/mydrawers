@@ -36,6 +36,7 @@ fn own_forms() -> Vec<Form> {
         ("lifetime", "30"),
     ];
     vec![
+        ("/connect/apps/x/disconnect".to_owned(), vec![]),
         ("/connect/tokens".to_owned(), token),
         ("/connect/tokens/x/revoke".to_owned(), vec![]),
         ("/account/name".to_owned(), vec![("name", "Changed")]),
@@ -129,11 +130,19 @@ async fn hostile_text_is_shown_as_text() {
     let site = Site::new().await;
     let db = site.family.db();
     let admin = &site.family.admin.user.id;
+    let client = "INSERT INTO oauth_clients (client_id, kind, name, redirect_uris, created_at)
+                  VALUES ('c', 'dcr', 'App', '[]', 0)";
+    site.family.app.execute(client).await;
     for (sql, id) in [
         ("UPDATE users SET name = ?", None),
         (
             "INSERT INTO invites (id, email, role, token_hash, invited_by, expires_at, created_at)
              VALUES ('i', ?, 'member', x'00', ?, unixepoch() + 60, unixepoch())",
+            Some(admin),
+        ),
+        (
+            "INSERT INTO oauth_grants (id, client_name, user_id, client_id, scopes, created_at)
+             VALUES ('g', ?, ?, 'c', 'notes:read', 0)",
             Some(admin),
         ),
     ] {
@@ -143,6 +152,12 @@ async fn hostile_text_is_shown_as_text() {
         }
         query.execute(db).await.unwrap();
     }
+    let refresh =
+        "INSERT INTO oauth_tokens (token_hash, grant_id, kind, scopes, created_at, expires_at)
+                   VALUES (x'00', 'g', 'refresh', '', 0, unixepoch() + 60)";
+    site.family.app.execute(refresh).await;
+    let connect = site.page("/connect", &site.admin).await;
+    assert!(connect.contains("/connect/apps/g/disconnect"));
     let scopes = Scopes::default();
     let created = mcp_token::create(db, admin, HOSTILE, &scopes, None);
     created.await.unwrap();

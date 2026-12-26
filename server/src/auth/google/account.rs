@@ -35,12 +35,9 @@ pub async fn enter(
 ) -> anyhow::Result<Outcome> {
     let mut tx = db::begin_write(db).await?;
     if let Some(user_id) = &started.link_user_id {
-        let current = match session {
-            Some(token) => session::find_user(&mut *tx, token).await?,
-            None => None,
-        };
-        let same_user = current.is_some_and(|user| user.id == *user_id);
-        if !same_user || !users::link_google(&mut *tx, user_id, &google.sub).await? {
+        if !session::is_still(&mut tx, session, user_id).await?
+            || !users::link_google(&mut *tx, user_id, &google.sub).await?
+        {
             return Ok(Outcome::LinkRefused);
         }
         tx.commit().await?;

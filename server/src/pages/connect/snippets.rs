@@ -4,9 +4,15 @@
 /// Stands for the token where it is not known.
 pub const PLACEHOLDER: &str = "YOUR_TOKEN";
 
-pub fn claude_code(endpoint: &str, token: &str) -> String {
+/// For a file that the shell reads, so that the token does not stay in the history of the commands.
+pub fn token_variable(token: &str) -> String {
+    format!(r#"export MYDRAWERS_TOKEN="{token}""#)
+}
+
+/// Claude Code itself replaces the variable; the single quotes keep the shell from doing it.
+pub fn claude_code(endpoint: &str) -> String {
     format!(
-        r#"claude mcp add --transport http --scope user mydrawers "{endpoint}" --header "Authorization: Bearer {token}""#
+        r#"claude mcp add --transport http --scope user mydrawers "{endpoint}" --header 'Authorization: Bearer ${{MYDRAWERS_TOKEN}}'"#
     )
 }
 

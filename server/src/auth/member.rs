@@ -6,14 +6,14 @@ use super::extract::AdminUser;
 use crate::{
     db,
     repo::{
-        members, sessions,
+        mcp_tokens, members, oauth_grants, sessions,
         users::{self, Role},
     },
 };
 
 pub enum Change {
     Role(Role),
-    /// Also ends the sessions; the tokens of a disabled user are refused wherever they are used.
+    /// Also ends the sessions and disconnects the apps, which `Enable` does not bring back.
     Disable,
     Enable,
 }
@@ -42,6 +42,8 @@ pub async fn change(
         Change::Enable => members::enable(&mut *tx, id).await?,
         Change::Disable => {
             sessions::delete_for_user(&mut *tx, id).await?;
+            mcp_tokens::revoke_all(&mut *tx, id).await?;
+            oauth_grants::revoke_all(&mut *tx, id).await?;
             members::disable(&mut *tx, id).await?
         }
     };

@@ -6,8 +6,8 @@
 {{ ui::heading("Account") }}
 <p class="break-words text-muted">You sign in as {{ email }}.</p>
 {{ ui::failure(error) }}
-{% if password_changed %}
-<p class="rounded-md bg-selected px-3 py-2" role="status">Your password was changed, and your other devices were signed out.</p>
+{% if let Some(notice) = notice %}
+<p class="rounded-md bg-selected px-3 py-2" role="status">{{ notice }}</p>
 {% endif %}
 <div class="max-w-md space-y-8">
   <section class="space-y-4" aria-labelledby="name">

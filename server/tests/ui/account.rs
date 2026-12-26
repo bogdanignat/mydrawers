@@ -73,7 +73,7 @@ async fn guesses_count_with_those_at_sign_in() {
 #[tokio::test]
 async fn user_without_a_password_sets_the_first_one() {
     let app = TestApp::new().await;
-    let session = app.session().await;
+    let [session, elsewhere] = [app.session().await, app.session().await];
     app.execute("UPDATE users SET password_hash = NULL, google_sub = 'google-ana'")
         .await;
     let page = text(app.get("/account", &session).await).await;
@@ -82,12 +82,55 @@ async fn user_without_a_password_sets_the_first_one() {
     assert!(!page.contains("/auth/google") && !page.contains("/account/google"));
     let set = app.post_as(&session, PATH, &[("new", NEW)]).await;
     assert_eq!(set.status(), StatusCode::SEE_OTHER);
+    assert!(is_signed_in(&app, &session).await && !is_signed_in(&app, &elsewhere).await);
     assert_eq!(app.login(EMAIL, NEW).await.status(), StatusCode::SEE_OTHER);
     // From now on it is needed, even without the field.
     let again = app
         .post_as(&session, PATH, &[("new", "another long password")])
         .await;
     assert_eq!(again.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn first_password_has_the_same_limit() {
+    let app = TestApp::new().await;
+    let session = app.session().await;
+    app.execute("UPDATE users SET password_hash = NULL, google_sub = 'google-ana'")
+        .await;
+    for _ in 0..5 {
+        app.login(EMAIL, "wrong password").await;
+    }
+    let limited = app.post_as(&session, PATH, &[("new", NEW)]).await;
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(limited.headers().contains_key(header::RETRY_AFTER));
+    let passwords = "SELECT COUNT(password_hash) FROM users";
+    assert_eq!(app.number(passwords).await, 0);
+}
+
+#[tokio::test]
+async fn password_that_changes_meanwhile_stays() {
+    for prepare in [
+        "UPDATE users SET name = 'With a password'",
+        "UPDATE users SET password_hash = NULL, google_sub = 'google-ana'",
+    ] {
+        let app = TestApp::new().await;
+        let [here, elsewhere] = [app.session().await, app.session().await];
+        app.execute(prepare).await;
+        // The attempt is counted after the stored password was read.
+        app.execute(
+            "CREATE TRIGGER meanwhile AFTER INSERT ON login_attempts BEGIN
+                 UPDATE users SET password_hash = 'newer';
+             END",
+        )
+        .await;
+        let refused = change(&app, &here, PASSWORD, NEW).await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let page = text(refused).await;
+        assert!(page.contains("Your account has changed in the meantime."));
+        let newer = "SELECT COUNT(*) FROM users WHERE password_hash = 'newer'";
+        assert_eq!(app.number(newer).await, 1, "{prepare}");
+        assert!(is_signed_in(&app, &elsewhere).await);
+    }
 }
 
 #[tokio::test]
@@ -98,8 +141,10 @@ async fn users_change_their_name() {
         app.post_as(&session, "/account/name", &[("name", name)])
             .await
     };
-    assert_eq!(location(&save(" Ana Maria ").await), "/account");
+    let saved = save(" Ana Maria ").await;
+    let page = text(app.get(location(&saved), &session).await).await;
+    assert!(page.contains("value=\"Ana Maria\"") && page.contains("Your name was changed."));
     let page = text(app.get("/account", &session).await).await;
-    assert!(page.contains("value=\"Ana Maria\""));
+    assert!(!page.contains("Your name was changed."));
     assert_eq!(save(" ").await.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }

@@ -20,6 +20,15 @@ document.addEventListener("htmx:afterSwap", (event) => {
   document.querySelector("#sidebar [aria-current]")?.removeAttribute("aria-current");
 });
 
+// A wide screen always shows the sidebar, which must not stay open there as a dialog over the page.
+const wide = matchMedia("(min-width: 64rem)");
+wide.addEventListener("change", () => {
+  const sidebar = document.getElementById("sidebar");
+  if (!wide.matches || !sidebar) return;
+  sidebar.close();
+  sidebar.hidePopover();
+});
+
 // A second click must not send the same form again, unless the first was stopped and nothing came.
 document.addEventListener("submit", (event) => {
   const form = event.target;

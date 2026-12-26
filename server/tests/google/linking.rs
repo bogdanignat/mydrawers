@@ -5,7 +5,7 @@ use mydrawers::{
 };
 
 use crate::{
-    common::{cookie, location, text},
+    common::{cookie, form_as, location, text},
     provider::Google,
 };
 
@@ -104,6 +104,39 @@ async fn only_the_own_pages_can_start_linking() {
     assert_eq!(location(&start("same-origin", "").await), "/login");
     let states = "SELECT COUNT(*) FROM oauth_states";
     assert_eq!(google.app.number(states).await, 0);
+}
+
+#[tokio::test]
+async fn too_many_starts_are_refused_on_the_account_page() {
+    let google = Google::new().await;
+    let session = google.app.session().await;
+    for _ in 0..30 {
+        google.start(LINK, &session).await;
+    }
+    let request = Request::get(LINK)
+        .header("sec-fetch-site", "same-origin")
+        .header(header::COOKIE, &session);
+    let limited = google.app.send(request.body(Body::empty()).unwrap()).await;
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(limited.headers().contains_key(header::RETRY_AFTER));
+    let page = text(limited).await;
+    assert!(page.contains("Too many attempts") && page.contains("You sign in as ana@example.com."));
+}
+
+#[tokio::test]
+async fn only_the_own_page_of_a_signed_in_user_unlinks() {
+    let google = Google::new().await;
+    let app = &google.app;
+    let session = app.session().await;
+    app.execute("UPDATE users SET google_sub = 'google-ion'")
+        .await;
+    let unlink = "/account/google/unlink";
+    assert_eq!(location(&app.post(unlink, &[]).await), "/login");
+    let mut foreign = form_as(&session, unlink, &[]);
+    let site = "cross-site".parse().unwrap();
+    foreign.headers_mut().insert("sec-fetch-site", site);
+    assert_eq!(app.send(foreign).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(app.number(LINKED).await, 1);
 }
 
 #[tokio::test]

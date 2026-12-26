@@ -36,11 +36,7 @@ pub(super) async fn approve(
     let code = Secret::random("")?;
     let client = &authorization.client;
     let mut tx = db::begin_write(db).await?;
-    let current = match session {
-        Some(token) => session::find_user(&mut *tx, token).await?,
-        None => None,
-    };
-    if current.is_none_or(|user| user.id != user_id) {
+    if !session::is_still(&mut tx, session, user_id).await? {
         return Ok(Approval::SignedOut);
     }
     oauth_clients::delete_unused(&mut *tx, now() - UNUSED_LIFETIME).await?;

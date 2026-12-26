@@ -5,7 +5,7 @@ use mydrawers::{
 };
 
 use crate::{
-    common::{HTTPS, TestApp, mcp, text},
+    common::{HTTPS, TestApp, location, mcp, text},
     site::Site,
 };
 
@@ -90,6 +90,9 @@ async fn unknown_choices_create_no_token() {
     for fields in [
         fields("", READ, "30"),
         fields("x", "notes:read admin", "30"),
+        // Valid as scopes, but not offered.
+        fields("x", "", "30"),
+        fields("x", "notes:write", "30"),
         fields("x", READ, "31"),
         fields("x", READ, ""),
     ] {
@@ -98,6 +101,17 @@ async fn unknown_choices_create_no_token() {
     }
     let tokens = "SELECT COUNT(*) FROM mcp_tokens";
     assert_eq!(site.family.app.number(tokens).await, 0);
+}
+
+#[tokio::test]
+async fn session_that_ends_meanwhile_gets_no_token() {
+    let site = Site::new().await;
+    let app = &site.family.app;
+    let fields = fields("Laptop", WRITE, "never");
+    let end = "DELETE FROM sessions";
+    let refused = app.post_overtaken(&site.member, "/connect/tokens", &fields, end);
+    assert_eq!(location(&refused.await), "/login");
+    assert_eq!(app.number("SELECT COUNT(*) FROM mcp_tokens").await, 0);
 }
 
 #[tokio::test]
@@ -124,9 +138,12 @@ async fn only_the_owner_revokes_a_token() {
 #[tokio::test]
 async fn local_address_is_explained() {
     const CLOUD: &str = "Claude and ChatGPT run in the cloud and cannot reach it.";
-    let local = TestApp::new().await;
-    let page = text(local.get("/connect", &local.session().await).await).await;
-    assert!(page.contains("http://localhost:8080/mcp") && page.contains(CLOUD));
+    for address in ["http://localhost:8080", "http://127.0.0.1", "http://[::1]"] {
+        let local = TestApp::with(&[("MYDRAWERS_PUBLIC_URL", address)]).await;
+        let page = text(local.get("/connect", &local.session().await).await).await;
+        assert!(page.contains(&format!("{address}/mcp")) && page.contains(CLOUD));
+        assert!(page.contains("MYDRAWERS_PUBLIC_URL"));
+    }
     let public = TestApp::with(HTTPS).await;
     let page = text(public.get("/connect", &public.session().await).await).await;
     assert!(page.contains("https://notes.example.com/mcp") && !page.contains(CLOUD));

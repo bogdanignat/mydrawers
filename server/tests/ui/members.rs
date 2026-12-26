@@ -1,22 +1,36 @@
-use axum::http::{StatusCode, header};
+use axum::{
+    http::{StatusCode, header},
+    response::Response,
+};
 use mydrawers::{
     auth::{
         bearer,
         extract::AdminUser,
+        invite,
         member::{Change, Refusal, change},
     },
     repo::users::Role,
 };
 
 use crate::{
-    common::{mcp, text},
+    common::{location, mcp, text},
     site::Site,
 };
 
 const ACTIVE_ADMINS: &str =
     "SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled_at IS NULL";
+const SEE_OTHER: StatusCode = StatusCode::SEE_OTHER;
 const DEMOTE: &[(&str, &str)] = &[("role", "member")];
 const PROMOTE: &[(&str, &str)] = &[("role", "admin")];
+
+/// The status, and where a redirect leads.
+fn outcome(response: &Response) -> (StatusCode, String) {
+    let target = match response.status() {
+        SEE_OTHER => location(response),
+        _ => "",
+    };
+    (response.status(), target.to_owned())
+}
 
 fn member_path(id: &str, action: &str) -> String {
     format!("/family/members/{id}/{action}")
@@ -70,7 +84,45 @@ async fn refused_invitation_keeps_what_was_typed() {
 }
 
 #[tokio::test]
-async fn deactivation_ends_sessions_and_tokens_at_once() {
+async fn former_admin_does_not_see_the_family() {
+    for lose in [
+        "UPDATE users SET role = 'member'",
+        "UPDATE users SET disabled_at = 1",
+    ] {
+        let site = Site::new().await;
+        let app = &site.family.app;
+        let maria = AdminUser(site.family.admin.user.clone());
+        let created = invite::create(site.family.db(), &maria, "open@example.com", Role::Member);
+        created.await.unwrap().unwrap();
+        let id: String = sqlx::query_scalar("SELECT id FROM invites")
+            .fetch_one(site.family.db())
+            .await
+            .unwrap();
+        let revoke = format!("/family/invites/{id}/revoke");
+        let new = [("email", "new@example.com"), ("role", "admin")];
+        let invalid = [("email", "new"), ("role", "admin")];
+        for (path, fields) in [
+            ("/family/invites", &new[..]),
+            ("/family/invites", &invalid),
+            (&revoke, &[]),
+        ] {
+            let refused = app.post_overtaken(&site.admin, path, fields, lose).await;
+            // On a slow machine, a disabled admin may already be signed out.
+            let is_refused = refused.status() == StatusCode::FORBIDDEN
+                || location(&refused).starts_with("/login");
+            assert!(is_refused, "{path}: {lose}: {}", refused.status());
+            assert!(!text(refused).await.contains("@example.com"), "{path}");
+            app.execute("UPDATE users SET disabled_at = NULL").await;
+            app.execute("UPDATE users SET role = 'admin' WHERE name = 'Maria'")
+                .await;
+        }
+        let open = "SELECT COUNT(*) FROM invites WHERE revoked_at IS NULL";
+        assert_eq!(app.number(open).await, 1);
+    }
+}
+
+#[tokio::test]
+async fn deactivation_ends_sessions_and_tokens_for_good() {
     let site = Site::new().await;
     let db = site.family.db();
     let id = &site.family.member.user.id;
@@ -87,8 +139,8 @@ async fn deactivation_ends_sessions_and_tokens_at_once() {
 
     let path = member_path(id, "enable");
     assert_eq!(site.submit(&path, &site.admin, &[]).await, "/family");
-    assert!(bearer::identify(db, &token).await.unwrap().is_some());
-    // The old session does not come back.
+    // Neither the token nor the old session comes back.
+    assert!(bearer::identify(db, &token).await.unwrap().is_none());
     let home = site.get("/", &site.member).await;
     assert_eq!(home.status(), StatusCode::SEE_OTHER);
     site.page("/", &site.owner).await;
@@ -141,11 +193,19 @@ async fn parallel_requests_leave_an_active_admin() {
                 site.post(&first, &site.admin, fields),
                 site.post(&second, &site.member, fields),
             );
-            let changed = [first.status(), second.status()]
-                .iter()
-                .filter(|status| **status == StatusCode::SEE_OTHER)
-                .count();
-            assert!(changed >= 1, "{action}, {crossed}");
+            let changed = (SEE_OTHER, if crossed { "/family" } else { "/" }.to_owned());
+            let mut outcomes = [outcome(&first), outcome(&second)];
+            outcomes.sort_by_key(|outcome| *outcome != changed);
+            let [won, lost] = outcomes;
+            assert_eq!(won, changed, "{action}");
+            let expected: &[_] = match (crossed, action) {
+                (false, _) => &[(StatusCode::CONFLICT, "")],
+                (true, "role") => &[(StatusCode::FORBIDDEN, "")],
+                // Their session may have ended before or after they were let in.
+                _ => &[(StatusCode::FORBIDDEN, ""), (SEE_OTHER, "/login")],
+            };
+            let (status, target) = &lost;
+            assert!(expected.contains(&(*status, target)), "{action}: {lost:?}");
             assert_eq!(site.family.app.number(ACTIVE_ADMINS).await, 1);
         }
     }

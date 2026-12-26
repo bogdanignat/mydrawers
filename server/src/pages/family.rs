@@ -87,7 +87,8 @@ pub async fn invite(
             email: &email,
             link: format!("{}/invite/{}", state.config.public_url, token.expose()),
         }),
-        Err(error) => {
+        Err(invite::Refusal::NotAdmin) => Err(AppError::Forbidden),
+        Err(invite::Refusal::Invalid(error)) => {
             let page = page(&state, &admin, &email, role, Some(error)).await?;
             Ok((StatusCode::UNPROCESSABLE_ENTITY, page).into_response())
         }
@@ -100,8 +101,9 @@ pub async fn revoke_invite(
     Segments(id): Segments<String>,
 ) -> Result<Response, AppError> {
     match invite::revoke(&state.db, &admin, &id).await? {
-        true => Ok(Redirect::to(PATH).into_response()),
-        false => Err(AppError::NotFound),
+        Ok(true) => Ok(Redirect::to(PATH).into_response()),
+        Ok(false) => Err(AppError::NotFound),
+        Err(_) => Err(AppError::Forbidden),
     }
 }
 

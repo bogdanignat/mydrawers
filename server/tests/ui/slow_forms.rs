@@ -2,17 +2,32 @@ use mydrawers::{auth::session, notes::folders};
 use tokio::{io::AsyncWriteExt, net::TcpStream};
 
 use crate::{
-    common::slow::{response, send_headers},
+    common::slow::{self, response, send_headers},
     site::Site,
 };
 
-async fn start(site: &Site, path: &str, body: &str) -> TcpStream {
-    let cookie = &site.owner;
-    let headers = format!(
+fn headers(path: &str, cookie: &str) -> String {
+    format!(
         "POST {path} HTTP/1.1\r\nHost: localhost:8080\r\nCookie: {cookie}\r\n\
          Sec-Fetch-Site: same-origin\r\nContent-Type: application/x-www-form-urlencoded\r\n"
-    );
+    )
+}
+
+async fn start(site: &Site, path: &str, body: &str) -> TcpStream {
+    let headers = headers(path, &site.owner);
     send_headers(&site.family.app, &headers, body.len()).await
+}
+
+#[tokio::test]
+async fn editor_does_not_wait_for_the_text_of_strangers() {
+    let site = Site::new().await;
+    for path in ["/notes/new", "/notes/x/edit"] {
+        // The body never comes: waiting for it would end in a 408.
+        let stream = slow::start(&site.family.app, &headers(path, ""), 100).await;
+        let refused = response(stream).await;
+        assert!(refused.starts_with("HTTP/1.1 303 "), "{refused}");
+        assert!(refused.contains("location: /login\r\n"), "{refused}");
+    }
 }
 
 #[tokio::test]

@@ -33,7 +33,8 @@ struct AccountPage<'a> {
     email: &'a str,
     methods: SignInMethods,
     google_enabled: bool,
-    password_changed: bool,
+    /// What was changed just now.
+    notice: Option<&'a str>,
     error: Option<&'a str>,
 }
 
@@ -61,7 +62,12 @@ pub async fn show(
     query: Result<Query<AccountQuery>, QueryRejection>,
 ) -> Result<Response, AppError> {
     let Query(query) = query?;
-    page(&state, &user, query.changed == "password", None).await
+    let notice = match query.changed.as_str() {
+        "name" => Some("Your name was changed."),
+        "password" => Some("Your password was changed, and your other devices were signed out."),
+        _ => None,
+    };
+    page(&state, &user, notice, None).await
 }
 
 pub async fn rename(
@@ -73,7 +79,7 @@ pub async fn rename(
     match input::name(&form.name) {
         Ok(name) => {
             users::rename(&state.db, &user.id, &name).await?;
-            Ok(Redirect::to(PATH).into_response())
+            Ok(Redirect::to("/account?changed=name").into_response())
         }
         Err(error) => refused(&state, &user, StatusCode::UNPROCESSABLE_ENTITY, error).await,
     }
@@ -94,11 +100,7 @@ pub async fn change_password(
         Outcome::Rejected(error) => {
             refused(&state, &user, StatusCode::UNPROCESSABLE_ENTITY, error).await
         }
-        Outcome::Limited { retry_after } => {
-            let error = "Too many attempts. Please try again later.";
-            let page = refused(&state, &user, StatusCode::TOO_MANY_REQUESTS, error).await?;
-            Ok(([(RETRY_AFTER, retry_after.to_string())], page).into_response())
-        }
+        Outcome::Limited { retry_after } => limited(&state, &user, retry_after).await,
     }
 }
 
@@ -113,20 +115,30 @@ pub async fn unlink_google(
     refused(&state, &user, StatusCode::CONFLICT, error).await
 }
 
+pub(super) async fn limited(
+    state: &AppState,
+    user: &User,
+    retry_after: i64,
+) -> Result<Response, AppError> {
+    let error = "Too many attempts. Please try again later.";
+    let page = refused(state, user, StatusCode::TOO_MANY_REQUESTS, error).await?;
+    Ok(([(RETRY_AFTER, retry_after.to_string())], page).into_response())
+}
+
 pub(super) async fn refused(
     state: &AppState,
     user: &User,
     status: StatusCode,
     error: &str,
 ) -> Result<Response, AppError> {
-    let page = page(state, user, false, Some(error)).await?;
+    let page = page(state, user, None, Some(error)).await?;
     Ok((status, page).into_response())
 }
 
 async fn page(
     state: &AppState,
     user: &User,
-    password_changed: bool,
+    notice: Option<&str>,
     error: Option<&str>,
 ) -> Result<Response, AppError> {
     render(&AccountPage {
@@ -134,7 +146,7 @@ async fn page(
         email: &user.email,
         methods: users::sign_in_methods(&state.db, &user.id).await?,
         google_enabled: state.config.google.is_some(),
-        password_changed,
+        notice,
         error,
     })
 }

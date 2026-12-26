@@ -2,6 +2,7 @@
 #![allow(dead_code)] // Every test binary uses only some of these helpers.
 
 pub mod family;
+pub mod log;
 pub mod mcp;
 pub mod process;
 pub mod slow;
@@ -10,6 +11,7 @@ use std::{
     env::VarError,
     net::SocketAddr,
     sync::{Arc, OnceLock},
+    time::Duration,
 };
 
 use axum::{
@@ -28,6 +30,7 @@ use mydrawers::{
     repo::users::{self, Role, User},
 };
 use tempfile::TempDir;
+use tokio::time::sleep;
 use tower::ServiceExt;
 use url::form_urlencoded::Serializer;
 
@@ -57,6 +60,7 @@ pub fn config(vars: &[(&str, &str)]) -> Config {
 
 impl TestApp {
     pub async fn without_users(vars: &[(&str, &str)]) -> Self {
+        log::want_everything();
         let directory = tempfile::tempdir().unwrap();
         let db = db::open(&directory.path().join("test.db")).await.unwrap();
         Self {
@@ -116,10 +120,25 @@ impl TestApp {
     }
 
     pub async fn post_as(&self, cookie: &str, path: &str, fields: &[(&str, &str)]) -> Response {
-        let mut request = form(path, fields);
-        let cookie = cookie.parse().unwrap();
-        request.headers_mut().insert(header::COOKIE, cookie);
-        self.send(request).await
+        self.send(form_as(cookie, path, fields)).await
+    }
+
+    /// Sends a form and runs `sql` after its user was let in, while the form waits to write. A slow
+    /// machine can only make it run before that, when the user is refused anyway.
+    pub async fn post_overtaken(
+        &self,
+        cookie: &str,
+        path: &str,
+        fields: &[(&str, &str)],
+        sql: &'static str,
+    ) -> Response {
+        let mut tx = db::begin_write(&self.state.db).await.unwrap();
+        let overtake = async {
+            sleep(Duration::from_millis(500)).await;
+            sqlx::query(sql).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        tokio::join!(self.post_as(cookie, path, fields), overtake).0
     }
 
     pub async fn login(&self, email: &str, password: &str) -> Response {
@@ -166,6 +185,13 @@ pub fn form(path: &str, fields: &[(&str, &str)]) -> Request<Body> {
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(body.into())
         .unwrap()
+}
+
+pub fn form_as(cookie: &str, path: &str, fields: &[(&str, &str)]) -> Request<Body> {
+    let mut request = form(path, fields);
+    let cookie = cookie.parse().unwrap();
+    request.headers_mut().insert(header::COOKIE, cookie);
+    request
 }
 
 /// The `name=value` part of the first cookie that the response sets.

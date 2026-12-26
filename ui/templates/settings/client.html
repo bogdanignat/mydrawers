@@ -1,8 +1,22 @@
+{% import "icons.html" as icons %}
+{% import "ui.html" as ui %}
+
 {% macro steps(name) %}
-<details>
-  <summary class="flex min-h-11 cursor-pointer items-center px-4 py-2 font-medium hover:bg-hover">{{ name }}</summary>
-  <div class="space-y-3 px-4 pt-1 pb-4">
+<details class="group">
+  <summary class="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-2 font-medium group-first:rounded-t-xl group-last:group-not-open:rounded-b-xl hover:bg-hover">{{ name }}<span class="group-open:rotate-180">{{ icons::icon("chevron") }}</span></summary>
+  <div class="space-y-3 px-4 pt-4 pb-4 lg:pt-1">
     {{ caller() }}
   </div>
 </details>
+{% endmacro %}
+
+{% macro link(href, label) -%}
+<a class="-mx-1 px-1 py-3.5 font-medium text-accent underline underline-offset-4 lg:py-0" href="{{ href }}">{{ label }}</a>
+{%- endmacro %}
+
+{% macro claude_code_with_token(endpoint, token) %}
+<p>Add this line to the file that your terminal reads when it starts, such as <code>~/.bashrc</code> or <code>~/.zshrc</code>. Do not run it as a command: the token would stay in the history of the terminal.</p>
+{{ ui::copyable("claude-code-token", "the line with the token", crate::pages::connect::snippets::token_variable(token)) }}
+<p>Then run this in a new terminal, and start Claude Code there:</p>
+{{ ui::copyable("claude-code", "the command that uses the token", crate::pages::connect::snippets::claude_code(endpoint)) }}
 {% endmacro %}

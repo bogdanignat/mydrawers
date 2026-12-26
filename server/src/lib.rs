@@ -66,7 +66,7 @@ fn browser_routes(state: AppState) -> Router<AppState> {
     let (notes, editor, oauth) = match state.config.modules.contains(&Module::Notes) {
         true => (
             pages::notes::routes().merge(connect_routes()),
-            pages::notes::editor_routes(),
+            pages::notes::editor_routes(state.clone()),
             oauth::browser_routes(),
         ),
         false => (
@@ -110,6 +110,10 @@ fn browser_routes(state: AppState) -> Router<AppState> {
 fn connect_routes() -> Router<AppState> {
     Router::new()
         .route("/connect", get(pages::connect::show))
+        .route(
+            "/connect/apps/{id}/disconnect",
+            post(pages::connect::disconnect_app),
+        )
         .route("/connect/tokens", post(pages::connect::create_token))
         .route(
             "/connect/tokens/{id}/revoke",
