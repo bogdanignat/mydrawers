@@ -1,0 +1,13 @@
+# Used only when LITESTREAM_BUCKET is set. The access keys are read from the environment.
+snapshot:
+  interval: 24h
+  retention: 168h
+dbs:
+  - path: "${MYDRAWERS_DATABASE_PATH:-/data/mydrawers.db}"
+    replica:
+      type: s3
+      bucket: "${LITESTREAM_BUCKET}"
+      path: "${LITESTREAM_PATH:-mydrawers}"
+      endpoint: "${LITESTREAM_ENDPOINT}"
+      region: "${LITESTREAM_REGION:-auto}"
+      force-path-style: true

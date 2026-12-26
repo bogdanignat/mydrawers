@@ -1,0 +1,47 @@
+# Used by scripts/test-litestream.sh. All data is in memory and disappears with the containers.
+name: mydrawers-litestream-test
+
+services:
+  mydrawers:
+    build: .
+    platform: linux/amd64
+    depends_on:
+      s3:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1::8080"
+    environment:
+      MYDRAWERS_PUBLIC_URL: http://localhost:8080
+      MYDRAWERS_ADMIN_EMAIL: admin@example.com
+      MYDRAWERS_ADMIN_PASSWORD: first-start-only
+      LITESTREAM_BUCKET: notes
+      LITESTREAM_ENDPOINT: ${TEST_S3_ENDPOINT-http://s3:7070}
+      LITESTREAM_ACCESS_KEY_ID: test
+      LITESTREAM_SECRET_ACCESS_KEY: ${TEST_S3_SECRET-test-secret}
+    read_only: true
+    # Empty again after every stop, like the disk of a container that was scaled to zero.
+    tmpfs:
+      - /tmp
+      - /data:uid=10001,gid=10001,mode=0700
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 40s
+
+  s3:
+    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+    # A bucket is a directory.
+    entrypoint:
+      - sh
+      - -c
+      - mkdir -p /s3/notes && exec versitygw --region auto --health /health posix /s3
+    environment:
+      ROOT_ACCESS_KEY: test
+      ROOT_SECRET_KEY: test-secret
+    tmpfs:
+      - /s3
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7070/health"]
+      interval: 1s
+      retries: 30

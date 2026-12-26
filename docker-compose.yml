@@ -11,6 +11,12 @@ services:
       MYDRAWERS_ADMIN_EMAIL: ${MYDRAWERS_ADMIN_EMAIL:-}
       MYDRAWERS_ADMIN_PASSWORD: ${MYDRAWERS_ADMIN_PASSWORD:-}
       MYDRAWERS_CLIENT_IP_HEADER: ${MYDRAWERS_CLIENT_IP_HEADER:-}
+      LITESTREAM_BUCKET: ${LITESTREAM_BUCKET:-}
+      LITESTREAM_ENDPOINT: ${LITESTREAM_ENDPOINT:-}
+      LITESTREAM_REGION: ${LITESTREAM_REGION:-auto}
+      LITESTREAM_PATH: ${LITESTREAM_PATH:-mydrawers}
+      LITESTREAM_ACCESS_KEY_ID: ${LITESTREAM_ACCESS_KEY_ID:-}
+      LITESTREAM_SECRET_ACCESS_KEY: ${LITESTREAM_SECRET_ACCESS_KEY:-}
     volumes:
       - data:/data
     read_only: true
@@ -21,6 +27,8 @@ services:
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
+    # Longer than Litestream's 30 seconds for closing the app and copying the last changes.
+    stop_grace_period: 40s
 
 volumes:
   data:

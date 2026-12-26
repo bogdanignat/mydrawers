@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "mydrawers",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+
+  // The only public address. The two switches would add others, on workers.dev.
+  "routes": [{ "pattern": "notes.example.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  "vars": {
+    "MYDRAWERS_PUBLIC_URL": "https://notes.example.com",
+    "LITESTREAM_BUCKET": "mydrawers",
+    "LITESTREAM_ENDPOINT": "https://<ACCOUNT_ID>.r2.cloudflarestorage.com",
+    "LITESTREAM_REGION": "auto",
+    // Only one running instance may use a path: see docs/litestream.md.
+    "LITESTREAM_PATH": "mydrawers"
+  },
+  // Set with `wrangler secret put`. The optional ones are listed in src/environment.ts.
+  "secrets": {
+    "required": ["LITESTREAM_ACCESS_KEY_ID", "LITESTREAM_SECRET_ACCESS_KEY"]
+  },
+
+  "containers": [
+    {
+      "class_name": "MyDrawers",
+      "scheduling_policy": "durable_object",
+      "images": { "app": { "dockerfile": "../Dockerfile", "build_context": ".." } },
+      "ssh": { "enabled": false },
+      "observability": { "enabled": true }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "MYDRAWERS", "class_name": "MyDrawers" }]
+  },
+  "exports": {
+    "MyDrawers": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "observability": { "enabled": true }
+}

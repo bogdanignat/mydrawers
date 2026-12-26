@@ -1,8 +1,13 @@
+/cloudflare/.wrangler/
+/cloudflare/node_modules/
+/cloudflare/worker-configuration.d.ts
 /server/target/
 /ui/static/app.css
 *.db
 *.db-shm
 *.db-wal
+**/.dev.vars
+**/.dev.vars.*
 **/.env
 **/.env.*
 !.env.example
