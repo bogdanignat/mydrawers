@@ -11,7 +11,13 @@ pub struct Usage {
     pub email_oldest: Option<i64>,
 }
 
-pub async fn usage(db: impl SqliteExecutor<'_>, email: &str, ip: &str) -> sqlx::Result<Usage> {
+/// Looks only at the attempts made after `since`.
+pub async fn usage(
+    db: impl SqliteExecutor<'_>,
+    email: &str,
+    ip: &str,
+    since: i64,
+) -> sqlx::Result<Usage> {
     sqlx::query_as(
         "SELECT
              COUNT(*) FILTER (WHERE email = ?1 AND ip = ?2) AS email_ip,
@@ -20,10 +26,11 @@ pub async fn usage(db: impl SqliteExecutor<'_>, email: &str, ip: &str) -> sqlx::
              MIN(created_at) FILTER (WHERE ip = ?2) AS ip_oldest,
              COUNT(*) FILTER (WHERE email = ?1) AS email,
              MIN(created_at) FILTER (WHERE email = ?1) AS email_oldest
-         FROM login_attempts WHERE email = ?1 OR ip = ?2",
+         FROM login_attempts WHERE (email = ?1 OR ip = ?2) AND created_at > ?3",
     )
     .bind(email)
     .bind(ip)
+    .bind(since)
     .fetch_one(db)
     .await
 }

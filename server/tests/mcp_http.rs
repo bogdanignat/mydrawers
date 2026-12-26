@@ -22,6 +22,9 @@ use mydrawers::{
 use rmcp::serde_json::{Value, from_str, json};
 
 const HOST: &str = "localhost:8080";
+/// Where a client without a token starts the OAuth flow.
+const CHALLENGE: &str = "Bearer resource_metadata=\"http://localhost:8080/.well-known/\
+    oauth-protected-resource/mcp\", scope=\"notes:read notes:write\"";
 
 async fn send(app: &TestApp, token: &str, message: &Value) -> Response {
     let request = post()
@@ -119,7 +122,7 @@ async fn only_a_valid_token_is_accepted() {
 
     let basic = format!("Basic {valid}");
     for missing in [None, Some(""), Some("Bearer"), Some(&valid), Some(&basic)] {
-        assert_eq!(challenge(&app, missing).await, "Bearer");
+        assert_eq!(challenge(&app, missing).await, CHALLENGE);
     }
 
     let scopes = Scopes::default();
@@ -131,8 +134,8 @@ async fn only_a_valid_token_is_accepted() {
     let (_, expired) = new(Some(now())).await;
     let (id, revoked) = new(None).await;
     assert!(mcp_token::revoke(db, &app.user_id, &id).await.unwrap());
-    let invalid = r#"Bearer error="invalid_token""#;
-    for token in ["mdr_wrong", &expired, &revoked] {
+    let invalid = CHALLENGE.replacen("Bearer ", r#"Bearer error="invalid_token", "#, 1);
+    for token in ["mdr_wrong", "mda_wrong", "mdf_wrong", &expired, &revoked] {
         assert_eq!(
             challenge(&app, Some(&format!("Bearer {token}"))).await,
             invalid
@@ -154,7 +157,7 @@ async fn session_cookie_gives_no_access() {
         .header("sec-fetch-site", "same-origin");
     let response = app.send(request.body(body(&initialize())).unwrap()).await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
+    assert_eq!(response.headers()[header::WWW_AUTHENTICATE], CHALLENGE);
 }
 
 /// The status of a valid request with these headers.
@@ -315,7 +318,7 @@ async fn without_the_notes_module_there_is_no_mcp() {
     config.modules.clear();
     app.state = AppState {
         config: Arc::new(config),
-        db: app.state.db.clone(),
+        ..app.state.clone()
     };
     let response = send(&app, &token, &initialize()).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);

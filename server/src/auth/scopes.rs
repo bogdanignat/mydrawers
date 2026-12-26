@@ -7,11 +7,18 @@ pub enum Scope {
 }
 
 impl Scope {
-    fn as_str(self) -> &'static str {
+    pub const ALL: [Self; 2] = [Self::NotesRead, Self::NotesWrite];
+
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::NotesRead => "notes:read",
             Self::NotesWrite => "notes:write",
         }
+    }
+
+    /// Whether a space separated list names this scope. The list may have unknown names too.
+    pub fn is_in(self, list: &str) -> bool {
+        list.split_whitespace().any(|name| name == self.as_str())
     }
 }
 
@@ -40,6 +47,10 @@ impl Scopes {
             true => Self::default(),
             false => Self(scopes),
         })
+    }
+
+    pub fn all() -> Self {
+        Self(Scope::ALL.to_vec())
     }
 
     /// Writing includes reading.

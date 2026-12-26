@@ -119,6 +119,11 @@ async fn reset_password_works_next_to_the_server_and_ends_all_access() {
     let scopes = Scopes::default();
     let token = mcp_token::create(&db, &user, "Laptop", &scopes, None).await;
     let (_, token) = token.unwrap();
+    let app = "INSERT INTO oauth_clients (client_id, kind, name, redirect_uris, created_at)
+            VALUES ('app', 'dcr', 'App', '[]', 0);
+        INSERT INTO oauth_grants (id, user_id, client_id, client_name, scopes, created_at)
+            SELECT 'grant', id, 'app', 'App', 'notes:read', 0 FROM users";
+    sqlx::raw_sql(app).execute(&db).await.unwrap();
     let attempts = "INSERT INTO login_attempts (email, ip, created_at)
         VALUES ('ana@example.com', '192.0.2.1', 0), ('ion@example.com', '192.0.2.1', 0)";
     sqlx::query(attempts).execute(&db).await.unwrap();
@@ -140,6 +145,9 @@ async fn reset_password_works_next_to_the_server_and_ends_all_access() {
     assert!(signed_in.is_none());
     let accepted = mcp_token::authenticate(&db, token.expose()).await.unwrap();
     assert!(accepted.is_none());
+    let connected = "SELECT COUNT(*) FROM oauth_grants WHERE revoked_at IS NULL";
+    let connected = sqlx::query_scalar::<_, i64>(connected).fetch_one(&db).await;
+    assert_eq!(connected.unwrap(), 0);
     let linked = users::find_by_google_sub(&db, "google-ana").await.unwrap();
     assert!(linked.is_none());
     let late_login = session::create(&db, &user, Some(&old_hash)).await.unwrap();

@@ -113,7 +113,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::{config::Config, db};
+    use crate::{config::Config, db, oauth::fetch};
 
     #[tokio::test]
     async fn tools_need_a_token_even_without_the_middleware() {
@@ -121,6 +121,7 @@ mod tests {
         let state = AppState {
             config: Arc::new(Config::from_env(|_| Err(VarError::NotPresent)).unwrap()),
             db: db::open(&directory.path().join("test.db")).await.unwrap(),
+            fetch_document: fetch::from_internet(),
         };
         let request = Request::post("/mcp")
             .header(HOST, "localhost:8080")
