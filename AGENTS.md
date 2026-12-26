@@ -41,8 +41,9 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
 - One application: no abstract core and no module registry. Optional parts are a plain
   `if config.modules.contains(...)`; an unknown module name stops the startup.
 - No important state in memory: the container can be stopped at any time and scaled to zero.
-- SQL lives only in repositories (`server/src/repo/`) and migrations. Transactions that write start
-  with `db::begin_write`. A released migration is never edited; add a new one.
+- SQL lives only in repositories (`server/src/repo/`, `server/src/notes/repository/`) and migrations.
+  Transactions that write start with `db::begin_write`. A released migration is never edited; add a
+  new one.
 - Routes that use the session cookie go in `browser_routes`, behind the CSRF check; the others go
   directly in `app`.
 - Modules stay small, under about 200 lines, with one responsibility.

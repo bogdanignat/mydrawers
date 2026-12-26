@@ -1,6 +1,8 @@
 //! The real router on a temporary database file.
 #![allow(dead_code)] // Every test binary uses only some of these helpers.
 
+pub mod family;
+
 use std::{env::VarError, net::SocketAddr, sync::Arc};
 
 use axum::{
