@@ -21,6 +21,9 @@ One Rust binary, one SQLite file, one container.
 - `server/tests/`: integration tests.
 - `ui/templates/`, `ui/styles/app.css`: sources. `ui/static/` is embedded in the binary;
   `ui/static/app.css` is generated and not committed.
+- `ui/mcp-apps/`: the page that shows a note in the chat, one file in the binary. To try it without
+  a chat: `python3 -m http.server 8099 --bind 127.0.0.1 --directory ui/mcp-apps`, then open
+  `http://127.0.0.1:8099/dev-host.html`.
 - `docker/`: entrypoint and Litestream config of the image. `docs/litestream.md`: backup and restore.
 - `cloudflare/`: Worker that runs the image on Cloudflare Containers. `docs/cloudflare.md`: deploy steps.
 
