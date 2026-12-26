@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use sqlx::SqliteExecutor;
 use uuid::Uuid;
 
@@ -11,11 +12,29 @@ pub struct User {
     pub role: Role,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Deserialize)]
 #[sqlx(rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
 pub enum Role {
     Admin,
     Member,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Admin => "admin",
+            Self::Member => "member",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, sqlx::FromRow)]
+pub struct SignInMethods {
+    #[sqlx(rename = "has_password")]
+    pub password: bool,
+    #[sqlx(rename = "has_google")]
+    pub google: bool,
 }
 
 pub async fn any_exists(db: impl SqliteExecutor<'_>) -> sqlx::Result<bool> {
@@ -136,4 +155,49 @@ pub async fn unlink_google(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Resul
     .execute(db)
     .await?;
     Ok(unlinked.rows_affected() == 1)
+}
+
+pub async fn sign_in_methods(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<SignInMethods> {
+    sqlx::query_as(
+        "SELECT password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google
+         FROM users WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
+}
+
+pub async fn rename(db: impl SqliteExecutor<'_>, id: &str, name: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE users SET name = ? WHERE id = ?")
+        .bind(name)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn password_hash(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+        .bind(id)
+        .fetch_one(db)
+        .await
+}
+
+/// `false` if the user was disabled, or `old_hash` is no longer the stored one, in the meantime.
+pub async fn replace_password(
+    db: impl SqliteExecutor<'_>,
+    id: &str,
+    old_hash: Option<&str>,
+    new_hash: &str,
+) -> sqlx::Result<bool> {
+    let replaced = sqlx::query(
+        "UPDATE users SET password_hash = ?
+         WHERE id = ? AND password_hash IS ? AND disabled_at IS NULL",
+    )
+    .bind(new_hash)
+    .bind(id)
+    .bind(old_hash)
+    .execute(db)
+    .await?;
+    Ok(replaced.rows_affected() == 1)
 }

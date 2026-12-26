@@ -28,10 +28,11 @@ async fn session_of_maria(google: &Google) -> String {
     format!("mydrawers_session={}", token.expose())
 }
 
-async fn assert_not_linked(response: Response) {
+async fn assert_not_linked(response: Response) -> String {
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     let page = text(response).await;
     assert!(page.contains("This Google account could not be linked."));
+    page
 }
 
 #[tokio::test]
@@ -77,7 +78,9 @@ async fn google_account_belongs_to_a_single_user() {
     let maria = session_of_maria(&google).await;
     let linked = google.sign_in(LINK, &ana, |_| {}).await;
     assert_eq!(location(&linked), "/settings");
-    assert_not_linked(google.sign_in(LINK, &maria, |_| {}).await).await;
+    let page = assert_not_linked(google.sign_in(LINK, &maria, |_| {}).await).await;
+    // On the page where it started, which still offers it.
+    assert!(page.contains("You sign in as maria@example.com.") && page.contains("Link Google"));
     assert_eq!(google.app.number(LINKED).await, 1);
 }
 
@@ -116,4 +119,30 @@ async fn unlinking_needs_a_password() {
         .await;
     assert!(!unlink(&app.state.db, &app.user_id).await.unwrap());
     assert_eq!(app.number(LINKED).await, 1);
+}
+
+#[tokio::test]
+async fn account_page_links_and_unlinks() {
+    let google = Google::new().await;
+    let app = &google.app;
+    let session = app.session().await;
+    let page = text(app.get("/account", &session).await).await;
+    assert!(page.contains("href=\"/auth/google?link=1&#38;next=/account\""));
+    let linked = google.sign_in("/auth/google?link=1&next=/account", &session, |_| {});
+    assert_eq!(location(&linked.await), "/account");
+    let page = text(app.get("/account", &session).await).await;
+    assert!(page.contains("/account/google/unlink") && !page.contains("/auth/google"));
+
+    app.execute("UPDATE users SET password_hash = NULL").await;
+    let page = text(app.get("/account", &session).await).await;
+    assert!(page.contains("Google is your only way") && !page.contains("/account/google/unlink"));
+    let refused = app.post_as(&session, "/account/google/unlink", &[]).await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert!(text(refused).await.contains("Set a password first"));
+    assert_eq!(app.number(LINKED).await, 1);
+
+    app.execute("UPDATE users SET password_hash = 'hash'").await;
+    let unlinked = app.post_as(&session, "/account/google/unlink", &[]).await;
+    assert_eq!(location(&unlinked), "/account");
+    assert_eq!(app.number(LINKED).await, 0);
 }

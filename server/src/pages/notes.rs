@@ -14,12 +14,12 @@ mod trash;
 
 use axum::{
     Router,
-    extract::{DefaultBodyLimit, FromRequestParts, Path},
+    extract::{DefaultBodyLimit, FromRequestParts},
     http::request::Parts,
     routing::{get, post},
 };
-use serde::de::DeserializeOwned;
 
+use super::Segments;
 use crate::{
     AppState,
     auth::extract::CurrentUser,
@@ -28,6 +28,7 @@ use crate::{
         access::{self, Operation},
         model::{Actor, ActorKind, NoteInfo},
     },
+    repo::users::User,
 };
 
 /// Enough for the longest content when all of it is line breaks, each sent as `%0D%0A`.
@@ -74,25 +75,15 @@ impl FromRequestParts<AppState> for WebActor {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let CurrentUser(user) = CurrentUser::from_request_parts(parts, state).await?;
-        Ok(Self(Actor {
-            kind: ActorKind::User,
-            label: user.name.clone(),
-            user,
-        }))
+        Ok(Self(actor(user)))
     }
 }
 
-/// The variable parts of the path; an address that cannot be read does not exist.
-pub struct Segments<T>(T);
-
-impl<T: DeserializeOwned + Send> FromRequestParts<AppState> for Segments<T> {
-    type Rejection = AppError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        match Path::from_request_parts(parts, state).await {
-            Ok(Path(segments)) => Ok(Self(segments)),
-            Err(_) => Err(AppError::NotFound),
-        }
+pub fn actor(user: User) -> Actor {
+    Actor {
+        kind: ActorKind::User,
+        label: user.name.clone(),
+        user,
     }
 }
 

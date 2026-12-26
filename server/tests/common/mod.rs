@@ -111,6 +111,13 @@ impl TestApp {
         self.send(form(path, fields)).await
     }
 
+    pub async fn post_as(&self, cookie: &str, path: &str, fields: &[(&str, &str)]) -> Response {
+        let mut request = form(path, fields);
+        let cookie = cookie.parse().unwrap();
+        request.headers_mut().insert(header::COOKIE, cookie);
+        self.send(request).await
+    }
+
     pub async fn login(&self, email: &str, password: &str) -> Response {
         self.post("/login", &[("email", email), ("password", password)])
             .await

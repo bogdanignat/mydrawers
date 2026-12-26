@@ -10,7 +10,7 @@ use mydrawers::{
     notes::model::{Actor, Note, Visibility},
 };
 
-use crate::common::{family::Family, form, location, text};
+use crate::common::{family::Family, location, text};
 
 pub struct Site {
     pub family: Family,
@@ -45,10 +45,7 @@ impl Site {
     }
 
     pub async fn post(&self, path: &str, cookie: &str, fields: &[(&str, &str)]) -> Response {
-        let mut request = form(path, fields);
-        let cookie = cookie.parse().unwrap();
-        request.headers_mut().insert(header::COOKIE, cookie);
-        self.family.app.send(request).await
+        self.family.app.post_as(cookie, path, fields).await
     }
 
     /// As HTMX asks for it, from the page at `current`.

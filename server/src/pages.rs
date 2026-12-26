@@ -1,3 +1,6 @@
+pub mod account;
+pub mod connect;
+pub mod family;
 pub mod google;
 pub mod htmx;
 pub mod invite;
@@ -8,9 +11,14 @@ mod shell;
 mod time;
 
 use askama::Template;
-use axum::response::{Html, IntoResponse, Response};
+use axum::{
+    extract::{FromRequestParts, Path},
+    http::request::Parts,
+    response::{Html, IntoResponse, Response},
+};
+use serde::de::DeserializeOwned;
 
-use crate::{auth::extract::CurrentUser, error::AppError};
+use crate::{AppState, auth::extract::CurrentUser, error::AppError};
 use shell::Shell;
 
 #[derive(Template)]
@@ -24,6 +32,20 @@ pub async fn home(CurrentUser(user): CurrentUser) -> Result<Response, AppError> 
     render(&Home {
         shell: Shell::without_notes(&user),
     })
+}
+
+/// The variable parts of the path; an address that cannot be read does not exist.
+pub struct Segments<T>(T);
+
+impl<T: DeserializeOwned + Send> FromRequestParts<AppState> for Segments<T> {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        match Path::from_request_parts(parts, state).await {
+            Ok(Path(segments)) => Ok(Self(segments)),
+            Err(_) => Err(AppError::NotFound),
+        }
+    }
 }
 
 fn render(template: &impl Template) -> Result<Response, AppError> {

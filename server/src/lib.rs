@@ -59,12 +59,24 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         None => Router::new(),
     };
     let notes = match state.config.modules.contains(&Module::Notes) {
-        true => pages::notes::routes(),
+        true => pages::notes::routes().merge(connect_routes()),
         false => Router::new().route("/", get(pages::home)),
     };
     Router::new()
         .merge(google)
         .merge(notes)
+        .route("/account", get(pages::account::show))
+        .route("/account/name", post(pages::account::rename))
+        .route("/account/password", post(pages::account::change_password))
+        .route("/family", get(pages::family::show))
+        .route("/family/invites", post(pages::family::invite))
+        .route(
+            "/family/invites/{id}/revoke",
+            post(pages::family::revoke_invite),
+        )
+        .route("/family/members/{id}/role", post(pages::family::set_role))
+        .route("/family/members/{id}/disable", post(pages::family::disable))
+        .route("/family/members/{id}/enable", post(pages::family::enable))
         .route(
             "/invite/{token}",
             get(pages::invite::show).post(pages::invite::submit),
@@ -78,9 +90,24 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         .route_layer(middleware::map_response(security::forbid_storing))
 }
 
+/// Connected apps reach only the notes.
+fn connect_routes() -> Router<AppState> {
+    Router::new()
+        .route("/connect", get(pages::connect::show))
+        .route("/connect/tokens", post(pages::connect::create_token))
+        .route(
+            "/connect/tokens/{id}/revoke",
+            post(pages::connect::revoke_token),
+        )
+}
+
 fn google_routes(provider: Provider) -> Router<AppState> {
     Router::new()
         .route("/auth/google", get(pages::google::start))
         .route("/auth/google/callback", get(pages::google::callback))
+        .route(
+            "/account/google/unlink",
+            post(pages::account::unlink_google),
+        )
         .layer(Extension(Arc::new(provider)))
 }

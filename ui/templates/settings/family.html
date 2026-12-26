@@ -1,0 +1,75 @@
+{% extends "shell.html" %}
+
+{% block title %}Family · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading("Family") }}
+{{ ui::failure(error) }}
+<section class="space-y-4" aria-labelledby="members">
+  <h2 class="text-xl font-semibold" id="members">Members</h2>
+  <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+    {% for member in members %}
+    <li class="space-y-2 px-4 py-3">
+      <p class="font-medium break-words">{{ member.user.name }}{% if member.user.id == shell.user_id %} (you){% endif %}</p>
+      <p class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
+        <span class="break-all">{{ member.user.email }}</span>
+        <span>{{ member.user.role.as_str() }}</span>
+        <span>{% if member.methods.password && member.methods.google %}password and Google{% else if member.methods.google %}Google{% else %}password{% endif %}</span>
+        {% if let Some(time) = member.disabled_at %}<span class="text-danger">deactivated {{ ui::time(time) }}</span>{% else %}<span>active</span>{% endif %}
+      </p>
+      {% if is_only_admin(member) %}
+      <p class="text-sm text-muted">The only active admin cannot be deactivated or become a member.</p>
+      {% else %}
+      <div class="flex flex-wrap items-start gap-2">
+        <form method="post" action="/family/members/{{ member.user.id }}/role">
+          {% if member.user.role == Role::Admin %}
+          <input type="hidden" name="role" value="member">
+          {{ ui::button("Make member") }}
+          {% else %}
+          <input type="hidden" name="role" value="admin">
+          {{ ui::button("Make admin") }}
+          {% endif %}
+        </form>
+        {% if member.disabled_at.is_some() %}
+        {{ ui::post(format!("/family/members/{}/enable", member.user.id), "Reactivate") }}
+        {% else %}
+        {{ ui::confirm(format!("/family/members/{}/disable", member.user.id), "Deactivate", "They are signed out everywhere and their AI apps lose access, until you reactivate them. Their notes are kept.", "Deactivate this member") }}
+        {% endif %}
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="space-y-4" aria-labelledby="invitations">
+  <h2 class="text-xl font-semibold" id="invitations">Invitations</h2>
+  {% if !invites.is_empty() %}
+  <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+    {% for invite in invites %}
+    <li class="space-y-2 px-4 py-3">
+      <p class="font-medium break-all">{{ invite.email }}</p>
+      <p class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
+        <span>{{ invite.role.as_str() }}</span>
+        <span>{% if invite.usable %}expires {{ ui::time(invite.expires_at) }}{% else %}no longer valid{% endif %}</span>
+      </p>
+      {{ ui::post(format!("/family/invites/{}/revoke", invite.id), "Revoke") }}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <h3 class="text-lg font-semibold">Invite someone</h3>
+  <form class="max-w-md space-y-4" method="post" action="/family/invites">
+    {{ ui::field("Email", "email", "email", value=email, max="254") }}
+    {{ ui::select("Role", "role", crate::pages::family::ROLES, role.as_str()) }}
+    <p class="text-sm text-muted">Admins manage the family. Nobody sees the private notes of others.</p>
+    {{ ui::primary("Create invitation") }}
+  </form>
+</section>
+
+<section class="space-y-2" aria-labelledby="modules">
+  <h2 class="text-xl font-semibold" id="modules">Active modules</h2>
+  <p>{{ modules.join(", ") }}</p>
+  <p class="text-sm text-muted">They are chosen with <code>MYDRAWERS_MODULES</code> when the server starts.</p>
+</section>
+{% endblock %}

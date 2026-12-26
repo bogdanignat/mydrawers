@@ -1,3 +1,4 @@
+pub mod account;
 pub mod bearer;
 pub mod bootstrap;
 pub mod client_ip;
@@ -9,6 +10,7 @@ pub mod input;
 pub mod invite;
 pub mod login;
 pub mod mcp_token;
+pub mod member;
 pub mod next;
 pub mod password;
 pub mod rate_limit;

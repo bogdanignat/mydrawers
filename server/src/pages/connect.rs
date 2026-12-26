@@ -1,0 +1,169 @@
+//! Where users connect their AI apps.
+
+pub mod snippets;
+
+use askama::Template;
+use axum::{
+    extract::{Form, State, rejection::FormRejection},
+    http::StatusCode,
+    response::{IntoResponse, Redirect, Response},
+};
+use serde::Deserialize;
+use url::{Host, Url};
+
+use super::{Segments, render, shell::Shell};
+use crate::{
+    AppState,
+    auth::{
+        extract::CurrentUser,
+        input, mcp_token,
+        scopes::{Scope, Scopes},
+    },
+    db::now,
+    error::AppError,
+    repo::{mcp_tokens::TokenInfo, users::User},
+};
+
+const PATH: &str = "/connect";
+const DAY: i64 = 24 * 60 * 60;
+const ACCESS: &[(&str, &str)] = &[
+    ("notes:read", "Read notes"),
+    ("notes:read notes:write", "Read and write notes"),
+];
+const LIFETIMES: &[(&str, &str)] = &[
+    ("30", "30 days"),
+    ("90", "90 days"),
+    ("365", "365 days"),
+    ("never", "Never"),
+];
+
+#[derive(Template)]
+#[template(path = "settings/connect.html")]
+struct ConnectPage<'a> {
+    shell: Shell,
+    endpoint: String,
+    /// The address works only on the computer where the server runs.
+    is_local: bool,
+    /// Without the revoked ones.
+    tokens: Vec<TokenInfo>,
+    form: &'a TokenForm,
+    error: Option<&'a str>,
+}
+
+impl ConnectPage<'_> {
+    fn can_write(&self, token: &TokenInfo) -> bool {
+        let scopes = Scopes::parse(&token.scopes);
+        scopes.is_some_and(|scopes| scopes.allows(Scope::NotesWrite))
+    }
+
+    fn has_expired(&self, token: &TokenInfo) -> bool {
+        token.expires_at.is_some_and(|at| at <= now())
+    }
+}
+
+#[derive(Template)]
+#[template(path = "settings/token_created.html")]
+struct TokenCreatedPage<'a> {
+    shell: Shell,
+    endpoint: String,
+    name: &'a str,
+    token: &'a str,
+}
+
+#[derive(Deserialize)]
+pub struct TokenForm {
+    name: String,
+    access: String,
+    lifetime: String,
+}
+
+pub async fn show(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+) -> Result<Response, AppError> {
+    let form = TokenForm {
+        name: String::new(),
+        access: "notes:read".to_owned(),
+        lifetime: "90".to_owned(),
+    };
+    page(&state, &user, &form, None).await
+}
+
+/// The token is only in this response: the database has just its hash.
+pub async fn create_token(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    form: Result<Form<TokenForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let Form(form) = form?;
+    // The page offers only valid choices.
+    let unreadable = || AppError::BadRequest(StatusCode::UNPROCESSABLE_ENTITY);
+    let scopes = Scopes::parse(&form.access).ok_or_else(unreadable)?;
+    let days = match form.lifetime.as_str() {
+        "30" => Some(30),
+        "90" => Some(90),
+        "365" => Some(365),
+        "never" => None,
+        _ => return Err(unreadable()),
+    };
+    let name = match input::name(&form.name) {
+        Ok(name) => name,
+        Err(error) => {
+            let page = page(&state, &user, &form, Some(error)).await?;
+            return Ok((StatusCode::UNPROCESSABLE_ENTITY, page).into_response());
+        }
+    };
+    // Loaded first: a failure after the token is created would lose it.
+    let shell = Shell::open(&state, &user, PATH).await?;
+    let expires_at = days.map(|days| now() + days * DAY);
+    let (_, token) = mcp_token::create(&state.db, &user.id, &name, &scopes, expires_at).await?;
+    render(&TokenCreatedPage {
+        shell,
+        endpoint: endpoint(&state),
+        name: &name,
+        token: token.expose(),
+    })
+}
+
+pub async fn revoke_token(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Segments(id): Segments<String>,
+) -> Result<Response, AppError> {
+    match mcp_token::revoke(&state.db, &user.id, &id).await? {
+        true => Ok(Redirect::to(PATH).into_response()),
+        false => Err(AppError::NotFound),
+    }
+}
+
+async fn page(
+    state: &AppState,
+    user: &User,
+    form: &TokenForm,
+    error: Option<&str>,
+) -> Result<Response, AppError> {
+    let mut tokens = mcp_token::list(&state.db, &user.id).await?;
+    tokens.retain(|token| token.revoked_at.is_none());
+    render(&ConnectPage {
+        shell: Shell::open(state, user, PATH).await?,
+        endpoint: endpoint(state),
+        is_local: is_loopback(&state.config.public_url),
+        tokens,
+        form,
+        error,
+    })
+}
+
+fn endpoint(state: &AppState) -> String {
+    format!("{}/mcp", state.config.public_url)
+}
+
+fn is_loopback(public_url: &str) -> bool {
+    let url = Url::parse(public_url);
+    url.is_ok_and(|url| match url.host() {
+        Some(Host::Domain(name)) => name == "localhost",
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    })
+}

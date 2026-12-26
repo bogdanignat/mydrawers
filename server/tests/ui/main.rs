@@ -1,13 +1,17 @@
-//! The pages of the Notes module, as HTML over HTTP.
+//! The pages for signed-in users, as HTML over HTTP.
 
 #[path = "../common/mod.rs"]
 mod common;
 
 mod access;
+mod account;
+mod connect;
 mod editing;
 mod files;
 mod folders;
 mod lists;
 mod markup;
+mod members;
 mod reading;
+mod settings;
 mod site;

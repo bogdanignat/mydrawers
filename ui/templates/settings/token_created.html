@@ -1,0 +1,25 @@
+{% extends "shell.html" %}
+
+{% block title %}Token created · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading("Token created") }}
+<p class="break-words">This is the token <strong>{{ name }}</strong>. Copy it now: it will not be shown again.</p>
+{{ ui::copyable("token", "the token", token) }}
+<section class="space-y-3" aria-labelledby="claude-code-title">
+  <h2 class="text-xl font-semibold" id="claude-code-title">Claude Code</h2>
+  <p>Run this in a terminal:</p>
+  {{ ui::copyable("claude-code", "the command for Claude Code", crate::pages::connect::snippets::claude_code(endpoint, token)) }}
+</section>
+<section class="space-y-3" aria-labelledby="cursor-title">
+  <h2 class="text-xl font-semibold" id="cursor-title">Cursor</h2>
+  <p>Add this to <code>~/.cursor/mcp.json</code>:</p>
+  {{ ui::copyable("cursor", "the configuration for Cursor", crate::pages::connect::snippets::cursor(endpoint, token)) }}
+</section>
+<section class="space-y-3" aria-labelledby="stdio-title">
+  <h2 class="text-xl font-semibold" id="stdio-title">Local (stdio)</h2>
+  <p>For an app on the computer where mydrawers runs in Docker. Replace <code>mydrawers-mydrawers-1</code> if <code>docker ps</code> shows another name for your container:</p>
+  {{ ui::copyable("stdio", "the configuration for stdio", crate::pages::connect::snippets::stdio(token)) }}
+</section>
+{{ ui::link("/connect", "Back to Connect AI") }}
+{% endblock %}

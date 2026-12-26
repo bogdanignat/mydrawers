@@ -26,3 +26,19 @@ document.addEventListener("submit", (event) => {
 window.addEventListener("pageshow", () => {
   for (const form of document.forms) form.ariaBusy = null;
 });
+
+for (const row of document.querySelectorAll("[data-copy]")) {
+  row.hidden = false;
+  const [button, status] = row.children;
+  button.addEventListener("click", async () => {
+    const source = document.getElementById(row.dataset.copy);
+    status.textContent = "";
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      status.textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren(source);
+      status.textContent = "Selected: copy it with your keyboard or the menu";
+    }
+  });
+}

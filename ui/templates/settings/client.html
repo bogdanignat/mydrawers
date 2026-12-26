@@ -1,0 +1,8 @@
+{% macro steps(name) %}
+<details>
+  <summary class="flex min-h-11 cursor-pointer items-center px-4 py-2 font-medium hover:bg-hover">{{ name }}</summary>
+  <div class="space-y-3 px-4 pt-1 pb-4">
+    {{ caller() }}
+  </div>
+</details>
+{% endmacro %}

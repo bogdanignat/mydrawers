@@ -18,6 +18,7 @@ One Rust binary, one SQLite file, one container.
   `GOOGLE_CLIENT_SECRET`, parsed once at startup into a typed struct.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
 - `server/src/security.rs`: security headers, applied to every response.
+- `server/src/pages/`: the web pages, on top of the services. `ui/templates/ui.html`: their shared components.
 - `server/tests/`: integration tests.
 - `ui/templates/`, `ui/styles/app.css`: sources. `ui/static/` is embedded in the binary;
   `ui/static/app.css` is generated and not committed.
