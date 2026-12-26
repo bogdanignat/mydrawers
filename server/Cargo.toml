@@ -24,8 +24,10 @@ thiserror = "2"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+unicode-normalization = "0.1"
 url = "2.5"
 uuid = { version = "1.29", features = ["v7"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 tempfile = "3.27"
