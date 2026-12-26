@@ -1,0 +1,46 @@
+# mydrawers
+
+Self-hosted, MCP-first notes app: notes are used mostly from an AI chat, with a simple web UI next to it.
+One Rust binary, one SQLite file, one container.
+
+## Stack
+
+- Server: Rust (edition 2024), axum, tokio.
+- UI: Askama templates, Tailwind v4 (standalone CLI), HTMX 2 (vendored). No Node, no bundler.
+- Runtime: Docker, `linux/amd64`, non-root, read-only root filesystem, data in `/data`.
+
+## Layout
+
+- `server/src/lib.rs`: `app(state) -> Router`, the entry point for integration tests.
+- `server/src/main.rs`: CLI only (`serve` is the default, `healthcheck` is used by the image).
+- `server/src/config.rs`: all `MYDRAWERS_*` variables, parsed once at startup into a typed struct.
+- `server/src/security.rs`: security headers, applied to every response.
+- `server/tests/`: integration tests.
+- `ui/templates/`, `ui/styles/app.css`: sources. `ui/static/` is embedded in the binary;
+  `ui/static/app.css` is generated and not committed.
+
+## Commands
+
+Nothing is installed on the host. `cargo` runs only in the dev container:
+
+```sh
+# Everything CI checks: CSS, fmt, clippy, tests
+docker compose -f docker-compose.dev.yml run --rm dev scripts/check.sh
+# Any other cargo command
+docker compose -f docker-compose.dev.yml run --rm --workdir /work/server dev cargo fmt
+# Production image
+docker compose up --build
+```
+
+## Rules
+
+- Security first, then simplicity: validate at the boundaries, fail closed, and test every refusal.
+- The CSP allows no inline scripts or styles. Do not relax it and do not re-enable eval in HTMX.
+- One application: no abstract core and no module registry. Optional parts are a plain
+  `if config.modules.contains(...)`; an unknown module name stops the startup.
+- No important state in memory: the container can be stopped at any time and scaled to zero.
+- SQL lives only in repositories.
+- Modules stay small, under about 200 lines, with one responsibility.
+- UI texts, code, comments and docs are in English.
+- Dependencies: add only what is used, prefer releases older than 7 days, commit `Cargo.lock`.
+- Never commit `.env` files, keys or personal data.

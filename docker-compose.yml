@@ -1,0 +1,23 @@
+services:
+  mydrawers:
+    build: .
+    image: ghcr.io/bogdanignat/mydrawers:latest
+    platform: linux/amd64
+    ports:
+      - "${MYDRAWERS_HOST_IP:-127.0.0.1}:${MYDRAWERS_HOST_PORT:-8080}:8080"
+    environment:
+      MYDRAWERS_MODULES: ${MYDRAWERS_MODULES:-notes}
+      MYDRAWERS_PUBLIC_URL: ${MYDRAWERS_PUBLIC_URL:-http://localhost:${MYDRAWERS_HOST_PORT:-8080}}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  data:

@@ -1,0 +1,30 @@
+[package]
+name = "mydrawers"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Self-hosted, MCP-first notes app"
+license = "MIT"
+repository = "https://github.com/bogdanignat/mydrawers"
+publish = false
+
+[dependencies]
+anyhow = "1"
+askama = "0.16.1"
+axum = "0.8.9"
+clap = { version = "4.6", features = ["derive"] }
+rust-embed = { version = "8.14", features = ["debug-embed", "mime-guess"] }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+url = "2.5"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
