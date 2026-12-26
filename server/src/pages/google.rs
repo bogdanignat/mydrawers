@@ -8,7 +8,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use super::{invite, login};
+use super::{account as account_page, invite, login};
 use crate::{
     AppState,
     auth::{
@@ -25,6 +25,7 @@ use crate::{
         session,
     },
     error::AppError,
+    repo::users::User,
     secret::Secret,
 };
 
@@ -54,13 +55,16 @@ pub async fn start(
 ) -> Result<Response, AppError> {
     let Query(query) = query?;
     let next = safe_next(&query.next).unwrap_or("/");
-    let link_user_id = match query.link {
+    let link_user = match query.link {
         Some(1) => Some(user_who_links(&state, &headers).await?),
         _ => None,
     };
     let reservation = rate_limit::reserve_google_start(&state.db, &ip).await?;
     if let Reservation::Limited { retry_after } = reservation {
-        return login::limited(&state.config, "", next, retry_after);
+        return match &link_user {
+            Some(user) => account_page::limited(&state, user, retry_after).await,
+            None => login::limited(&state.config, "", next, retry_after),
+        };
     }
     let invite_id = match query.invite {
         Some(token) => match find_valid(&state.db, token.expose()).await? {
@@ -70,10 +74,11 @@ pub async fn start(
         None => None,
     };
 
+    let linking = link_user.is_some();
     let purpose = Purpose {
         redirect_to: next,
         invite_id,
-        link_user_id,
+        link_user_id: link_user.map(|user| user.id),
     };
     let browser = cookie::get(&state.config, &headers, flow::COOKIE);
     match flow::start(&state.db, &state.config, &provider, browser, purpose).await {
@@ -82,25 +87,41 @@ pub async fn start(
             tracing::error!("cannot start the Google sign-in: {error:#}");
             let message = "Google sign-in is not available right now. Please try again later.";
             let status = StatusCode::SERVICE_UNAVAILABLE;
-            login::page(&state.config, status, "", next, Some(message))
+            refuse(&state, &headers, linking, status, next, message).await
         }
     }
 }
 
 /// Another site must not be able to start this: with its own account signed in at Google, it would
 /// get into the user's account here.
-async fn user_who_links(state: &AppState, headers: &HeaderMap) -> Result<String, AppError> {
+async fn user_who_links(state: &AppState, headers: &HeaderMap) -> Result<User, AppError> {
     if !csrf::is_same_origin(headers, &state.config.public_url) {
         return Err(AppError::Forbidden);
     }
-    let user = match session::token_from_cookie(&state.config, headers) {
-        Some(token) => session::find_user(&state.db, token).await?,
-        None => None,
-    };
-    match user {
-        Some(user) => Ok(user.id),
-        None => Err(AppError::SignIn("/login".to_owned())),
+    let user = signed_in(state, headers).await?;
+    user.ok_or_else(|| AppError::SignIn("/login".to_owned()))
+}
+
+async fn signed_in(state: &AppState, headers: &HeaderMap) -> sqlx::Result<Option<User>> {
+    match session::token_from_cookie(&state.config, headers) {
+        Some(token) => session::find_user(&state.db, token).await,
+        None => Ok(None),
     }
+}
+
+/// Whoever is linking is already signed in, so the reason belongs on their account page.
+async fn refuse(
+    state: &AppState,
+    headers: &HeaderMap,
+    linking: bool,
+    status: StatusCode,
+    next: &str,
+    error: &str,
+) -> Result<Response, AppError> {
+    if linking && let Some(user) = signed_in(state, headers).await? {
+        return account_page::refused(state, &user, status, error).await;
+    }
+    login::page(&state.config, status, "", next, Some(error))
 }
 
 pub async fn callback(
@@ -110,23 +131,31 @@ pub async fn callback(
     query: Result<Query<CallbackQuery>, QueryRejection>,
 ) -> Result<Response, AppError> {
     let Query(query) = query?;
-    let refuse = |next: &str, error| {
-        login::page(&state.config, StatusCode::FORBIDDEN, "", next, Some(error))
-    };
-
     let browser = cookie::get(&state.config, &headers, flow::COOKIE);
     let Some(started) = flow::take(&state.db, &query.state, browser).await? else {
-        return refuse("/", "This sign-in has expired. Please try again.");
+        let error = "This sign-in has expired. Please try again.";
+        return login::page(&state.config, StatusCode::FORBIDDEN, "", "/", Some(error));
     };
     let next = &started.redirect_to;
+    let linking = started.link_user_id.is_some();
+    let refuse = |error| {
+        refuse(
+            &state,
+            &headers,
+            linking,
+            StatusCode::FORBIDDEN,
+            next,
+            error,
+        )
+    };
     let (Some(code), None) = (query.code, query.error) else {
-        return refuse(next, "Google sign-in was cancelled.");
+        return refuse("Google sign-in was cancelled.").await;
     };
     let google = match provider.identify(&code, &started).await {
         Ok(google) => google,
         Err(error) => {
             tracing::warn!("Google sign-in failed: {error:#}");
-            return refuse(next, "Google sign-in failed. Please try again.");
+            return refuse("Google sign-in failed. Please try again.").await;
         }
     };
 
@@ -137,14 +166,14 @@ pub async fn callback(
             Ok((cookie, Redirect::to(next)).into_response())
         }
         Outcome::Linked => Ok(Redirect::to(next).into_response()),
-        Outcome::Refused => refuse(
-            next,
-            "This Google account cannot sign in here. Use your password or ask for an invitation.",
-        ),
-        Outcome::NotInvitedEmail => refuse(
-            next,
-            "Choose the Google account of the invited email address.",
-        ),
-        Outcome::LinkRefused => refuse(next, "This Google account could not be linked."),
+        Outcome::Refused => {
+            let error = "This Google account cannot sign in here. Use your password or ask for an \
+                         invitation.";
+            refuse(error).await
+        }
+        Outcome::NotInvitedEmail => {
+            refuse("Choose the Google account of the invited email address.").await
+        }
+        Outcome::LinkRefused => refuse("This Google account could not be linked.").await,
     }
 }

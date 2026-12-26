@@ -16,8 +16,17 @@ pub fn parse(raw: &str) -> Option<Url> {
         "http" => is_loopback(url.host()),
         _ => false,
     };
-    let plain = url.username().is_empty() && url.password().is_none() && url.fragment().is_none();
+    let plain = !has_userinfo(raw) && url.fragment().is_none();
     (secure && plain && fits_in_csp(&url)).then_some(url)
+}
+
+/// Also finds an empty one, as in `http://:@localhost`, which `Url` does not show.
+fn has_userinfo(raw: &str) -> bool {
+    let after_scheme = raw.split_once(':').map_or(raw, |(_, rest)| rest);
+    // Like the parser: any number of slashes comes first, and a backslash is one too.
+    let authority = after_scheme.trim_start_matches(['/', '\\']);
+    let end = authority.find(['/', '\\', '?', '#']);
+    authority[..end.unwrap_or(authority.len())].contains('@')
 }
 
 /// The origin becomes a part of the page's CSP, where `*` and `;` have a meaning; URLs allow both in
@@ -68,6 +77,7 @@ mod tests {
         for valid in [
             "https://claude.ai/api/mcp/auth_callback",
             "https://example.com:8443/callback?app=1",
+            "https://example.com/@app/callback?to=@",
             "http://localhost/callback",
             "http://127.0.0.1:3118/callback",
         ] {
@@ -86,6 +96,10 @@ mod tests {
             "https://example.com/callback#",
             "https://ana@example.com/callback",
             "https://ana:pass@example.com/callback",
+            "http://@localhost/callback",
+            "http://:@127.0.0.1:3118/callback",
+            "https:@example.com/callback",
+            "https:/\\:@example.com/callback",
             "https://example.com/call back",
             "https://example.com/callback\n",
             "https://*/callback",

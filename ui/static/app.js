@@ -20,6 +20,15 @@ document.addEventListener("htmx:afterSwap", (event) => {
   document.querySelector("#sidebar [aria-current]")?.removeAttribute("aria-current");
 });
 
+// A wide screen always shows the sidebar, which must not stay open there as a dialog over the page.
+const wide = matchMedia("(min-width: 64rem)");
+wide.addEventListener("change", () => {
+  const sidebar = document.getElementById("sidebar");
+  if (!wide.matches || !sidebar) return;
+  sidebar.close();
+  sidebar.hidePopover();
+});
+
 // A second click must not send the same form again, unless the first was stopped and nothing came.
 document.addEventListener("submit", (event) => {
   const form = event.target;
@@ -33,3 +42,19 @@ document.addEventListener("submit", (event) => {
 window.addEventListener("pageshow", () => {
   for (const form of document.forms) form.ariaBusy = null;
 });
+
+for (const row of document.querySelectorAll("[data-copy]")) {
+  row.hidden = false;
+  const [button, status] = row.children;
+  button.addEventListener("click", async () => {
+    const source = document.getElementById(row.dataset.copy);
+    status.textContent = "";
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      status.textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren(source);
+      status.textContent = "Selected: copy it with your keyboard or the menu";
+    }
+  });
+}

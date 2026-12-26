@@ -28,6 +28,8 @@
   </button>
   <div class="fixed inset-auto top-14 right-3 w-60 rounded-lg border border-line bg-surface p-2 text-ink shadow-lg" id="user-menu" popover>
     <p class="truncate px-3 py-2 text-sm text-muted">Signed in as {{ shell.user_name }}</p>
+    <a class="flex min-h-11 items-center rounded-md px-3 hover:bg-hover" href="/account">Account</a>
+    {% if shell.is_admin %}<a class="flex min-h-11 items-center rounded-md px-3 hover:bg-hover" href="/family">Family</a>{% endif %}
     <form method="post" action="/logout">
       <button class="flex min-h-11 w-full items-center rounded-md px-3 text-start hover:bg-hover" type="submit">Sign out</button>
     </form>
@@ -38,7 +40,7 @@
   {% if shell.has_notes %}
   {# A modal dialog on a phone, and always there on a wide screen. Older browsers ignore `command` and open it as a popover. #}
   <dialog class="group fixed inset-0 h-dvh max-h-none w-full max-w-none bg-transparent text-ink backdrop:bg-scrim open:flex lg:not-open:sticky lg:not-open:top-14 lg:not-open:block lg:not-open:h-[calc(100dvh-3.5rem)] lg:not-open:w-64 lg:not-open:shrink-0" id="sidebar" popover aria-label="Menu">
-  <nav class="h-full w-72 max-w-[85vw] shrink-0 overflow-y-auto border-e border-line bg-canvas p-3 lg:group-not-open:w-full lg:group-not-open:max-w-none" aria-label="Notes">
+  <nav class="h-full w-72 max-w-[85vw] shrink-0 overflow-y-auto border-e border-line bg-canvas p-3 lg:group-not-open:w-full lg:group-not-open:max-w-none" aria-label="Main">
     <button class="ms-auto flex size-11 items-center justify-center rounded-md hover:bg-hover lg:group-not-open:hidden" type="button" command="close" commandfor="sidebar" popovertarget="sidebar" popovertargetaction="hide" aria-label="Close the menu">{{ icons::icon("close") }}</button>
     <ul>
       {{ nav_link("/", "All notes", "note") }}
@@ -62,6 +64,10 @@
     <ul class="mt-5 border-t border-line pt-3">
       {{ nav_link("/trash", "Trash", "trash") }}
       {{ nav_link("/export", "Export all (.zip)", "download") }}
+    </ul>
+    <ul class="mt-5 border-t border-line pt-3">
+      {{ nav_link("/connect", "Connect AI", "connect") }}
+      {% if shell.is_admin %}{{ nav_link("/family", "Family", "family") }}{% endif %}
     </ul>
   </nav>
   {# Everything next to the open menu closes it. #}

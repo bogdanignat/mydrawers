@@ -63,7 +63,7 @@ async fn the_trash_is_restored_and_emptied() {
 
     assert_eq!(site.submit(&put, owner, &[]).await, "/");
     let page = site.page("/trash", owner).await;
-    assert!(page.contains("<details>") && page.contains("cannot be brought back"));
+    assert!(page.contains("<details class=\"group\">") && page.contains("cannot be brought back"));
     let restore = format!("/trash/{id}/restore");
     assert_eq!(
         site.submit(&restore, owner, &[]).await,

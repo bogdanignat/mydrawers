@@ -1,8 +1,8 @@
-use sqlx::SqlitePool;
+use sqlx::{SqliteExecutor, SqlitePool};
 
-use super::scopes::Scopes;
+use super::{scopes::Scopes, session};
 use crate::{
-    db::now,
+    db::{self, now},
     repo::{
         mcp_tokens::{self, NewToken, TokenInfo},
         users::User,
@@ -18,7 +18,7 @@ pub const LAST_USED_PRECISION: i64 = 60 * 60;
 
 /// Returns the row's id and the token, which cannot be shown again later.
 pub async fn create(
-    db: &SqlitePool,
+    db: impl SqliteExecutor<'_>,
     user_id: &str,
     name: &str,
     scopes: &Scopes,
@@ -35,6 +35,25 @@ pub async fn create(
     };
     let id = mcp_tokens::insert(db, row).await?;
     Ok((id, token))
+}
+
+/// Like `create`, for a user in a browser. `None` if the session has ended in the meantime: a password
+/// reset or a deactivation must not leave a new token behind.
+pub async fn create_in_session(
+    db: &SqlitePool,
+    user_id: &str,
+    session: Option<&str>,
+    name: &str,
+    scopes: &Scopes,
+    expires_at: Option<i64>,
+) -> anyhow::Result<Option<Secret>> {
+    let mut tx = db::begin_write(db).await?;
+    if !session::is_still(&mut tx, session, user_id).await? {
+        return Ok(None);
+    }
+    let (_, token) = create(&mut *tx, user_id, name, scopes, expires_at).await?;
+    tx.commit().await?;
+    Ok(Some(token))
 }
 
 pub async fn list(db: &SqlitePool, user_id: &str) -> sqlx::Result<Vec<TokenInfo>> {

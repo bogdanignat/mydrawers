@@ -1,9 +1,8 @@
 mod common;
 
-use std::{fs, fs::File, sync::Mutex};
-
 use common::{
     family::Family,
+    log::Log,
     mcp::{Client, TOKEN_NAME},
 };
 use mydrawers::notes::{
@@ -271,18 +270,7 @@ async fn updates_are_refused_with_advice() {
 async fn internal_errors_are_only_logged() {
     let family = Family::new().await;
     let note = family.note("Plan", "text", Private).await;
-    let directory = tempfile::tempdir().unwrap();
-    let log = directory.path().join("log");
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(Mutex::new(
-            File::options()
-                .create(true)
-                .append(true)
-                .open(&log)
-                .unwrap(),
-        ))
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let log = Log::start();
     let client = Client::new(&family.app, &family.owner, "notes:write").await;
     family.app.execute("DROP TABLE note_tags").await;
     let message = client.refused("notes_list", json!({})).await;
@@ -293,11 +281,11 @@ async fn internal_errors_are_only_logged() {
         ("resources/list", json!({})),
         ("resources/read", json!({ "uri": uri })),
     ] {
-        fs::write(&log, "").unwrap();
+        log.clear();
         let response = client.request(method, params).await;
         let message = &response["error"]["message"];
         assert_eq!(message, "Something went wrong. Please try again.");
-        let log = fs::read_to_string(&log).unwrap();
+        let log = log.text();
         assert!(log.contains("no such table: note_tags"), "{method}: {log}");
     }
 }

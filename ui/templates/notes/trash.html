@@ -1,15 +1,5 @@
 {% extends "shell.html" %}
 
-{% macro confirm(action, summary, question, label) %}
-<details>
-  <summary class="inline-flex min-h-11 cursor-pointer items-center rounded-md px-3 text-sm font-medium text-danger hover:bg-danger-surface lg:min-h-9">{{ summary }}</summary>
-  <form class="mt-2 flex flex-wrap items-center gap-3 rounded-md bg-danger-surface p-3" method="post" action="{{ action }}">
-    <p class="text-sm">{{ question }}</p>
-    {{ ui::danger(label) }}
-  </form>
-</details>
-{% endmacro %}
-
 {% block title %}Trash · mydrawers{% endblock %}
 
 {% block content %}
@@ -22,15 +12,16 @@
   <li class="space-y-2 px-4 py-3">
     <p class="font-medium break-words">{{ note.title }}</p>
     <p class="text-sm break-words text-muted">{% if note.owner_id != shell.user_id %}owned by {{ note.owner_name }}, {% endif %}{% if let Some(time) = note.deleted_at %}deleted {{ ui::time(time) }}{% endif %}</p>
-    <div class="flex flex-wrap items-start gap-2">
-      {% if can_restore(note) %}{{ ui::post(format!("/trash/{}/restore", note.id), "Restore") }}{% endif %}
-      {% if can_purge(note) %}{{ confirm(format!("/trash/{}/delete", note.id), "Delete forever", "The note and its history cannot be brought back.", "Delete this note forever") }}{% endif %}
+    {# Next to a float, the open confirmation can take the whole width below both buttons. #}
+    <div class="flow-root">
+      {% if can_restore(note) %}<div class="float-start me-2">{{ ui::post(format!("/trash/{}/restore", note.id), "Restore") }}</div>{% endif %}
+      {% if can_purge(note) %}{{ ui::confirm(format!("/trash/{}/delete", note.id), "Delete forever", "The note and its history cannot be brought back.", "Delete this note forever") }}{% endif %}
     </div>
   </li>
   {% endfor %}
 </ul>
 {% if can_empty() %}
-{{ confirm("/trash/empty", "Empty the trash", "All your notes in the trash, with their history, cannot be brought back.", "Delete them all forever") }}
+{{ ui::confirm("/trash/empty", "Empty the trash", "All your notes in the trash, with their history, cannot be brought back.", "Delete them all forever") }}
 {% endif %}
 {% endif %}
 {% endblock %}

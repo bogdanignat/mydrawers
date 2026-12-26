@@ -14,13 +14,13 @@ mod trash;
 
 use axum::{
     Router,
-    extract::{FromRequestParts, Path},
+    extract::FromRequestParts,
     http::request::Parts,
     middleware,
     routing::{get, post},
 };
-use serde::de::DeserializeOwned;
 
+use super::Segments;
 use crate::{
     AppState,
     auth::extract::CurrentUser,
@@ -30,6 +30,7 @@ use crate::{
         access::{self, Operation},
         model::{Actor, ActorKind, NoteInfo},
     },
+    repo::users::User,
 };
 
 /// Enough for the longest content when all of it is line breaks, each sent as `%0D%0A`.
@@ -37,11 +38,15 @@ use crate::{
 const EDITOR_LIMIT: usize = 2 * 1024 * 1024;
 
 /// The pages with the text of a note in their form.
-pub fn editor_routes() -> Router<AppState> {
+pub fn editor_routes(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/notes/new", get(edit::new).post(edit::create))
         .route("/notes/{id}/edit", get(edit::show).post(edit::save))
         .route_layer(middleware::map_request_with_state(EDITOR_LIMIT, body::read))
+        // Strangers must not make the server wait for so much. The handlers check the user again.
+        .route_layer(middleware::from_extractor_with_state::<CurrentUser, _>(
+            state,
+        ))
 }
 
 pub fn routes() -> Router<AppState> {
@@ -80,25 +85,15 @@ impl FromRequestParts<AppState> for WebActor {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let CurrentUser(user) = CurrentUser::from_request_parts(parts, state).await?;
-        Ok(Self(Actor {
-            kind: ActorKind::User,
-            label: user.name.clone(),
-            user,
-        }))
+        Ok(Self(actor(user)))
     }
 }
 
-/// The variable parts of the path; an address that cannot be read does not exist.
-pub struct Segments<T>(T);
-
-impl<T: DeserializeOwned + Send> FromRequestParts<AppState> for Segments<T> {
-    type Rejection = AppError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        match Path::from_request_parts(parts, state).await {
-            Ok(Path(segments)) => Ok(Self(segments)),
-            Err(_) => Err(AppError::NotFound),
-        }
+pub fn actor(user: User) -> Actor {
+    Actor {
+        kind: ActorKind::User,
+        label: user.name.clone(),
+        user,
     }
 }
 

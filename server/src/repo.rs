@@ -3,6 +3,7 @@
 pub mod invites;
 pub mod login_attempts;
 pub mod mcp_tokens;
+pub mod members;
 pub mod oauth_clients;
 pub mod oauth_codes;
 pub mod oauth_grants;

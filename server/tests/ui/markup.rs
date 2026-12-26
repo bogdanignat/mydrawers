@@ -18,11 +18,11 @@ use crate::{
     site::Site,
 };
 
-const HOSTILE: &str = "\"'><script>alert(1)</script><b style=\"x\" onclick=y hx-on:x=\"y\">";
+pub const HOSTILE: &str = "\"'><script>alert(1)</script><b style=\"x\" onclick=y hx-on:x=\"y\">";
 const HOSTILE_TAG: &str = "\"'><script>x</script><b style=\"x\">";
 
 /// Checks every tag of the page. Text that was escaped has no tags.
-fn assert_clean(name: &str, html: &str) {
+pub fn assert_clean(name: &str, html: &str) {
     let mut tags = 0;
     for tag in html.split('<').skip(1) {
         let (tag, after) = tag.split_once('>').unwrap_or((tag, ""));

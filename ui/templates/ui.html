@@ -1,3 +1,5 @@
+{% import "icons.html" as icons %}
+
 {% macro heading(text) %}
 <h1 class="text-2xl font-semibold tracking-tight break-words">{{ text }}</h1>
 {% endmacro %}
@@ -13,6 +15,17 @@
   <span class="text-sm font-medium">{{ label }}</span>
   {% if hint != "" %}<span class="text-sm text-muted">{{ hint }}</span>{% endif %}
   <input class="mt-1 block min-h-11 w-full rounded-md border border-control bg-surface px-3 py-2" name="{{ field_name }}" type="{{ type }}" autocomplete="{{ autocomplete }}" value="{{ value }}"{% if max != "" %} maxlength="{{ max }}"{% endif %}{% if required %} required{% endif %}>
+</label>
+{% endmacro %}
+
+{% macro select(label, field_name, options, selected) %}
+<label class="block">
+  <span class="text-sm font-medium">{{ label }}</span>
+  <select class="mt-1 block min-h-11 w-full rounded-md border border-control bg-surface px-3 py-2" name="{{ field_name }}">
+    {% for (value, text) in options %}
+    <option value="{{ value }}"{% if *value == selected %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
 </label>
 {% endmacro %}
 
@@ -44,6 +57,16 @@
 <form method="post" action="{{ action }}">{{ button(label) }}</form>
 {% endmacro %}
 
+{% macro confirm(action, summary, question, label) %}
+<details class="group">
+  <summary class="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md ps-3 pe-2 text-sm font-medium text-danger hover:bg-danger-surface lg:min-h-9">{{ summary }}<span class="group-open:rotate-180">{{ icons::icon("chevron") }}</span></summary>
+  <form class="clear-both mt-2 flex flex-wrap items-center gap-3 rounded-md bg-danger-surface p-3" method="post" action="{{ action }}">
+    <p class="text-sm">{{ question }}</p>
+    {{ danger(label) }}
+  </form>
+</details>
+{% endmacro %}
+
 {% macro link(href, label) %}
 <a class="inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-hover lg:min-h-9" href="{{ href }}">{{ label }}</a>
 {% endmacro %}
@@ -59,3 +82,14 @@
 {% macro actor(recorded) -%}
 {{ recorded.label }}{% if recorded.kind == crate::notes::model::ActorKind::Mcp %} (AI app){% endif %}
 {%- endmacro %}
+
+{# `app.js` shows the button, which needs it. #}
+{% macro copyable(id, what, text) %}
+<div class="rounded-md border border-line bg-surface">
+  <pre class="px-3 py-3 text-sm break-all whitespace-pre-wrap"><code id="{{ id }}">{{ text }}</code></pre>
+  <div class="flex items-center gap-3 border-t border-line p-2" data-copy="{{ id }}" hidden>
+    <button class="inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-hover lg:min-h-9" type="button" aria-label="Copy {{ what }}">Copy</button>
+    <span class="text-sm text-muted" role="status"></span>
+  </div>
+</div>
+{% endmacro %}

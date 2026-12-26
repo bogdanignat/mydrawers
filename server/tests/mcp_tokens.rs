@@ -3,8 +3,9 @@ mod common;
 use common::{EMAIL, TestApp};
 use mydrawers::{
     auth::{
-        mcp_token::{authenticate, create, list, revoke},
+        mcp_token::{authenticate, create, create_in_session, list, revoke},
         scopes::{Scope, Scopes},
+        session,
     },
     db::now,
     repo::{
@@ -87,6 +88,33 @@ async fn only_the_owner_can_revoke() {
     assert!(revoke(db, &app.user_id, &id).await.unwrap());
     assert!(!is_accepted(&app, &token).await);
     assert!(!revoke(db, &app.user_id, &id).await.unwrap());
+}
+
+#[tokio::test]
+async fn session_that_ends_meanwhile_creates_no_token() {
+    let app = TestApp::new().await;
+    let db = &app.state.db;
+    let scopes = Scopes::default();
+    let ask = async |user_id: &str, session: Option<&str>| {
+        let created = create_in_session(db, user_id, session, "Laptop", &scopes, None).await;
+        created.unwrap().is_some()
+    };
+    for end in [
+        "DELETE FROM sessions",
+        "UPDATE sessions SET expires_at = unixepoch()",
+        "UPDATE users SET disabled_at = 1",
+    ] {
+        let session = session::create(db, &app.user_id, None).await;
+        let session = session.unwrap().unwrap();
+        let session = Some(session.expose());
+        assert!(ask(&app.user_id, session).await);
+        assert!(!ask("someone else", session).await);
+        assert!(!ask(&app.user_id, None).await);
+        app.execute("DELETE FROM mcp_tokens").await;
+        app.execute(end).await;
+        assert!(!ask(&app.user_id, session).await, "{end}");
+        assert_eq!(app.number("SELECT COUNT(*) FROM mcp_tokens").await, 0);
+    }
 }
 
 #[tokio::test]

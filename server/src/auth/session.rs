@@ -42,6 +42,20 @@ pub async fn find_user(db: impl SqliteExecutor<'_>, token: &str) -> sqlx::Result
     sessions::find_user(db, token_hash(token)).await
 }
 
+/// Whether the browser is still signed in as this user. For write transactions: the session may have
+/// ended since the request was let in.
+pub async fn is_still(
+    tx: &mut SqliteConnection,
+    session: Option<&str>,
+    user_id: &str,
+) -> sqlx::Result<bool> {
+    let user = match session {
+        Some(token) => find_user(tx, token).await?,
+        None => None,
+    };
+    Ok(user.is_some_and(|user| user.id == user_id))
+}
+
 pub async fn delete(db: &SqlitePool, token: &str) -> sqlx::Result<()> {
     sessions::delete(db, token_hash(token)).await
 }

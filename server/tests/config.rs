@@ -1,6 +1,7 @@
 use std::{env::VarError, ffi::OsString, path::Path};
 
-use mydrawers::config::{Config, ConfigError, Module};
+use mydrawers::config::{Config, ConfigError, Module, is_loopback};
+use url::Url;
 
 fn config_with(name: &str, value: &str) -> Result<Config, ConfigError> {
     config_with_all(&[(name, value)])
@@ -73,6 +74,21 @@ fn public_url_is_reduced_to_its_origin() {
         ("http://[::1]:8080", "http://[::1]:8080"),
     ] {
         assert_eq!(public_url(value).unwrap(), origin);
+    }
+}
+
+#[test]
+fn only_this_computer_is_loopback() {
+    for (url, expected) in [
+        ("http://localhost:8080", true),
+        ("http://127.0.0.1:8080", true),
+        ("http://[::1]:8080", true),
+        ("https://localhost.example.com", false),
+        ("http://192.168.1.10", false),
+        ("http://[::2]", false),
+    ] {
+        let parsed = Url::parse(url).unwrap();
+        assert_eq!(is_loopback(parsed.host()), expected, "{url}");
     }
 }
 
