@@ -21,6 +21,8 @@ pub struct TokenInfo {
 #[derive(sqlx::FromRow)]
 pub struct ActiveToken {
     pub token_id: String,
+    /// Not `name`, which is the user's.
+    pub token_name: String,
     pub scopes: String,
     pub last_used_at: Option<i64>,
     #[sqlx(flatten)]
@@ -72,7 +74,8 @@ pub async fn find_active(
     token_hash: Vec<u8>,
 ) -> sqlx::Result<Option<ActiveToken>> {
     sqlx::query_as(
-        "SELECT mcp_tokens.id AS token_id, mcp_tokens.scopes, mcp_tokens.last_used_at,
+        "SELECT mcp_tokens.id AS token_id, mcp_tokens.name AS token_name, mcp_tokens.scopes,
+                mcp_tokens.last_used_at,
                 users.id, users.email, users.name, users.role
          FROM mcp_tokens JOIN users ON users.id = mcp_tokens.user_id
          WHERE mcp_tokens.token_hash = ?

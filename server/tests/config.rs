@@ -123,12 +123,24 @@ fn admin_password_keeps_its_spaces_and_stays_out_of_debug() {
 }
 
 #[test]
-fn litestream_is_on_or_off() {
-    let litestream = |value| config_with("MYDRAWERS_LITESTREAM", value);
-    assert!(litestream("1").unwrap().litestream);
-    assert!(!litestream("0").unwrap().litestream);
-    let error = litestream("yes").unwrap_err();
-    assert_eq!(error, ConfigError::InvalidLitestream("yes".to_owned()));
+fn litestream_is_on_when_it_has_a_bucket() {
+    let litestream = |bucket| config_with("LITESTREAM_BUCKET", bucket).unwrap().litestream;
+    assert!(litestream("notes"));
+    assert!(litestream(" "));
+    assert!(!litestream(""));
+}
+
+#[test]
+fn mcp_token_is_optional_and_stays_out_of_debug() {
+    assert!(
+        config_with("MYDRAWERS_TOKEN", "")
+            .unwrap()
+            .mcp_token
+            .is_none()
+    );
+    let config = config_with("MYDRAWERS_TOKEN", "mdr_example").unwrap();
+    assert!(!format!("{config:?}").contains("mdr_example"));
+    assert_eq!(config.mcp_token.unwrap().expose(), "mdr_example");
 }
 
 #[test]

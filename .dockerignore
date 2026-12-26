@@ -1,4 +1,5 @@
 *
+!docker
 !server
 !ui
 server/target

@@ -8,7 +8,7 @@ use tokio::{
     time::sleep,
 };
 
-use crate::{AppState, app, auth::bootstrap, config::Config, db};
+use crate::{AppState, app, auth::bootstrap, config::Config, db, repo::oauth_states};
 
 /// How long open requests may take to finish after a stop signal.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
@@ -21,6 +21,8 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
 
     let db = db::open(&config.database_path).await?;
     bootstrap::run(&db, &config).await?;
+    // Expired sign-ins still hold secrets in clear, and no later one may come to clean them up.
+    oauth_states::delete_expired(&db).await?;
 
     let listener = TcpListener::bind(config.bind).await?;
     tracing::info!("listening on {}", listener.local_addr()?);

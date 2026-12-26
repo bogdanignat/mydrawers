@@ -46,8 +46,11 @@ pub async fn revoke(db: &SqlitePool, user_id: &str, id: &str) -> sqlx::Result<bo
     mcp_tokens::revoke(db, user_id, id).await
 }
 
-/// Refuses revoked and expired tokens, and those of disabled users.
-pub async fn authenticate(db: &SqlitePool, token: &str) -> sqlx::Result<Option<(User, Scopes)>> {
+/// The token's user, scopes and name. Refuses revoked and expired tokens, and those of disabled users.
+pub async fn authenticate(
+    db: &SqlitePool,
+    token: &str,
+) -> sqlx::Result<Option<(User, Scopes, String)>> {
     let Some(active) = mcp_tokens::find_active(db, token_hash(token)).await? else {
         return Ok(None);
     };
@@ -62,5 +65,5 @@ pub async fn authenticate(db: &SqlitePool, token: &str) -> sqlx::Result<Option<(
     {
         tracing::warn!(%error, "could not record the use of an MCP token");
     }
-    Ok(Some((active.user, scopes)))
+    Ok(Some((active.user, scopes, active.token_name)))
 }

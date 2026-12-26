@@ -1,0 +1,14 @@
+{
+  "name": "mydrawers-cloudflare",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "check": "wrangler types && tsc --noEmit && node --import ./test/runtime.ts --test --test-force-exit test/*.test.ts",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "wrangler": "4.175.0"
+  }
+}
