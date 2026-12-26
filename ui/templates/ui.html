@@ -16,15 +16,13 @@
 </label>
 {% endmacro %}
 
-{% macro folder_select(label, field_name, folders, selected, none, except="") %}
+{% macro folder_select(label, field_name, folders, selected, none) %}
 <label class="block">
   <span class="text-sm font-medium">{{ label }}</span>
   <select class="mt-1 block min-h-11 w-full rounded-md border border-control bg-surface px-3 py-2" name="{{ field_name }}">
     <option value="">{{ none }}</option>
     {% for row in folders %}
-    {% if row.id.as_str() != except %}
     <option value="{{ row.id }}"{% if row.id.as_str() == selected %} selected{% endif %}>{{ row.path }}</option>
-    {% endif %}
     {% endfor %}
   </select>
 </label>

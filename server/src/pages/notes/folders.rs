@@ -6,7 +6,10 @@ use axum::{
 };
 use serde::Deserialize;
 
-use super::{Segments, WebActor, chosen};
+use super::{
+    Segments, WebActor, chosen,
+    folder_tree::{self, FolderRow},
+};
 use crate::{
     AppState,
     error::AppError,
@@ -34,6 +37,12 @@ struct FolderPage {
     name: String,
     parent_id: Option<String>,
     error: Option<&'static str>,
+}
+
+impl FolderPage {
+    fn possible_parents(&self) -> Vec<&FolderRow> {
+        folder_tree::outside(&self.shell.folders, &self.id)
+    }
 }
 
 #[derive(Default, Deserialize)]

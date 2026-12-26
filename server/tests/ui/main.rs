@@ -11,3 +11,4 @@ mod lists;
 mod markup;
 mod reading;
 mod site;
+mod slow_forms;

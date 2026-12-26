@@ -22,6 +22,8 @@ pub struct Shell {
     /// The address of the sidebar link that leads to this page, if there is one.
     pub current: String,
     pub search: String,
+    /// Whether results replace the content of the page while the user types.
+    pub live_search: bool,
 }
 
 impl Shell {
@@ -34,6 +36,7 @@ impl Shell {
             tags: Vec::new(),
             current: String::new(),
             search: String::new(),
+            live_search: true,
         }
     }
 

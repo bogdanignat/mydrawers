@@ -33,10 +33,11 @@ pub enum AppError {
     Internal(#[from] anyhow::Error),
 }
 
-impl IntoResponse for AppError {
-    fn into_response(self) -> Response {
-        let status = match &self {
-            Self::SignIn(location) => return Redirect::to(location).into_response(),
+impl AppError {
+    /// Also logs the internal details, which only the server may know.
+    fn status(&self) -> StatusCode {
+        match self {
+            Self::SignIn(_) => StatusCode::UNAUTHORIZED,
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::BadRequest(status) | Self::Refused(status, _) => *status,
@@ -44,7 +45,16 @@ impl IntoResponse for AppError {
                 tracing::error!("request failed: {error:#}");
                 StatusCode::INTERNAL_SERVER_ERROR
             }
-        };
+        }
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        if let Self::SignIn(location) = &self {
+            return Redirect::to(location).into_response();
+        }
+        let status = self.status();
         let page = ErrorPage {
             heading: match status {
                 StatusCode::NOT_FOUND => "Not found",
@@ -58,6 +68,21 @@ impl IntoResponse for AppError {
             Ok(html) => (status, Html(html)).into_response(),
             Err(_) => (status, self.to_string()).into_response(),
         }
+    }
+}
+
+/// The same error as a line of text, for clients that are not browsers.
+pub struct PlainError(AppError);
+
+impl IntoResponse for PlainError {
+    fn into_response(self) -> Response {
+        (self.0.status(), self.0.to_string()).into_response()
+    }
+}
+
+impl<E: Into<AppError>> From<E> for PlainError {
+    fn from(error: E) -> Self {
+        Self(error.into())
     }
 }
 

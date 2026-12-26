@@ -12,7 +12,7 @@ use axum::{
 use sqlx::SqlitePool;
 
 use super::{mcp_token, scopes::Scopes};
-use crate::{AppState, error::AppError, repo::users::User};
+use crate::{AppState, error::PlainError, repo::users::User};
 
 /// Who is behind a token, and what the token allows.
 #[derive(Debug, Clone)]
@@ -39,7 +39,7 @@ pub async fn require(
     State(state): State<AppState>,
     request: Request,
     next: Next,
-) -> Result<Response, AppError> {
+) -> Result<Response, PlainError> {
     let Some(token) = token(request.headers()) else {
         return Ok(unauthorized("Bearer"));
     };

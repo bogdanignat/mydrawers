@@ -1,11 +1,10 @@
 //! Stateless Streamable HTTP on `/mcp`: every request carries its token, and nothing is kept
 //! between requests.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use axum::{
     Router,
-    body::{Body, to_bytes},
     extract::{Request, State},
     http::{
         HeaderValue, StatusCode,
@@ -17,14 +16,18 @@ use axum::{
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
-use tokio::time::timeout;
 use url::Url;
 
 use super::{caller::CallerSource, server::Server};
-use crate::{AppState, auth::bearer, error::AppError, security};
+use crate::{
+    AppState,
+    auth::bearer,
+    body,
+    error::{AppError, PlainError},
+    security,
+};
 
 const BODY_LIMIT: usize = 1024 * 1024;
-const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
 
 pub fn routes(state: &AppState) -> Router<AppState> {
@@ -73,10 +76,10 @@ fn allowed_hosts(public_url: &Url) -> Vec<String> {
 }
 
 /// Software in front of the server may have looked at the other value.
-async fn refuse_duplicate_headers(request: Request) -> Result<Request, AppError> {
+async fn refuse_duplicate_headers(request: Request) -> Result<Request, PlainError> {
     let duplicate = |name| request.headers().get_all(name).iter().nth(1).is_some();
     if [HOST, ORIGIN, AUTHORIZATION].into_iter().any(duplicate) {
-        return Err(AppError::BadRequest(StatusCode::BAD_REQUEST));
+        return Err(AppError::BadRequest(StatusCode::BAD_REQUEST).into());
     }
     Ok(request)
 }
@@ -95,21 +98,18 @@ async fn add_default_port(State(state): State<AppState>, mut request: Request) -
 }
 
 /// rmcp would wait for the body without a time limit.
-async fn read_body(request: Request) -> Result<Request, AppError> {
-    let (parts, body) = request.into_parts();
-    let body = timeout(BODY_TIMEOUT, to_bytes(body, BODY_LIMIT))
-        .await
-        .map_err(|_| AppError::BadRequest(StatusCode::REQUEST_TIMEOUT))?
-        // Too large, or the client is gone and does not see the answer.
-        .map_err(|_| AppError::BadRequest(StatusCode::PAYLOAD_TOO_LARGE))?;
-    Ok(Request::from_parts(parts, Body::from(body)))
+async fn read_body(request: Request) -> Result<Request, PlainError> {
+    Ok(body::read(State(BODY_LIMIT), request).await?)
 }
 
 #[cfg(test)]
 mod tests {
     use std::env::VarError;
 
-    use axum::http::header::{ACCEPT, CONTENT_TYPE};
+    use axum::{
+        body::{Body, to_bytes},
+        http::header::{ACCEPT, CONTENT_TYPE},
+    };
     use tower::ServiceExt;
 
     use super::*;

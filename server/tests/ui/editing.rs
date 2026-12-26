@@ -45,14 +45,14 @@ async fn a_new_note_is_private_and_keeps_its_line_breaks() {
 }
 
 #[tokio::test]
-async fn a_refused_note_keeps_what_was_typed() {
+async fn a_refused_note_keeps_what_was_typed_and_changes_nothing() {
     let site = Site::new().await;
     let id = site.private().await.info.id;
     let edit = format!("/notes/{id}/edit");
     for (title, tags, folder) in [
         ("", "a", ""),
         ("Kept title", &"b".repeat(51), ""),
-        // Last, because an existing note is saved before it is moved.
+        ("Kept title", &",".repeat(2001), ""),
         ("Kept title", "a, b", "missing"),
     ] {
         for path in ["/notes/new", &edit] {
@@ -74,6 +74,10 @@ async fn a_refused_note_keeps_what_was_typed() {
             assert!(page.contains(&format!("value=\"{title}\"")) && page.contains(tags));
         }
     }
+    let note = read(&site, &site.family.owner, &id).await;
+    assert_eq!((note.info.version, note.content_md.as_str()), (1, "Secret"));
+    let notes = site.family.app.number("SELECT COUNT(*) FROM notes").await;
+    assert_eq!(notes, 1);
 }
 
 #[tokio::test]
@@ -130,6 +134,82 @@ async fn a_conflict_shows_both_texts_and_can_be_settled() {
 }
 
 #[tokio::test]
+async fn a_conflict_does_not_undo_a_move() {
+    let site = Site::new().await;
+    let family = &site.family;
+    let id = site.shared().await.info.id;
+    let edit = format!("/notes/{id}/edit");
+    let new = async |name| {
+        let folder = folders::create(family.db(), &family.owner, None, name).await;
+        folder.unwrap().id
+    };
+    let (kitchen, garden) = (new("Kitchen").await, new("Garden").await);
+    let page = site.page(&edit, &site.owner).await;
+    assert!(page.contains("name=\"original_folder\" value=\"\""));
+    let moved = service::move_to(family.db(), &family.owner, &id, Some(&kitchen));
+    moved.await.unwrap();
+
+    let send = async |cookie: &str, fields: &[(&str, &str)]| {
+        let fields = [&EDIT[..], &[("expected_version", "1")], fields].concat();
+        let response = site.post(&edit, cookie, &fields).await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        text(response).await
+    };
+    // The folder that the user left as it was follows the note; the one he chose stays.
+    for (chosen, selected) in [("", &kitchen), (&garden, &garden)] {
+        let page = send(&site.owner, &[("folder", chosen), ("original_folder", "")]).await;
+        assert!(page.contains(&format!("<option value=\"{selected}\" selected>")));
+        assert!(page.contains(&format!("name=\"original_folder\" value=\"{kitchen}\"")));
+        assert!(page.contains("Folder: Kitchen</p>") && page.contains("Visibility: shared</p>"));
+    }
+    let unmoved = [("folder", kitchen.as_str()), ("original_folder", &kitchen)];
+    let page = send(&site.owner, &unmoved).await;
+    assert!(!page.contains("Folder: "));
+    for fields in [&[][..], &[("folder", "")]] {
+        let page = send(&site.member, fields).await;
+        assert!(!page.contains("Folder: ") && !page.contains("Kitchen"));
+        assert!(page.contains("Visibility: shared</p>"));
+    }
+
+    let mut fields = EDIT.to_vec();
+    fields.extend([("expected_version", "2"), ("folder", kitchen.as_str())]);
+    site.submit(&edit, &site.owner, &fields).await;
+    let note = read(&site, &family.owner, &id).await;
+    assert_eq!(note.info.folder_id, Some(kitchen));
+}
+
+#[tokio::test]
+async fn searching_never_replaces_unsaved_text() {
+    let site = Site::new().await;
+    let id = site.private().await.info.id;
+    let edit = format!("/notes/{id}/edit");
+    let live = "hx-get=\"/search\"";
+    assert!(site.page("/", &site.owner).await.contains(live));
+    let mut pages = vec![
+        site.page("/notes/new", &site.owner).await,
+        site.page(&edit, &site.owner).await,
+    ];
+    for (version, status) in [
+        ("0", StatusCode::CONFLICT),
+        ("1", StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let fields = [
+            ("title", "New"),
+            ("tags", ""),
+            ("content", "New"),
+            ("folder", "missing"),
+            ("expected_version", version),
+        ];
+        let response = site.post(&edit, &site.owner, &fields).await;
+        assert_eq!(response.status(), status);
+        pages.push(text(response).await);
+    }
+    for page in pages {
+        assert!(page.contains("action=\"/search\"") && !page.contains(live));
+    }
+}
+
+#[tokio::test]
 async fn text_for_a_note_that_is_gone_can_become_a_new_note() {
     let site = Site::new().await;
     let family = &site.family;
@@ -172,7 +252,7 @@ async fn folders_are_only_for_the_owner() {
         Some(folder.clone())
     );
     // A form without the field leaves the folder as it is.
-    site.submit(&edit, &site.member, &fields("3")).await;
+    site.submit(&edit, &site.member, &fields("2")).await;
     assert_eq!(
         read(&site, &family.owner, &id).await.info.folder_id,
         Some(folder.clone())
@@ -192,15 +272,19 @@ async fn folders_are_only_for_the_owner() {
                 "{path}"
             );
         }
-        let mut forged = fields("3");
-        forged.push(("folder", ""));
+        let forged = [
+            ("title", "Forged"),
+            ("tags", ""),
+            ("content", "Forged"),
+            ("expected_version", "2"),
+            ("folder", ""),
+        ];
         let response = site.post(&edit, cookie, &forged).await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
-    assert_eq!(
-        read(&site, &family.owner, &id).await.info.folder_id,
-        Some(folder)
-    );
+    let note = read(&site, &family.owner, &id).await;
+    assert_eq!(note.info.folder_id, Some(folder));
+    assert_eq!((note.info.version, note.content_md.as_str()), (2, "New"));
 }
 
 #[tokio::test]

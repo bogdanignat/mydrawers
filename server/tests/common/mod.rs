@@ -4,6 +4,7 @@
 pub mod family;
 pub mod mcp;
 pub mod process;
+pub mod slow;
 
 use std::{
     env::VarError,

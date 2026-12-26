@@ -41,7 +41,7 @@ pub async fn show(
     let is_shared = note.info.visibility == Visibility::Shared;
     render(&ReadPage {
         shell: Shell::load(&state.db, &actor, "").await?,
-        content: markdown::render(&note.content_md),
+        content: markdown::render_in_background(note.content_md).await?,
         can_share: !is_shared && allows(&actor, &note.info, Operation::Share),
         can_unshare: is_shared && allows(&actor, &note.info, Operation::Unshare),
         can_move: allows(&actor, &note.info, Operation::Move),

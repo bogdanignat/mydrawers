@@ -14,12 +14,19 @@ function showLocalTimes(root) {
 showLocalTimes(document);
 document.addEventListener("htmx:load", (event) => showLocalTimes(event.detail.elt));
 
-// A second click must not send the same form again.
+// The sidebar still marks the list that the search results have replaced.
+document.addEventListener("htmx:afterSwap", (event) => {
+  if (event.detail.target.id !== "main") return;
+  document.querySelector("#sidebar [aria-current]")?.removeAttribute("aria-current");
+});
+
+// A second click must not send the same form again, unless the first was stopped and nothing came.
 document.addEventListener("submit", (event) => {
   const form = event.target;
   if (form.method !== "post") return;
-  if (form.ariaBusy === "true") event.preventDefault();
+  if (form.ariaBusy === "true") return event.preventDefault();
   form.ariaBusy = "true";
+  setTimeout(() => (form.ariaBusy = null), 5000);
 });
 
 // The browser can bring a page back as it was left, with its forms already sent.

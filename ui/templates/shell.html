@@ -14,12 +14,12 @@
 <a class="sr-only z-20 rounded-md bg-surface focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:px-4 focus:py-3" href="#main">Skip to content</a>
 <header class="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-canvas px-4 py-2 lg:h-14">
   {% if shell.has_notes %}
-  <button class="-ms-2 inline-flex size-11 items-center justify-center rounded-md hover:bg-hover lg:hidden" type="button" popovertarget="sidebar" aria-label="Open the menu">{{ icons::icon("menu") }}</button>
+  <button class="-ms-2 inline-flex size-11 items-center justify-center rounded-md hover:bg-hover lg:hidden" type="button" command="show-modal" commandfor="sidebar" popovertarget="sidebar" aria-label="Open the menu">{{ icons::icon("menu") }}</button>
   {% endif %}
   <a class="inline-flex min-h-11 items-center font-semibold tracking-tight lg:w-56 lg:px-3" href="/">mydrawers</a>
   {% if shell.has_notes %}
   <form class="order-last w-full sm:order-none sm:w-auto sm:max-w-xl sm:flex-1" action="/search" role="search">
-    <input class="block min-h-11 w-full rounded-md border border-control bg-surface px-3 lg:min-h-9" type="search" name="q" value="{{ shell.search }}" maxlength="500" placeholder="Search notes" aria-label="Search notes" autocomplete="off" hx-get="/search" hx-trigger="input changed delay:300ms" hx-target="#main" hx-sync="this:replace">
+    <input class="block min-h-11 w-full rounded-md border border-control bg-surface px-3 lg:min-h-9" type="search" name="q" value="{{ shell.search }}" maxlength="500" placeholder="Search notes" aria-label="Search notes" autocomplete="off"{% if shell.live_search %} hx-get="/search" hx-trigger="input changed delay:300ms" hx-target="#main" hx-sync="this:replace"{% endif %}>
   </form>
   <p class="sr-only" id="search-status" aria-live="polite"></p>
   {% endif %}
@@ -36,8 +36,10 @@
 
 <div class="lg:flex">
   {% if shell.has_notes %}
-  <nav class="inset-y-0 right-auto left-0 h-dvh max-h-none w-72 max-w-[85vw] overflow-y-auto border-e border-line bg-canvas p-3 text-ink backdrop:bg-scrim lg:sticky lg:top-14 lg:block lg:h-[calc(100dvh-3.5rem)] lg:w-64 lg:shrink-0" id="sidebar" popover aria-label="Notes">
-    <button class="ms-auto flex size-11 items-center justify-center rounded-md hover:bg-hover lg:hidden" type="button" popovertarget="sidebar" popovertargetaction="hide" aria-label="Close the menu">{{ icons::icon("close") }}</button>
+  {# A modal dialog on a phone, and always there on a wide screen. Older browsers ignore `command` and open it as a popover. #}
+  <dialog class="group fixed inset-0 h-dvh max-h-none w-full max-w-none bg-transparent text-ink backdrop:bg-scrim open:flex lg:not-open:sticky lg:not-open:top-14 lg:not-open:block lg:not-open:h-[calc(100dvh-3.5rem)] lg:not-open:w-64 lg:not-open:shrink-0" id="sidebar" popover aria-label="Menu">
+  <nav class="h-full w-72 max-w-[85vw] shrink-0 overflow-y-auto border-e border-line bg-canvas p-3 lg:group-not-open:w-full lg:group-not-open:max-w-none" aria-label="Notes">
+    <button class="ms-auto flex size-11 items-center justify-center rounded-md hover:bg-hover lg:group-not-open:hidden" type="button" command="close" commandfor="sidebar" popovertarget="sidebar" popovertargetaction="hide" aria-label="Close the menu">{{ icons::icon("close") }}</button>
     <ul>
       {{ nav_link("/", "All notes", "note") }}
       {{ nav_link("/?shared=1", "Shared", "shared") }}
@@ -62,6 +64,9 @@
       {{ nav_link("/export", "Export all (.zip)", "download") }}
     </ul>
   </nav>
+  {# Everything next to the open menu closes it. #}
+  <button class="flex-1 lg:group-not-open:hidden" type="button" tabindex="-1" aria-hidden="true" command="close" commandfor="sidebar" popovertarget="sidebar" popovertargetaction="hide"></button>
+  </dialog>
   {% endif %}
   <main class="mx-auto w-full max-w-3xl min-w-0 space-y-6 px-4 py-6 lg:px-8 lg:py-8" id="main" tabindex="-1">
     {% block content %}{% endblock %}

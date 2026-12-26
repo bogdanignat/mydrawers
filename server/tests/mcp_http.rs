@@ -284,6 +284,27 @@ async fn other_methods_and_large_bodies_are_refused() {
     let large = message(LEGACY, "ping", json!({ "x": "x".repeat(1024 * 1024) }));
     let response = send(&app, &token, &large).await;
     assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_plain(response, "This request could not be read.").await;
+}
+
+async fn assert_plain(response: Response, expected: &str) {
+    let content_type = &response.headers()[header::CONTENT_TYPE];
+    assert_eq!(content_type, "text/plain; charset=utf-8");
+    assert_eq!(text(response).await, expected);
+}
+
+#[tokio::test]
+async fn errors_are_short_plain_text() {
+    let app = TestApp::new().await;
+    let request = post().header(header::HOST, HOST).header(header::HOST, HOST);
+    let duplicate = app.send(request.body(Body::empty()).unwrap()).await;
+    assert_eq!(duplicate.status(), StatusCode::BAD_REQUEST);
+    assert_plain(duplicate, "This request could not be read.").await;
+
+    app.state.db.close().await;
+    let broken = send(&app, "mdr_x", &initialize()).await;
+    assert_eq!(broken.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_plain(broken, "The server had a problem. Please try again.").await;
 }
 
 #[tokio::test]

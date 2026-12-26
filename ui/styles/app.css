@@ -33,6 +33,10 @@
     outline-offset: 2px;
   }
 
+  ::placeholder {
+    color: var(--color-muted);
+  }
+
   mark {
     border-radius: 2px;
     background-color: var(--color-mark);
@@ -45,7 +49,7 @@
   margin-inline-start: calc(--value(integer) * 1rem);
 }
 
-/* The colors of rendered Markdown, on top of `prose`. */
+/* Rendered Markdown, on top of `prose`. */
 @utility prose-note {
   --tw-prose-body: var(--color-ink);
   --tw-prose-headings: var(--color-ink);
@@ -61,4 +65,41 @@
   --tw-prose-pre-bg: var(--color-hover);
   --tw-prose-th-borders: var(--color-control);
   --tw-prose-td-borders: var(--color-line);
+
+  /* Smaller than the title of the page. */
+  & h1 {
+    font-size: 1.625em;
+    font-weight: 700;
+  }
+
+  /* Only the characters that the note has. */
+  & code::before,
+  & code::after,
+  & blockquote p::before,
+  & blockquote p::after {
+    content: none;
+  }
+
+  & :not(pre) > code {
+    border-radius: 4px;
+    background-color: var(--color-hover);
+    padding: 0.125em 0.3em;
+  }
+
+  /* Around every table. */
+  & div {
+    overflow-x: auto;
+  }
+
+  & [align="left"] {
+    text-align: left;
+  }
+
+  & [align="center"] {
+    text-align: center;
+  }
+
+  & [align="right"] {
+    text-align: right;
+  }
 }

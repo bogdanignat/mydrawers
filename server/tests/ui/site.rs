@@ -91,15 +91,16 @@ pub fn note_pages(id: &str) -> Vec<String> {
     pages.map(|page| format!("/notes/{id}{page}")).to_vec()
 }
 
-/// Every form that changes a note, with valid fields.
-pub fn note_forms(id: &str) -> Vec<(String, Vec<(&'static str, &'static str)>)> {
+/// Every form that changes a note, with valid fields for its current `version`.
+pub fn note_forms<'a>(id: &str, version: &'a str) -> Vec<(String, Vec<(&'static str, &'a str)>)> {
+    let version = ("expected_version", version);
     let mut forms = vec![
-        (format!("/notes/{id}/edit"), EDIT.to_vec()),
-        (format!("/notes/{id}/move"), vec![("folder", "")]),
         (
-            format!("/notes/{id}/history/1/restore"),
-            vec![("expected_version", "1")],
+            format!("/notes/{id}/edit"),
+            [&EDIT[..], &[version]].concat(),
         ),
+        (format!("/notes/{id}/move"), vec![("folder", "")]),
+        (format!("/notes/{id}/history/1/restore"), vec![version]),
     ];
     for path in ["share", "unshare", "trash"] {
         forms.push((format!("/notes/{id}/{path}"), Vec::new()));

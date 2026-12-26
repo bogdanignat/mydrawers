@@ -1,9 +1,9 @@
 {{ ui::heading("Search") }}
 <p class="break-words text-muted">{{ results.summary() }}</p>
 {% if !results.hits.is_empty() %}
-<ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+<ul class="divide-y divide-line rounded-xl border border-line bg-surface">
   {% for hit in results.hits %}
-  <li class="relative px-4 py-3 hover:bg-hover">
+  <li class="relative px-4 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-hover">
     {{ notes::row(hit.note, results.user_id) }}
     <p class="mt-1 text-sm break-words">{% for segment in hit.snippet %}{% if segment.highlighted %}<mark>{{ segment.text }}</mark>{% else %}{{ segment.text }}{% endif %}{% endfor %}</p>
   </li>

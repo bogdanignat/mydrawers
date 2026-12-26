@@ -9,13 +9,15 @@ use std::{
 use ammonia::{Builder, UrlRelative};
 use askama::filters::HtmlSafe;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
+use tokio::task::spawn_blocking;
 
-const TAGS: [&str; 25] = [
+const TAGS: [&str; 26] = [
     "a",
     "blockquote",
     "br",
     "code",
     "del",
+    "div",
     "em",
     "h1",
     "h2",
@@ -54,6 +56,11 @@ impl fmt::Display for SafeHtml {
     }
 }
 
+/// `render` for the pages: a long note must not keep a thread of the server from other requests.
+pub async fn render_in_background(markdown: String) -> anyhow::Result<SafeHtml> {
+    Ok(spawn_blocking(move || render(&markdown)).await?)
+}
+
 pub fn render(markdown: &str) -> SafeHtml {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
@@ -79,10 +86,17 @@ pub fn render(markdown: &str) -> SafeHtml {
     });
     let mut unsafe_html = String::new();
     html::push_html(&mut unsafe_html, events);
+    // These are only tags, because `<` is escaped in the text and in the attributes.
+    let unsafe_html = unsafe_html
+        .replace("<th style=\"text-align: ", "<th align=\"")
+        .replace("<td style=\"text-align: ", "<td align=\"")
+        .replace("<table>", "<div><table>")
+        .replace("</table>", "</table></div>");
     SafeHtml(SANITIZER.clean(&unsafe_html).to_string())
 }
 
 static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| {
+    let align = HashMap::from([("align", HashSet::from(["left", "center", "right"]))]);
     let mut builder = Builder::default();
     builder
         .tags(HashSet::from(TAGS))
@@ -90,6 +104,19 @@ static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| {
         .tag_attributes(HashMap::from([
             ("a", HashSet::from(["href", "title"])),
             ("ol", HashSet::from(["start"])),
+        ]))
+        .tag_attribute_values(HashMap::from([("td", align.clone()), ("th", align)]))
+        // What can be wider than the page is scrolled with the keyboard too.
+        .set_tag_attribute_values(HashMap::from([
+            ("pre", HashMap::from([("tabindex", "0")])),
+            (
+                "div",
+                HashMap::from([
+                    ("tabindex", "0"),
+                    ("role", "group"),
+                    ("aria-label", "Table"),
+                ]),
+            ),
         ]))
         .url_schemes(HashSet::from(["http", "https", "mailto"]))
         .url_relative(UrlRelative::Deny)
@@ -119,13 +146,29 @@ mod tests {
                 "<ul>\n<li>☑ done</li>\n<li>☐ open</li>\n</ul>\n",
             ),
             (
-                "|a|\n|:-:|\n|b|",
-                "<table><thead><tr><th>a</th></tr></thead><tbody>\n<tr><td>b</td></tr>\n</tbody></table>\n",
+                "```js\na < b\n```",
+                "<pre tabindex=\"0\"><code>a &lt; b\n</code></pre>\n",
             ),
-            ("```js\na < b\n```", "<pre><code>a &lt; b\n</code></pre>\n"),
         ] {
             assert_eq!(html(markdown), expected, "{markdown}");
         }
+    }
+
+    #[test]
+    fn tables_can_be_scrolled_and_keep_their_alignment() {
+        let html = html("|a|b|c|d|\n|:-|:-:|-:|-|\n|1|2|3|`<td style=\"text-align: left\">`|");
+        let (wrapper, table) = html.split_once("<table>").unwrap();
+        for attribute in ["role=\"group\"", "aria-label=\"Table\"", "tabindex=\"0\""] {
+            assert!(wrapper.contains(attribute), "{html}");
+        }
+        assert_eq!(
+            table,
+            "<thead><tr><th align=\"left\">a</th><th align=\"center\">b</th>\
+             <th align=\"right\">c</th><th>d</th></tr></thead><tbody>\n\
+             <tr><td align=\"left\">1</td><td align=\"center\">2</td><td align=\"right\">3</td>\
+             <td><code>&lt;td style=\"text-align: left\"&gt;</code></td></tr>\n\
+             </tbody></table></div>\n"
+        );
     }
 
     #[test]
@@ -136,6 +179,7 @@ mod tests {
             "<div style=\"color:red\" hx-get=\"/\">\n\n<svg onload=alert(1)>\n\n</div>",
             "<iframe src=\"https://example.com\"></iframe>",
             "<!-- <b> -->",
+            "<pre tabindex=\"5\"><table><td align=\"left\">",
         ] {
             let html = html(markdown);
             let tags = html.split('<').skip(1);

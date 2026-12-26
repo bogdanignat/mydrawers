@@ -59,7 +59,7 @@ pub async fn show(
         note,
         version,
         title: revision.title,
-        content: markdown::render(&revision.content_md),
+        content: markdown::render_in_background(revision.content_md).await?,
     })
 }
 

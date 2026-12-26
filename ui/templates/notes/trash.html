@@ -17,7 +17,7 @@
 {% if notes.is_empty() %}
 <p class="py-10 text-center text-muted">The trash is empty.</p>
 {% else %}
-<ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+<ul class="divide-y divide-line rounded-xl border border-line bg-surface">
   {% for note in notes %}
   <li class="space-y-2 px-4 py-3">
     <p class="font-medium break-words">{{ note.title }}</p>
