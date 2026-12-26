@@ -15,10 +15,13 @@ One Rust binary, one SQLite file, one container.
 - `server/src/main.rs`: CLI only (`serve` is the default, `healthcheck` is used by the image).
 - `server/src/config.rs`: all `MYDRAWERS_*` variables, `GOOGLE_CLIENT_ID` and
   `GOOGLE_CLIENT_SECRET`, parsed once at startup into a typed struct.
+  Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
 - `server/src/security.rs`: security headers, applied to every response.
 - `server/tests/`: integration tests.
 - `ui/templates/`, `ui/styles/app.css`: sources. `ui/static/` is embedded in the binary;
   `ui/static/app.css` is generated and not committed.
+- `docker/`: entrypoint and Litestream config of the image. `docs/litestream.md`: backup and restore.
+- `cloudflare/`: Worker that runs the image on Cloudflare Containers. `docs/cloudflare.md`: deploy steps.
 
 ## Commands
 
@@ -31,6 +34,11 @@ docker compose -f docker-compose.dev.yml run --rm dev scripts/check.sh
 docker compose -f docker-compose.dev.yml run --rm --workdir /work/server dev cargo fmt
 # Production image
 docker compose up --build
+# Litestream: restore after a sudden and a normal stop, with a local S3 server
+scripts/test-litestream.sh
+# Worker: types, tsc, tests
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/cloudflare:/work" -w /work node:24 \
+  sh -c 'npm ci && npm run check'
 # New random password for a user, printed once
 docker compose exec mydrawers mydrawers admin reset-password --email <email>
 ```
@@ -50,4 +58,5 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
 - Modules stay small, under about 200 lines, with one responsibility.
 - UI texts, code, comments and docs are in English.
 - Dependencies: add only what is used, prefer releases older than 7 days, commit `Cargo.lock`.
+- A release is a tag `v<version>` equal to the version in `server/Cargo.toml`; it publishes the image.
 - Never commit `.env` files, keys or personal data.

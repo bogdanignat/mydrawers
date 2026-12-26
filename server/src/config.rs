@@ -67,8 +67,6 @@ pub enum ConfigError {
     InvalidClientIpHeader(String),
     #[error("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither")]
     IncompleteGoogle,
-    #[error("MYDRAWERS_LITESTREAM: `{0}` is neither 1 nor 0")]
-    InvalidLitestream(String),
 }
 
 impl Config {
@@ -104,7 +102,8 @@ impl Config {
             // Not trimmed: spaces are part of a password.
             admin_password: read_exact("MYDRAWERS_ADMIN_PASSWORD")?.map(Secret::new),
             google: parse_google(read("GOOGLE_CLIENT_ID")?, read("GOOGLE_CLIENT_SECRET")?)?,
-            litestream: parse_litestream(&read_or("MYDRAWERS_LITESTREAM", "0")?)?,
+            // Not trimmed: the container's entrypoint also counts any non-empty value as set.
+            litestream: read_exact("LITESTREAM_BUCKET")?.is_some(),
         })
     }
 
@@ -184,14 +183,6 @@ fn parse_google(
         })),
         (None, None) => Ok(None),
         _ => Err(ConfigError::IncompleteGoogle),
-    }
-}
-
-fn parse_litestream(value: &str) -> Result<bool, ConfigError> {
-    match value {
-        "1" => Ok(true),
-        "0" => Ok(false),
-        _ => Err(ConfigError::InvalidLitestream(value.to_owned())),
     }
 }
 
