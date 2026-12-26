@@ -1,0 +1,63 @@
+{% macro heading(text) %}
+<h1 class="text-2xl font-semibold tracking-tight break-words">{{ text }}</h1>
+{% endmacro %}
+
+{% macro failure(message) %}
+{% if let Some(message) = message %}
+<p class="rounded-md bg-danger-surface px-3 py-2 text-danger" role="alert">{{ message }}</p>
+{% endif %}
+{% endmacro %}
+
+{% macro field(label, field_name, type="text", autocomplete="off", value="", max="", hint="", required=true) %}
+<label class="block">
+  <span class="text-sm font-medium">{{ label }}</span>
+  {% if hint != "" %}<span class="text-sm text-muted">{{ hint }}</span>{% endif %}
+  <input class="mt-1 block min-h-11 w-full rounded-md border border-control bg-surface px-3 py-2" name="{{ field_name }}" type="{{ type }}" autocomplete="{{ autocomplete }}" value="{{ value }}"{% if max != "" %} maxlength="{{ max }}"{% endif %}{% if required %} required{% endif %}>
+</label>
+{% endmacro %}
+
+{% macro folder_select(label, field_name, folders, selected, none, except="") %}
+<label class="block">
+  <span class="text-sm font-medium">{{ label }}</span>
+  <select class="mt-1 block min-h-11 w-full rounded-md border border-control bg-surface px-3 py-2" name="{{ field_name }}">
+    <option value="">{{ none }}</option>
+    {% for row in folders %}
+    {% if row.id.as_str() != except %}
+    <option value="{{ row.id }}"{% if row.id.as_str() == selected %} selected{% endif %}>{{ row.path }}</option>
+    {% endif %}
+    {% endfor %}
+  </select>
+</label>
+{% endmacro %}
+
+{% macro primary(label) %}
+<button class="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-4 font-medium text-on-accent hover:opacity-90" type="submit">{{ label }}</button>
+{% endmacro %}
+
+{% macro button(label) %}
+<button class="inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-hover lg:min-h-9" type="submit">{{ label }}</button>
+{% endmacro %}
+
+{% macro danger(label) %}
+<button class="inline-flex min-h-11 items-center justify-center rounded-md border border-danger px-3 text-sm font-medium text-danger hover:bg-danger-surface lg:min-h-9" type="submit">{{ label }}</button>
+{% endmacro %}
+
+{% macro post(action, label) %}
+<form method="post" action="{{ action }}">{{ button(label) }}</form>
+{% endmacro %}
+
+{% macro link(href, label) %}
+<a class="inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-hover lg:min-h-9" href="{{ href }}">{{ label }}</a>
+{% endmacro %}
+
+{% macro primary_link(href, label) %}
+<a class="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-4 font-medium text-on-accent hover:opacity-90" href="{{ href }}">{{ label }}</a>
+{% endmacro %}
+
+{% macro time(seconds) -%}
+<time datetime="{{ crate::pages::time::iso(seconds) }}">{{ crate::pages::time::readable(seconds) }}</time>
+{%- endmacro %}
+
+{% macro actor(recorded) -%}
+{{ recorded.label }}{% if recorded.kind == crate::notes::model::ActorKind::Mcp %} (AI app){% endif %}
+{%- endmacro %}

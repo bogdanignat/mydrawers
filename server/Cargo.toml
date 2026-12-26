@@ -9,14 +9,17 @@ repository = "https://github.com/bogdanignat/mydrawers"
 publish = false
 
 [dependencies]
+ammonia = "4.2.7"
 anyhow = "1"
 argon2 = "0.6.0"
 askama = "0.16.1"
 axum = "0.8.9"
 base64 = "0.23.1"
+chrono = { version = "0.4.46", default-features = false, features = ["alloc"] }
 clap = { version = "4.6", features = ["derive"] }
 getrandom = "0.4.4"
 openidconnect = "4.1.0"
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 rust-embed = { version = "8.14", features = ["debug-embed", "mime-guess"] }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.11.3"

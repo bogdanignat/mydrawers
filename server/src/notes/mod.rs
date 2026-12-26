@@ -1,7 +1,7 @@
 //! Folders and notes. MCP and the web UI both go through these functions, which decide what the
 //! actor may see and do.
 
-mod access;
+pub mod access;
 pub mod cursor;
 pub mod export;
 mod file_name;

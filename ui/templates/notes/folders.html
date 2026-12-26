@@ -1,0 +1,24 @@
+{% extends "shell.html" %}
+
+{% block title %}Folders · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading("Folders") }}
+<p class="text-muted">Only you see your folders. Other people find your shared notes under Shared.</p>
+{% if !shell.folders.is_empty() %}
+<ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+  {% for folder in shell.folders %}
+  <li><a class="flex min-h-11 items-center gap-3 px-4 py-2 hover:bg-hover" href="/folders/{{ folder.id }}" aria-label="Edit {{ folder.path }}"><span class="depth-{{ folder.depth }} flex min-w-0 items-center gap-3">{{ icons::icon("folder") }}<span class="truncate">{{ folder.name }}</span></span></a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+<section class="max-w-md space-y-4" aria-labelledby="new-folder">
+  <h2 class="text-xl font-semibold" id="new-folder">New folder</h2>
+  {{ ui::failure(error) }}
+  <form class="space-y-4" method="post" action="/folders">
+    {{ ui::field("Name", "name", value=form.name, max="100") }}
+    {{ ui::folder_select("Inside", "parent", shell.folders, form.parent.as_str(), "Top level") }}
+    {{ ui::primary("Create folder") }}
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% import "ui.html" as ui %}
+
+{% macro owner(info, user_id) %}
+{% if info.visibility == crate::notes::model::Visibility::Shared %}
+<span class="rounded-full bg-selected px-2 py-0.5 text-ink">Shared by {% if info.owner_id == user_id %}you{% else %}{{ info.owner_name }}{% endif %}</span>
+{% endif %}
+{% endmacro %}
+
+{% macro edited(info) %}
+<span>edited by {{ ui::actor(info.last_actor) }}, {{ ui::time(info.updated_at) }}</span>
+{% endmacro %}
+
+{% macro row(info, user_id) %}
+<a class="font-medium break-words after:absolute after:inset-0" href="/notes/{{ info.id }}">{{ info.title }}</a>
+<p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
+  {{ owner(info, user_id) }}
+  {% for tag in info.tags() %}<span>#{{ tag }}</span>{% endfor %}
+  {{ edited(info) }}
+</p>
+{% endmacro %}

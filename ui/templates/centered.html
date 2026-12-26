@@ -1,0 +1,10 @@
+{% extends "layout.html" %}
+
+{% block body %}
+<main class="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-4 py-10">
+  <p class="text-center font-semibold tracking-tight text-muted">mydrawers</p>
+  <div class="space-y-5 rounded-xl border border-line bg-surface p-6">
+    {% block content %}{% endblock %}
+  </div>
+</main>
+{% endblock %}

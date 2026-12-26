@@ -1,0 +1,5 @@
+{% import "ui.html" as ui %}
+{% import "notes/macros.html" as notes %}
+<title>Search · mydrawers</title>
+<p id="search-status" hx-swap-oob="innerHTML">{{ results.summary() }}</p>
+{% include "notes/results.html" %}

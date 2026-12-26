@@ -3,14 +3,13 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"selfRequestsOnly":true,"allowScriptTags":false}'>
+    <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"selfRequestsOnly":true,"allowScriptTags":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}'>
     <title>{% block title %}mydrawers{% endblock %}</title>
     <link rel="stylesheet" href="/static/app.css">
     <script src="/static/htmx.min.js" defer></script>
+    <script src="/static/app.js" defer></script>
   </head>
-  <body class="min-h-screen bg-stone-50 text-stone-900">
-    <main class="mx-auto max-w-3xl px-4 py-8">
-      {% block content %}{% endblock %}
-    </main>
+  <body class="min-h-dvh bg-canvas text-ink antialiased">
+    {% block body %}{% endblock %}
   </body>
 </html>

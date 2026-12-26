@@ -1,17 +1,17 @@
-{% extends "layout.html" %}
-{% import "auth/form.html" as form %}
+{% extends "centered.html" %}
+{% import "ui.html" as ui %}
 
 {% block title %}Set up · mydrawers{% endblock %}
 
 {% block content %}
-<form class="mx-auto max-w-sm space-y-4" method="post" action="/setup">
-  <h1 class="text-2xl font-semibold">Create the first account</h1>
-  <p class="text-sm text-stone-600">The setup token is in the server log. This account will be the admin.</p>
-  {{ form::failure(error) }}
-  {{ form::field("Setup token", "token", "password", "off") }}
-  {{ form::field("Name", "name", "text", "name", name) }}
-  {{ form::field("Email", "email", "email", "username", email) }}
-  {{ form::field("Password (at least 12 characters)", "password", "password", "new-password") }}
-  {{ form::submit("Create account") }}
+{{ ui::heading("Create the first account") }}
+<p class="text-muted">The setup token is in the server log. This account will be the admin.</p>
+{{ ui::failure(error) }}
+<form class="grid gap-4" method="post" action="/setup">
+  {{ ui::field("Setup token", "token", "password", "off") }}
+  {{ ui::field("Name", "name", "text", "name", name) }}
+  {{ ui::field("Email", "email", "email", "username", email) }}
+  {{ ui::field("Password", "password", "password", "new-password", hint="(at least 12 characters)") }}
+  {{ ui::primary("Create account") }}
 </form>
 {% endblock %}

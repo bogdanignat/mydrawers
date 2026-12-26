@@ -29,9 +29,10 @@ async fn home_page_links_the_embedded_assets() {
     assert_eq!(response.status(), StatusCode::OK);
 
     let html = text(response).await;
-    assert!(html.contains("mydrawers</h1>"));
+    assert!(html.contains("mydrawers</a>"));
     assert!(html.contains(r#"href="/static/app.css""#));
     assert!(html.contains(r#"src="/static/htmx.min.js""#));
+    assert!(html.contains(r#"src="/static/app.js""#));
 }
 
 #[tokio::test]
@@ -39,6 +40,7 @@ async fn static_files_have_type_and_cache_headers() {
     for (path, content_type) in [
         ("/static/app.css", "text/css"),
         ("/static/htmx.min.js", "text/javascript"),
+        ("/static/app.js", "text/javascript"),
     ] {
         let response = get(path).await;
         assert_eq!(response.status(), StatusCode::OK, "{path}");

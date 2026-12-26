@@ -1,0 +1,30 @@
+{% extends "shell.html" %}
+
+{% macro restore(info, version) %}
+<form method="post" action="/notes/{{ info.id }}/history/{{ version }}/restore">
+  <input type="hidden" name="expected_version" value="{{ info.version }}">
+  {{ ui::button("Restore") }}
+</form>
+{% endmacro %}
+
+{% block title %}History of {{ note.title }} · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading("History") }}
+<p class="break-words text-muted">Earlier texts of <a class="font-medium text-accent underline underline-offset-4" href="/notes/{{ note.id }}">{{ note.title }}</a>. Restoring one keeps the current text here too.</p>
+{% if revisions.is_empty() %}
+<p class="py-10 text-center text-muted">There are no earlier versions.</p>
+{% else %}
+<ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+  {% for revision in revisions %}
+  <li class="flex items-center justify-between gap-4 px-4 py-3">
+    <div class="min-w-0">
+      <a class="inline-flex min-h-11 items-center font-medium underline-offset-4 hover:underline lg:min-h-0" href="/notes/{{ note.id }}/history/{{ revision.version }}"><span class="min-w-0 break-words">Version {{ revision.version }}: {{ revision.title }}</span></a>
+      <p class="text-sm break-words text-muted">replaced by {{ ui::actor(revision.replaced_by) }}, {{ ui::time(revision.created_at) }}</p>
+    </div>
+    {{ restore(note, revision.version) }}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

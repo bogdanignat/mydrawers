@@ -5,6 +5,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod healthcheck;
+pub mod markdown;
 pub mod notes;
 mod pages;
 pub mod repo;
@@ -23,7 +24,8 @@ use axum::{
 use sqlx::SqlitePool;
 
 use auth::{csrf, google::provider::Provider};
-use config::Config;
+use config::{Config, Module};
+use error::AppError;
 
 const FORM_LIMIT: usize = 16 * 1024;
 
@@ -39,6 +41,7 @@ pub fn app(state: AppState) -> Router {
         .route("/static/{*path}", get(assets::serve))
         // Routes that do not use the session cookie are added here, outside the CSRF check.
         .merge(browser_routes(state.clone()))
+        .fallback(async || AppError::NotFound)
         // Last, so it also covers error responses and the 404 fallback.
         .layer(middleware::map_response(security::add_headers))
         .with_state(state)
@@ -50,9 +53,13 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         Some(provider) => google_routes(provider),
         None => Router::new(),
     };
+    let notes = match state.config.modules.contains(&Module::Notes) {
+        true => pages::notes::routes(),
+        false => Router::new().route("/", get(pages::home)),
+    };
     Router::new()
         .merge(google)
-        .route("/", get(pages::home))
+        .merge(notes)
         .route(
             "/invite/{token}",
             get(pages::invite::show).post(pages::invite::submit),
@@ -62,6 +69,7 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         .route("/setup", get(pages::setup::show).post(pages::setup::submit))
         .route_layer(DefaultBodyLimit::max(FORM_LIMIT))
         .route_layer(middleware::from_fn_with_state(state, csrf::protect))
+        .route_layer(middleware::from_fn(pages::htmx::redirect_the_whole_page))
         .route_layer(middleware::map_response(security::forbid_storing))
 }
 
