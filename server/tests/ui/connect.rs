@@ -1,19 +1,23 @@
 use axum::http::{StatusCode, header};
-use mydrawers::{
-    auth::{bearer, scopes::Scope},
-    db::now,
-};
+use mydrawers::{auth::bearer, db::now};
 
 use crate::{
     common::{location, mcp, text},
     site::Site,
 };
 
-const READ: &str = "notes:read";
-const WRITE: &str = "notes:read notes:write";
+/// The choices for the notes and for the tasks.
+type Access = (&'static str, &'static str);
+const READ: Access = ("read", "none");
+const WRITE: Access = ("write", "none");
 
-fn fields<'a>(name: &'a str, access: &'a str, lifetime: &'a str) -> [(&'a str, &'a str); 3] {
-    [("name", name), ("access", access), ("lifetime", lifetime)]
+fn fields<'a>(name: &'a str, (notes, tasks): Access, lifetime: &'a str) -> [(&'a str, &'a str); 4] {
+    [
+        ("name", name),
+        ("notes", notes),
+        ("tasks", tasks),
+        ("lifetime", lifetime),
+    ]
 }
 
 /// The token on the page, as the user copies it.
@@ -48,7 +52,7 @@ async fn token_is_shown_only_in_the_response_that_creates_it() {
     let identity = identity.unwrap();
     assert_eq!(identity.user.id, site.family.member.user.id);
     assert_eq!(identity.label, "Laptop");
-    assert!(identity.scopes.allows(Scope::NotesWrite));
+    assert_eq!(identity.scopes.to_string(), "notes:read notes:write");
 
     let page = site.page("/connect", &site.member).await;
     assert!(page.contains("Laptop") && page.contains(&token[..10]) && page.contains("YOUR_TOKEN"));
@@ -64,11 +68,12 @@ async fn token_is_shown_only_in_the_response_that_creates_it() {
 #[tokio::test]
 async fn token_has_the_chosen_access_and_lifetime() {
     let site = Site::new().await;
-    for (access, lifetime, days) in [
-        (READ, "30", Some(30)),
-        (WRITE, "90", Some(90)),
-        (READ, "365", Some(365)),
-        (WRITE, "never", None),
+    let everything = "notes:read notes:write tasks:read tasks:write";
+    for (access, saved, lifetime, days) in [
+        (READ, "notes:read", "30", Some(30)),
+        (("none", "read"), "tasks:read", "90", Some(90)),
+        (WRITE, "notes:read notes:write", "365", Some(365)),
+        (("write", "write"), everything, "never", None),
     ] {
         let fields = fields("x", access, lifetime);
         let created = site.post("/connect/tokens", &site.member, &fields).await;
@@ -76,7 +81,7 @@ async fn token_has_the_chosen_access_and_lifetime() {
         let stored = "SELECT scopes, expires_at FROM mcp_tokens ORDER BY id DESC LIMIT 1";
         let stored = sqlx::query_as::<_, (String, Option<i64>)>(stored);
         let (scopes, expires_at) = stored.fetch_one(site.family.db()).await.unwrap();
-        assert_eq!(scopes, access);
+        assert_eq!(scopes, saved);
         let expected = days.map(|days: i64| now() + days * 86400);
         let difference = expires_at.unwrap_or_default() - expected.unwrap_or_default();
         assert_eq!(expires_at.is_some(), expected.is_some());
@@ -87,20 +92,49 @@ async fn token_has_the_chosen_access_and_lifetime() {
 #[tokio::test]
 async fn unknown_choices_create_no_token() {
     let site = Site::new().await;
+    let twice = |first, second| {
+        [
+            ("name", "x"),
+            ("notes", first),
+            ("notes", second),
+            ("lifetime", "30"),
+        ]
+    };
     for fields in [
         fields("", READ, "30"),
-        fields("x", "notes:read admin", "30"),
-        // Valid as scopes, but not offered.
-        fields("x", "", "30"),
-        fields("x", "notes:write", "30"),
+        fields("x", ("none", "none"), "30"),
+        fields("x", ("admin", "none"), "30"),
+        fields("x", ("", "read"), "30"),
         fields("x", READ, "31"),
         fields("x", READ, ""),
+        twice("read", "write"),
+        twice("write", "read"),
     ] {
         let refused = site.post("/connect/tokens", &site.member, &fields).await;
         assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
     let tokens = "SELECT COUNT(*) FROM mcp_tokens";
     assert_eq!(site.family.app.number(tokens).await, 0);
+}
+
+#[tokio::test]
+async fn list_shows_the_access_of_each_token() {
+    let site = Site::new().await;
+    let member = &site.family.member.user.id;
+    for (scopes, shown) in [
+        // As the tokens from before there were tasks.
+        ("notes:read", "<span>notes: read only</span>"),
+        (
+            "notes:read tasks:read tasks:write",
+            "<span>notes: read only, tasks: read and write</span>",
+        ),
+    ] {
+        let page = site.page("/connect", &site.member).await;
+        assert!(!page.contains(shown), "{page}");
+        mcp::token(site.family.db(), member, scopes).await;
+        let page = site.page("/connect", &site.member).await;
+        assert!(page.contains(shown), "{page}");
+    }
 }
 
 #[tokio::test]
@@ -118,7 +152,7 @@ async fn session_that_ends_meanwhile_gets_no_token() {
 async fn only_the_owner_revokes_a_token() {
     let site = Site::new().await;
     let db = site.family.db();
-    let token = mcp::token(db, &site.family.member.user.id, READ).await;
+    let token = mcp::token(db, &site.family.member.user.id, "notes:read").await;
     let id: String = sqlx::query_scalar("SELECT id FROM mcp_tokens")
         .fetch_one(db)
         .await

@@ -29,6 +29,7 @@
   <div class="fixed inset-auto top-14 right-3 w-60 rounded-lg border border-line bg-surface p-2 text-ink shadow-lg" id="user-menu" popover>
     <p class="truncate px-3 py-2 text-sm text-muted">Signed in as {{ shell.user_name }}</p>
     <a class="flex min-h-11 items-center rounded-md px-3 hover:bg-hover" href="/account">Account</a>
+    <a class="flex min-h-11 items-center rounded-md px-3 hover:bg-hover" href="/connect">Connect AI</a>
     {% if shell.is_admin %}<a class="flex min-h-11 items-center rounded-md px-3 hover:bg-hover" href="/family">Family</a>{% endif %}
     <form method="post" action="/logout">
       <button class="flex min-h-11 w-full items-center rounded-md px-3 text-start hover:bg-hover" type="submit">Sign out</button>

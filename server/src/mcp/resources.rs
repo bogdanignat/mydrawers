@@ -1,5 +1,5 @@
-//! Notes as `note://{id}` resources, next to the page that shows them in a chat. Every token may read
-//! them, because every scope includes reading.
+//! Notes as `note://{id}` resources, next to the page that shows them in a chat. All of them need the
+//! right to read notes.
 
 use rmcp::{
     ErrorData,
@@ -10,20 +10,28 @@ use rmcp::{
 };
 use sqlx::SqlitePool;
 
-use super::{internal_error, note_view};
-use crate::notes::{
-    Error,
-    model::{Actor, NoteFilter},
-    service,
+use super::{caller::Caller, internal_error, note_view};
+use crate::{
+    auth::scopes::Access,
+    config::Module,
+    notes::{Error, model::NoteFilter, service},
 };
 
 const SCHEME: &str = "note://";
 const MIME_TYPE: &str = "text/markdown";
 const LISTED: u32 = 20;
 
+fn may_read(caller: &Caller) -> bool {
+    caller.may(Module::Notes, Access::Read)
+}
+
 /// Only the last changed notes; the tools find the others.
-pub async fn list(db: &SqlitePool, actor: &Actor) -> Result<ListResourcesResult, ErrorData> {
-    let page = service::list(db, actor, NoteFilter::default(), None, LISTED).await;
+pub async fn list(db: &SqlitePool, caller: &Caller) -> Result<ListResourcesResult, ErrorData> {
+    if !may_read(caller) {
+        let nothing = ListResourcesResult::with_all_items(Vec::new());
+        return Ok(nothing.with_cache_scope(CacheScope::Private));
+    }
+    let page = service::list(db, &caller.actor, NoteFilter::default(), None, LISTED).await;
     let notes = page.map_err(protocol_error)?.notes.into_iter();
     let resources = notes.map(|note| {
         Resource::new(format!("{SCHEME}{}", note.id), note.title)
@@ -35,24 +43,34 @@ pub async fn list(db: &SqlitePool, actor: &Actor) -> Result<ListResourcesResult,
     Ok(list.with_cache_scope(CacheScope::Private))
 }
 
-pub fn templates() -> ListResourceTemplatesResult {
+pub fn templates(caller: &Caller) -> ListResourceTemplatesResult {
     let note = ResourceTemplate::new(format!("{SCHEME}{{id}}"), "note")
         .with_title("Note")
         .with_description("The Markdown text of a note, by its id")
         .with_mime_type(MIME_TYPE);
-    ListResourceTemplatesResult::with_all_items(vec![note])
+    let templates = match may_read(caller) {
+        true => vec![note],
+        false => Vec::new(),
+    };
+    let list = ListResourceTemplatesResult::with_all_items(templates);
+    // The list depends on the token.
+    list.with_cache_scope(CacheScope::Private)
 }
 
 pub async fn read(
     db: &SqlitePool,
-    actor: &Actor,
+    caller: &Caller,
     uri: String,
 ) -> Result<ReadResourceResponse, ErrorData> {
+    if !may_read(caller) {
+        let refusal = caller.refusal(Module::Notes);
+        return Err(ErrorData::resource_not_found(refusal, None));
+    }
     let contents = if uri == note_view::URI {
         note_view::page().map_err(internal_error)?
     } else {
         let note = match uri.strip_prefix(SCHEME) {
-            Some(id) => service::read(db, actor, id).await,
+            Some(id) => service::read(db, &caller.actor, id).await,
             None => Err(Error::NotFound),
         };
         let note = note.map_err(protocol_error)?;

@@ -1,7 +1,4 @@
-use axum::{
-    body::Body,
-    http::{Request, StatusCode, header},
-};
+use axum::http::{StatusCode, header};
 use serde_json::{Value, from_str, json};
 
 use crate::{
@@ -60,7 +57,7 @@ async fn use_from_login_to_revocation(mut connection: Connection, callback: &str
     let page = connection.app.get(&path, &connection.session).await;
     assert_eq!(page.status(), StatusCode::OK);
     let approved = connection
-        .decide(&path, &[("write", "1"), ("decision", "allow")])
+        .decide(&path, &[("notes", "write"), ("decision", "allow")])
         .await;
     assert_eq!(approved.status(), StatusCode::SEE_OTHER);
     assert!(location(&approved).starts_with(callback));
@@ -156,18 +153,21 @@ async fn claude_and_chatgpt_with_their_published_documents() {
 }
 
 #[tokio::test]
-async fn without_the_notes_module_there_is_no_oauth() {
-    let mut app = TestApp::new().await;
-    let config = std::sync::Arc::get_mut(&mut app.state.config).unwrap();
-    config.modules.clear();
-    for path in [
-        "/oauth/authorize",
-        "/oauth/token",
-        "/.well-known/oauth-authorization-server",
-        "/.well-known/oauth-protected-resource/mcp",
-    ] {
-        let request = Request::get(path).body(Body::empty()).unwrap();
-        let status = app.send(request).await.status();
-        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
-    }
+async fn without_the_notes_module_apps_get_only_the_tasks() {
+    let connection = Connection::with(&[DCR[0], ("MYDRAWERS_MODULES", "tasks")]).await;
+    let server = discover(&connection.app).await;
+    let offered = json!(["tasks:read", "tasks:write", "offline_access"]);
+    assert_eq!(server["scopes_supported"], offered);
+
+    let refused = connection.show(&[("scope", "notes:read")]).await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let path = connection.authorize(&[("scope", "notes:write tasks:write")]);
+    let allow = ("decision", "allow");
+    let refused = connection.decide(&path, &[("notes", "read"), allow]).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let approved = connection.decide(&path, &[("tasks", "write"), allow]).await;
+    let code = parameter(&approved, "code").unwrap();
+    let (_, tokens) = connection.redeem(&code, &[]).await;
+    assert_eq!(tokens["scope"], "tasks:read tasks:write");
+    assert!(connection.is_accepted(&pair(&tokens).0).await);
 }

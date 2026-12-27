@@ -4,18 +4,10 @@ use anyhow::{Context, ensure};
 use rmcp::{ServiceExt, service::ServerInitializeError, transport::stdio_pipes};
 
 use super::{caller::CallerSource, server::Server};
-use crate::{
-    auth::mcp_token,
-    config::{Config, Module},
-    db,
-};
+use crate::{auth::mcp_token, config::Config, db};
 
 /// Returns when the client closes stdin.
 pub async fn run(config: Config) -> anyhow::Result<()> {
-    ensure!(
-        config.modules.contains(&Module::Notes),
-        "the notes module is not enabled"
-    );
     let token = config.mcp_token.context("MYDRAWERS_TOKEN is not set")?;
     let path = &config.database_path;
     // Opening it would create an empty database.
@@ -28,7 +20,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         accepted.is_some(),
         "the token in MYDRAWERS_TOKEN is not valid"
     );
-    let server = Server::new(db.clone(), CallerSource::Token(token));
+    let server = Server::new(db.clone(), &config.modules, CallerSource::Token(token));
     match server.serve(stdio_pipes()).await {
         Ok(running) => {
             running.waiting().await?;

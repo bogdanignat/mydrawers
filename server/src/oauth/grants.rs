@@ -71,7 +71,7 @@ pub(super) async fn delete_expired(tx: &mut SqliteConnection) -> sqlx::Result<()
     oauth_grants::delete_dead(tx).await
 }
 
-/// The apps that can use the user's notes now.
+/// The apps that have access now.
 pub async fn list_grants(db: &SqlitePool, user_id: &str) -> sqlx::Result<Vec<GrantInfo>> {
     oauth_grants::list(db, user_id).await
 }

@@ -3,14 +3,17 @@
 use axum::{Json, extract::State};
 use serde_json::{Value, json};
 
-use crate::{AppState, auth::scopes::Scope};
+use crate::{
+    AppState,
+    auth::scopes::{Access, Scopes},
+};
 
 /// RFC 9728.
 pub async fn resource(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "resource": state.config.mcp_url(),
         "authorization_servers": [state.config.public_url],
-        "scopes_supported": Scope::ALL.map(Scope::as_str),
+        "scopes_supported": Scopes::to(&state.config.modules, Access::Write).names(),
         "bearer_methods_supported": ["header"],
     }))
 }
@@ -18,7 +21,9 @@ pub async fn resource(State(state): State<AppState>) -> Json<Value> {
 /// RFC 8414.
 pub async fn server(State(state): State<AppState>) -> Json<Value> {
     let issuer = &state.config.public_url;
-    let [read, write] = Scope::ALL.map(Scope::as_str);
+    // Every client gets a refresh token; some look for this scope before they expect one.
+    let mut scopes = Scopes::to(&state.config.modules, Access::Write).names();
+    scopes.push("offline_access".to_owned());
     let mut metadata = json!({
         "issuer": issuer,
         "authorization_endpoint": format!("{issuer}/oauth/authorize"),
@@ -31,8 +36,7 @@ pub async fn server(State(state): State<AppState>) -> Json<Value> {
         "revocation_endpoint_auth_methods_supported": ["none"],
         "client_id_metadata_document_supported": true,
         "authorization_response_iss_parameter_supported": true,
-        // Every client gets a refresh token; some look for this scope before they expect one.
-        "scopes_supported": [read, write, "offline_access"],
+        "scopes_supported": scopes,
     });
     if state.config.oauth_dcr {
         metadata["registration_endpoint"] = format!("{issuer}/oauth/register").into();

@@ -1,68 +1,120 @@
 use std::fmt;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
-    NotesRead,
-    NotesWrite,
+use serde::Deserialize;
+
+use crate::config::Module;
+
+/// How much of a module can be used. Each level includes the ones before it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Access {
+    #[default]
+    None,
+    Read,
+    Write,
 }
 
-impl Scope {
-    pub const ALL: [Self; 2] = [Self::NotesRead, Self::NotesWrite];
-
+impl Access {
+    /// In forms and in the names of scopes.
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::NotesRead => "notes:read",
-            Self::NotesWrite => "notes:write",
+            Self::None => "none",
+            Self::Read => "read",
+            Self::Write => "write",
         }
-    }
-
-    /// Whether a space separated list names this scope. The list may have unknown names too.
-    pub fn is_in(self, list: &str) -> bool {
-        list.split_whitespace().any(|name| name == self.as_str())
     }
 }
 
-/// What a token may do, written as a space separated list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Scopes(Vec<Scope>);
-
-impl Default for Scopes {
-    fn default() -> Self {
-        Self(vec![Scope::NotesRead])
-    }
+/// The access to each module, written as a space separated list such as `notes:read notes:write`.
+/// Forms send it with one field for each module; what is missing gives no access.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Scopes {
+    notes: Access,
+    tasks: Access,
 }
 
 impl Scopes {
-    /// Returns `None` if any scope is unknown. An empty list means the default.
-    pub fn parse(list: &str) -> Option<Self> {
-        let scopes: Vec<Scope> = list
-            .split_whitespace()
-            .map(|name| match name {
-                "notes:read" => Some(Scope::NotesRead),
-                "notes:write" => Some(Scope::NotesWrite),
-                _ => None,
-            })
-            .collect::<Option<_>>()?;
-        Some(match scopes.is_empty() {
-            true => Self::default(),
-            false => Self(scopes),
+    fn each(access: impl Fn(Module) -> Access) -> Self {
+        Self {
+            notes: access(Module::Notes),
+            tasks: access(Module::Tasks),
+        }
+    }
+
+    /// The same access to all these modules, and none to the others.
+    pub fn to(modules: &[Module], access: Access) -> Self {
+        Self::each(|module| match modules.contains(&module) {
+            true => access,
+            false => Access::None,
         })
     }
 
-    pub fn all() -> Self {
-        Self(Scope::ALL.to_vec())
+    /// Returns `None` if any scope is unknown. An empty list gives no access.
+    pub fn parse(list: &str) -> Option<Self> {
+        let known = Self::to(&Module::ALL, Access::Write).names();
+        let mut names = list.split_whitespace();
+        names
+            .all(|name| known.iter().any(|known| known == name))
+            .then(|| Self::parse_known(list))
     }
 
-    /// Writing includes reading.
-    pub fn allows(&self, wanted: Scope) -> bool {
-        self.0.contains(&wanted)
-            || (wanted == Scope::NotesRead && self.0.contains(&Scope::NotesWrite))
+    /// For lists from OAuth clients, where unknown scopes are ignored.
+    pub fn parse_known(list: &str) -> Self {
+        let has = |module: Module, access: Access| {
+            let name = scope(module, access);
+            list.split_whitespace().any(|one| one == name)
+        };
+        Self::each(|module| match module {
+            _ if has(module, Access::Write) => Access::Write,
+            _ if has(module, Access::Read) => Access::Read,
+            _ => Access::None,
+        })
     }
+
+    pub fn access(&self, module: Module) -> Access {
+        match module {
+            Module::Notes => self.notes,
+            Module::Tasks => self.tasks,
+        }
+    }
+
+    pub fn allows(&self, module: Module, wanted: Access) -> bool {
+        self.access(module) >= wanted
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// What both allow.
+    pub fn common(&self, other: &Self) -> Self {
+        Self::each(|module| self.access(module).min(other.access(module)))
+    }
+
+    pub fn is_within(&self, limit: &Self) -> bool {
+        self.common(limit) == *self
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for module in Module::ALL {
+            for access in [Access::Read, Access::Write] {
+                if self.allows(module, access) {
+                    names.push(scope(module, access));
+                }
+            }
+        }
+        names
+    }
+}
+
+fn scope(module: Module, access: Access) -> String {
+    format!("{}:{}", module.as_str(), access.as_str())
 }
 
 impl fmt::Display for Scopes {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let names: Vec<_> = self.0.iter().map(|scope| scope.as_str()).collect();
-        formatter.write_str(&names.join(" "))
+        formatter.write_str(&self.names().join(" "))
     }
 }

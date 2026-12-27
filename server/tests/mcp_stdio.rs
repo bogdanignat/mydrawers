@@ -3,7 +3,6 @@ mod common;
 use std::{io::Write, path::Path, process::Stdio};
 
 use common::{
-    TestApp,
     mcp::{LEGACY, initialize, message, token},
     process::{Lines, Process, mydrawers, output, post_mcp, start_server},
 };
@@ -27,10 +26,15 @@ struct Client {
 
 impl Client {
     fn start(database: &Path, token: &str) -> Self {
+        Self::start_with(database, token, &[])
+    }
+
+    fn start_with(database: &Path, token: &str, vars: &[(&str, &str)]) -> Self {
         let mut command = mydrawers("mcp", "127.0.0.1:0");
         command
             .env("MYDRAWERS_DATABASE_PATH", database)
             .env("MYDRAWERS_TOKEN", token)
+            .envs(vars.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
         let mut process = Process(command.spawn().unwrap());
@@ -157,11 +161,16 @@ async fn does_not_start_without_a_valid_token() {
 }
 
 #[tokio::test]
-async fn does_not_start_without_the_notes_module() {
-    let app = TestApp::new().await;
-    let token = token(&app.state.db, &app.user_id, "").await;
-    let mut config = common::config(&[("MYDRAWERS_TOKEN", &token)]);
-    config.modules.clear();
-    let error = mydrawers::mcp::stdio::run(config).await.unwrap_err();
-    assert!(error.to_string().contains("module"));
+async fn works_without_the_notes_module() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("test.db");
+    let (db, user) = new_user(&database).await;
+    let token = token(&db, &user, "notes:write tasks:write").await;
+    let modules = [("MYDRAWERS_MODULES", "tasks")];
+    let mut client = Client::start_with(&database, &token, &modules);
+    client.request(&initialize());
+    client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+    let tools = client.request(&message(LEGACY, "tools/list", json!({})));
+    assert_eq!(tools["result"]["tools"], json!([]));
+    client.finish();
 }

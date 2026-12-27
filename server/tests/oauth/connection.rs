@@ -33,7 +33,11 @@ pub struct Connection {
 impl Connection {
     /// Of an app that has registered itself.
     pub async fn new() -> Self {
-        let app = TestApp::with(DCR).await;
+        Self::with(DCR).await
+    }
+
+    pub async fn with(vars: &[(&str, &str)]) -> Self {
+        let app = TestApp::with(vars).await;
         let registered = register(
             &app,
             json!({ "client_name": "App", "redirect_uris": [CALLBACK] }),
@@ -88,7 +92,7 @@ impl Connection {
 
     /// Approves a request and returns the code.
     pub async fn code(&self) -> String {
-        let fields = [("write", "1"), ("decision", "allow")];
+        let fields = [("notes", "write"), ("decision", "allow")];
         let response = self.decide(&self.authorize(&[]), &fields).await;
         parameter(&response, "code").unwrap()
     }

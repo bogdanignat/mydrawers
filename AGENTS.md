@@ -62,8 +62,11 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
 - Routes that use the session cookie go in `browser_routes`, behind the CSRF check; the others go
   directly in `app`.
 - MCP (`server/src/mcp/`) only translates between clients and the notes service. Tokens become an
-  identity only in `auth::bearer::identify`, scopes are checked only in `Caller::may_use`: a tool
-  without `read_only_hint = true` needs `notes:write`.
+  identity only in `auth::bearer::identify`, scopes are checked only in `Caller::may`, for tools and
+  resources: a tool without `read_only_hint = true` needs `write` on its module, declared in
+  `mcp::tools::by_module`.
+- Scopes are `<module>:read` and `<module>:write` (`auth/scopes.rs`). `write` includes `read` only in the
+  same module; an empty list gives no access. An app never gets more than it asked for.
 - OAuth clients are never trusted: only an approval on the consent page gives access, a request that is
   not valid gets a page and never a redirect, and addresses from clients are read only with `oauth::fetch`.
 - Modules stay small, under about 200 lines, with one responsibility.

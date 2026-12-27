@@ -21,7 +21,10 @@ use crate::{
     AppState,
     auth::{extract::CurrentUser, next::login_url, scopes::Scopes, session},
     error::AppError,
-    pages::render,
+    pages::{
+        access::{self, Field},
+        render,
+    },
     repo::{oauth_clients::ClientKind, users::User},
     security::FormTarget,
 };
@@ -36,8 +39,8 @@ struct ConsentPage<'a> {
     redirect_host: &'a str,
     /// Any program on the user's computer can receive the code.
     local_only: bool,
-    wants_write: bool,
-    account_changed: bool,
+    access: Vec<Field>,
+    error: Option<&'a str>,
 }
 
 #[derive(Template)]
@@ -50,15 +53,9 @@ struct RefusedPage {
 pub struct Decision {
     /// Who was signed in when the page was shown.
     user_id: String,
-    write: Option<Write>,
+    #[serde(flatten)]
+    access: Scopes,
     decision: Answer,
-}
-
-/// The value of the page's checkbox; a form without it allows only reading.
-#[derive(Deserialize)]
-enum Write {
-    #[serde(rename = "1")]
-    Checked,
 }
 
 #[derive(Deserialize)]
@@ -76,7 +73,7 @@ pub async fn show(
     query: AuthorizeQuery,
 ) -> Result<Response, AppError> {
     match read(&state, query).await {
-        Ok(authorization) => page(&user, &authorization, false),
+        Ok(authorization) => page(&user, &authorization, &authorization.preselected, None),
         Err(refusal) => refuse(refusal),
     }
 }
@@ -95,17 +92,25 @@ pub async fn submit(
         Err(refusal) => return refuse(refusal),
     };
     if form.user_id != user.id {
-        return page(&user, &authorization, true);
+        let error = "You are now signed in with another account. Check it and decide again.";
+        let error = Some((StatusCode::CONFLICT, error));
+        return page(&user, &authorization, &authorization.preselected, error);
     }
     let issuer = &state.config.public_url;
     if let Answer::Deny = form.decision {
         let answer = authorization.answer(issuer, "error", "access_denied");
         return Ok(Redirect::to(&answer).into_response());
     }
-    let scopes = match form.write {
-        Some(Write::Checked) => Scopes::all(),
-        None => Scopes::default(),
-    };
+    let scopes = form.access;
+    // The page offers only what the app asked for.
+    if !scopes.is_within(&authorization.wanted) {
+        return Err(AppError::BadRequest(StatusCode::UNPROCESSABLE_ENTITY));
+    }
+    if scopes.is_empty() {
+        let error = "You have not allowed any access. Choose some, or deny the request.";
+        let error = Some((StatusCode::UNPROCESSABLE_ENTITY, error));
+        return page(&user, &authorization, &scopes, error);
+    }
     let session = session::token_from_cookie(&state.config, &headers);
     match grants::approve(&state.db, &user.id, session, &authorization, &scopes).await? {
         Approval::Granted(code) => {
@@ -128,7 +133,8 @@ async fn read(state: &AppState, query: AuthorizeQuery) -> Result<Authorization, 
 fn page(
     user: &User,
     authorization: &Authorization,
-    account_changed: bool,
+    chosen: &Scopes,
+    error: Option<(StatusCode, &str)>,
 ) -> Result<Response, AppError> {
     let Authorization {
         client, redirect, ..
@@ -147,13 +153,10 @@ fn page(
             .0
             .iter()
             .all(|uri| redirect_uri::is_local(uri)),
-        wants_write: authorization.wants_write,
-        account_changed,
+        access: access::fields(&authorization.wanted, chosen),
+        error: error.map(|(_, message)| message),
     })?;
-    let status = match account_changed {
-        true => StatusCode::CONFLICT,
-        false => StatusCode::OK,
-    };
+    let status = error.map_or(StatusCode::OK, |(status, _)| status);
     let mut response = (status, page).into_response();
     let target = FormTarget(redirect.origin().ascii_serialization());
     response.extensions_mut().insert(target);

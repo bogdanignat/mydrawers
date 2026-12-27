@@ -1,7 +1,5 @@
 //! Who gets in the settings, and that they show what people typed as text.
 
-use std::sync::Arc;
-
 use axum::http::{StatusCode, header};
 use mydrawers::auth::{mcp_token, scopes::Scopes};
 
@@ -30,11 +28,7 @@ fn admin_forms(id: &str) -> Vec<Form> {
 }
 
 fn own_forms() -> Vec<Form> {
-    let token = vec![
-        ("name", "Laptop"),
-        ("access", "notes:read"),
-        ("lifetime", "30"),
-    ];
+    let token = vec![("name", "Laptop"), ("notes", "read"), ("lifetime", "30")];
     vec![
         ("/connect/apps/x/disconnect".to_owned(), vec![]),
         ("/connect/tokens".to_owned(), token),
@@ -104,15 +98,17 @@ async fn only_forms_of_the_own_pages_change_anything() {
 }
 
 #[tokio::test]
-async fn family_and_account_do_not_need_the_notes_module() {
-    let mut app = TestApp::new().await;
-    Arc::get_mut(&mut app.state.config).unwrap().modules.clear();
+async fn settings_do_not_need_the_notes_module() {
+    let app = TestApp::with(&[("MYDRAWERS_MODULES", "tasks")]).await;
     let session = app.session().await;
-    let connect = app.get("/connect", &session).await;
-    assert_eq!(connect.status(), StatusCode::NOT_FOUND);
-    let token = app.post_as(&session, "/connect/tokens", &[]).await;
-    assert_eq!(token.status(), StatusCode::NOT_FOUND);
-    for path in ["/", "/family", "/account"] {
+    let create = async |module| {
+        let fields = [("name", "Laptop"), (module, "read"), ("lifetime", "30")];
+        let created = app.post_as(&session, "/connect/tokens", &fields).await;
+        created.status()
+    };
+    assert_eq!(create("notes").await, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(create("tasks").await, StatusCode::OK);
+    for path in ["/", "/connect", "/family", "/account"] {
         let response = app.get(path, &session).await;
         assert_eq!(response.status(), StatusCode::OK, "{path}");
     }
@@ -151,7 +147,7 @@ async fn hostile_text_is_shown_as_text() {
     site.family.app.execute(refresh).await;
     let connect = site.page("/connect", &site.admin).await;
     assert!(connect.contains("/connect/apps/g/disconnect"));
-    let scopes = Scopes::default();
+    let scopes = Scopes::parse("notes:read").unwrap();
     let created = mcp_token::create(db, admin, HOSTILE, &scopes, None);
     created.await.unwrap();
 
@@ -160,13 +156,7 @@ async fn hostile_text_is_shown_as_text() {
         assert!(page.contains("&#60;script&#62;"), "{path}");
         assert_clean(path, &page);
     }
-    let token = |name| {
-        [
-            ("name", name),
-            ("access", "notes:read"),
-            ("lifetime", "never"),
-        ]
-    };
+    let token = |name| [("name", name), ("notes", "read"), ("lifetime", "never")];
     for (path, fields, status) in [
         ("/connect/tokens", token(HOSTILE).to_vec(), StatusCode::OK),
         (
