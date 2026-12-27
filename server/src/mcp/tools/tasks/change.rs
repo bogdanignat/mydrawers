@@ -6,7 +6,7 @@ use rmcp::{
 };
 use serde::Deserialize;
 
-use super::summary::TaskSummary;
+use super::{repeat::Repeat, summary::TaskSummary};
 use crate::{
     mcp::{caller::Caller, server::Server, tools::Failure},
     tasks::{
@@ -24,6 +24,7 @@ enum Field {
     Due,
     Time,
     Duration,
+    Repeat,
     Assignee,
 }
 
@@ -34,6 +35,7 @@ impl From<Field> for model::Field {
             Field::Due => Self::Due,
             Field::Time => Self::Time,
             Field::Duration => Self::Duration,
+            Field::Repeat => Self::Repeat,
             Field::Assignee => Self::Assignee,
         }
     }
@@ -50,15 +52,19 @@ struct UpdateTask {
     title: Option<String>,
     /// The whole new text, at most 4 KB.
     details: Option<String>,
-    /// As YYYY-MM-DD. A time that the task has stays the same.
+    /// As YYYY-MM-DD. A time that the task has stays the same. For a repeating task, the first day
+    /// from which it repeats.
     due_on: Option<String>,
     /// When the activity starts, as HH:MM in the time zone of the user who is asking.
     due_time: Option<String>,
     #[schemars(range(min = 1, max = 1440))]
     duration_minutes: Option<i64>,
+    /// Replaces the whole rule: send also the parts that stay the same.
+    repeat: Option<Repeat>,
     /// Id from members_list. In a private list, only its owner.
     assigned_to: Option<String>,
-    /// Fields to empty. `due` also removes the time and the duration, `time` also the duration.
+    /// Fields to empty. `due` also removes the time, the duration and the repetition, `time` also the
+    /// duration. Without its repetition, a task also loses which days were done or skipped.
     #[serde(default)]
     clear: Vec<Field>,
 }
@@ -66,7 +72,8 @@ struct UpdateTask {
 #[tool_router(router = task_change_tools, vis = "pub(super)")]
 impl Server {
     /// Change a task; what you leave out stays as it is. Read it first with tasks_list, for its
-    /// version. To mark it as done, use tasks_complete.
+    /// version. To mark it as done, use tasks_complete. For a repeating task, this changes all its
+    /// days; for only one of them, use occurrences_update.
     #[tool(
         title = "Update a task",
         annotations(
@@ -87,6 +94,7 @@ impl Server {
             due_on: input.due_on,
             due_time: input.due_time,
             duration_minutes: input.duration_minutes,
+            repeat: input.repeat.map(Into::into),
             assigned_to: input.assigned_to,
             clear: input.clear.into_iter().map(model::Field::from).collect(),
         };

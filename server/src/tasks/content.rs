@@ -52,6 +52,7 @@ fn is_given(update: &TaskUpdate, field: Field) -> bool {
         Field::Due => update.due_on.is_some(),
         Field::Time => update.due_time.is_some(),
         Field::Duration => update.duration_minutes.is_some(),
+        Field::Repeat => update.repeat.is_some(),
         Field::Assignee => update.assigned_to.is_some(),
     }
 }

@@ -49,6 +49,10 @@ fn tasks_advice(error: &tasks::Error) -> String {
             " Ask the user where he is, save his time zone with profile_update, then try again."
         }
         CannotBeAssigned => " Use members_list to find the right id.",
+        Repeats => {
+            " For one day, use occurrences_update. To end the task, set the last day in repeat with \
+             tasks_update, or delete it with tasks_trash."
+        }
         Invalid(_) => "",
         At { error, .. } => {
             return format!("{} Nothing in this call was saved.", tasks_advice(error));

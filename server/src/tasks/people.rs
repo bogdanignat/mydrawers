@@ -16,6 +16,7 @@ pub async fn members(db: &SqlitePool) -> Result<Vec<Person>> {
 
 pub async fn profile(db: &SqlitePool, actor: &Actor) -> Result<Profile> {
     Ok(Profile {
+        id: actor.user.id.clone(),
         name: actor.user.name.clone(),
         timezone: members::timezone(db, &actor.user.id).await?,
     })

@@ -6,7 +6,7 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::summary::TaskSummary;
+use super::{repeat::Repeat, summary::TaskSummary};
 use crate::{
     mcp::{caller::Caller, server::Server, tools::Failure},
     tasks::{
@@ -32,6 +32,8 @@ struct NewTask {
     /// Needs due_time.
     #[schemars(range(min = 1, max = 1440))]
     duration_minutes: Option<i64>,
+    /// Needs due_on, the first day from which the task repeats.
+    repeat: Option<Repeat>,
     /// Id from members_list. In a private list, only its owner.
     assigned_to: Option<String>,
 }
@@ -44,6 +46,7 @@ impl From<NewTask> for TaskUpdate {
             due_on: task.due_on,
             due_time: task.due_time,
             duration_minutes: task.duration_minutes,
+            repeat: task.repeat.map(Into::into),
             assigned_to: task.assigned_to,
             clear: Vec::new(),
         }
@@ -61,8 +64,8 @@ struct CreateTasks {
 
 #[derive(Serialize, JsonSchema)]
 struct CreatedTask {
-    /// True if a task without a date and with this title was already open in the list. It is
-    /// returned as it was, and nothing was added.
+    /// True if a task with this title and exactly the same date, time, duration and repetition was
+    /// already open in the list. It is returned as it was, and nothing was added.
     already_existed: bool,
     #[serde(flatten)]
     task: TaskSummary,
@@ -85,8 +88,9 @@ impl From<Created> for CreatedTask {
 
 #[tool_router(router = task_create_tools, vis = "pub(super)")]
 impl Server {
-    /// Add tasks to a list, all in one call: either all are saved or none. A task without a date that
-    /// is already open in the list is not added again.
+    /// Add tasks to a list, all in one call: either all are saved or none. A weekly schedule is a list
+    /// of tasks that repeat. A task that is already open in the list, with the same title and
+    /// schedule, is not added again.
     #[tool(
         title = "Add tasks",
         annotations(

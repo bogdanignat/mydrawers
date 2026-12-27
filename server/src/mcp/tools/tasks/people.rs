@@ -19,6 +19,8 @@ struct Members {
 
 #[derive(Serialize, JsonSchema)]
 struct Profile {
+    /// Send it as assigned_to for tasks that the user takes care of.
+    id: String,
     name: String,
     /// IANA name. Missing if the user has not set one.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -28,6 +30,7 @@ struct Profile {
 impl From<model::Profile> for Profile {
     fn from(profile: model::Profile) -> Self {
         Self {
+            id: profile.id,
             name: profile.name,
             timezone: profile.timezone,
         }
@@ -60,7 +63,7 @@ impl Server {
         Ok(Json(Members { members }))
     }
 
-    /// Read the user's name and time zone.
+    /// Read the user's id, name and time zone.
     #[tool(
         title = "Read the profile",
         annotations(

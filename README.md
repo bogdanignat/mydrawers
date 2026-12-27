@@ -56,8 +56,10 @@ What the AI can do:
 | `notes_search`, `notes_list`, `notes_read`, `folders_list` | Find and read notes. In apps that support it, a note opens as a small page in the chat. |
 | `notes_create`, `notes_update`, `notes_append`, `folders_create` | Write. |
 | `notes_trash` | Move a note to the trash. No tool can delete a note forever. |
+| `agenda_read` | What you have to do today, or on other days, in your time zone. |
 | `lists_list`, `tasks_list`, `members_list`, `profile_read` | Read to-do and shopping lists, and who can be assigned. |
-| `lists_create`, `lists_update`, `tasks_create`, `tasks_update`, `tasks_complete`, `profile_update` | Write lists and tasks, and set your time zone. |
+| `lists_create`, `lists_update`, `tasks_create`, `tasks_update`, `tasks_complete`, `profile_update` | Write lists and tasks, also a weekly schedule of tasks that repeat, and set your time zone. |
+| `occurrences_update` | Mark one day of a repeating task as done or skipped. |
 | `lists_share` | Share a list with **all** members, or make it private again. |
 | `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |
 

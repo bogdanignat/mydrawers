@@ -2,11 +2,15 @@
 //! do.
 
 pub mod access;
+pub mod agenda;
+mod calendar;
 mod content;
 mod input;
 pub mod lists;
 pub mod model;
+pub mod occurrences;
 pub mod people;
+mod repeat;
 mod repository;
 mod schedule;
 pub mod service;
@@ -29,10 +33,12 @@ pub enum Error {
         what: &'static str,
         current_version: i64,
     },
-    #[error("A time needs a time zone, and the user has not set one.")]
+    #[error("This needs the user's time zone, and he has not set one.")]
     NoTimezone,
     #[error("Only an active member who can see the list can be assigned.")]
     CannotBeAssigned,
+    #[error("This task repeats, so it cannot be marked as a whole, only on each day.")]
+    Repeats,
     #[error("{0}")]
     Invalid(&'static str),
     /// Which element of a batch was refused. Nothing of the batch is written.

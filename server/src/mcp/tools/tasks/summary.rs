@@ -1,7 +1,9 @@
-use chrono::SecondsFormat;
+use chrono::{DateTime, SecondsFormat};
+use chrono_tz::Tz;
 use rmcp::schemars::{self, JsonSchema};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
+use super::repeat::Repeat;
 use crate::{
     mcp::tools::summary::{Visibility, iso_date},
     tasks::model::{self, Actor, List, Task},
@@ -19,6 +21,41 @@ impl From<model::Person> for Person {
         Self {
             id: person.id,
             name: person.name,
+        }
+    }
+}
+
+impl From<(String, String)> for Person {
+    fn from((id, name): (String, String)) -> Self {
+        Self { id, name }
+    }
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[schemars(inline)]
+pub enum State {
+    Open,
+    Done,
+    Skipped,
+}
+
+impl From<State> for model::State {
+    fn from(state: State) -> Self {
+        match state {
+            State::Open => Self::Open,
+            State::Done => Self::Done,
+            State::Skipped => Self::Skipped,
+        }
+    }
+}
+
+impl From<model::State> for State {
+    fn from(state: model::State) -> Self {
+        match state {
+            model::State::Open => Self::Open,
+            model::State::Done => Self::Done,
+            model::State::Skipped => Self::Skipped,
         }
     }
 }
@@ -73,6 +110,7 @@ pub struct TaskSummary {
     list: String,
     /// Whether all members see the task.
     list_shared: bool,
+    /// For a repeating task, the first day from which it repeats.
     #[serde(skip_serializing_if = "Option::is_none")]
     due_on: Option<String>,
     /// When the activity starts, in the time zone of the task.
@@ -80,11 +118,15 @@ pub struct TaskSummary {
     due_time: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     timezone: Option<String>,
-    /// The exact moment of due_on and due_time, as an ISO 8601 date with its offset.
+    /// The exact moment of due_on and due_time, as an ISO 8601 date with its offset. For a
+    /// repeating task, when it comes first.
     #[serde(skip_serializing_if = "Option::is_none")]
     starts_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     duration_minutes: Option<i64>,
+    /// Missing if the task does not repeat.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repeat: Option<Repeat>,
     /// Who takes care of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     assigned_to: Option<Person>,
@@ -108,7 +150,7 @@ impl From<Task> for TaskSummary {
     fn from(task: Task) -> Self {
         let content = task.content;
         let schedule = content.schedule;
-        let starts_at = schedule.starts_at();
+        let (starts_at, first) = (schedule.starts_at(), schedule.due_day());
         let assignee = content.assigned_to.zip(task.assignee_name);
         Self {
             id: task.id,
@@ -117,12 +159,13 @@ impl From<Task> for TaskSummary {
             list_id: task.list_id,
             list: task.list_name,
             list_shared: task.list_visibility == model::Visibility::Shared,
-            starts_at: starts_at.map(|start| start.to_rfc3339_opts(SecondsFormat::Secs, true)),
+            starts_at: starts_at.map(iso_moment),
             due_on: schedule.due_on,
             due_time: schedule.due_time,
             timezone: schedule.timezone,
             duration_minutes: schedule.duration_minutes,
-            assigned_to: assignee.map(|(id, name)| Person { id, name }),
+            repeat: schedule.repeat.map(|repeat| Repeat::new(repeat, first)),
+            assigned_to: assignee.map(Person::from),
             completed_at: task.completed_at.map(iso_date),
             completed_by: task.completed_by_name,
             trashed_at: task.deleted_at.map(iso_date),
@@ -131,4 +174,9 @@ impl From<Task> for TaskSummary {
             updated_at: iso_date(task.updated_at),
         }
     }
+}
+
+/// With the offset of its time zone.
+pub fn iso_moment(moment: DateTime<Tz>) -> String {
+    moment.to_rfc3339_opts(SecondsFormat::Secs, true)
 }

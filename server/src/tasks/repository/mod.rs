@@ -1,7 +1,9 @@
 //! All SQL about lists and tasks. In every query that reads them for a user, `?1` is that user.
 
+pub mod agenda;
 pub mod changes;
 pub mod lists;
+pub mod occurrences;
 pub mod tasks;
 
 /// What a user can see: his own lists and the shared ones, with all their tasks.

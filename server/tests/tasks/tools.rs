@@ -6,7 +6,13 @@ use crate::{
     helpers::{new_list, open},
 };
 
-const READ_TOOLS: [&str; 4] = ["lists_list", "members_list", "profile_read", "tasks_list"];
+const READ_TOOLS: [&str; 5] = [
+    "agenda_read",
+    "lists_list",
+    "members_list",
+    "profile_read",
+    "tasks_list",
+];
 const DESTRUCTIVE: [&str; 4] = ["lists_share", "lists_update", "tasks_trash", "tasks_update"];
 
 fn sorted(mut names: Vec<String>) -> Vec<String> {
@@ -36,6 +42,11 @@ fn changes(list: &str, task: &str) -> Vec<(&'static str, Value)> {
         ("tasks_complete", json!({ "ids": [task] })),
         ("tasks_trash", json!({ "ids": [task] })),
         ("tasks_restore", json!({ "ids": [task] })),
+        (
+            "occurrences_update",
+            json!({ "occurrences": [{ "task_id": task, "occurs_on": "2027-01-04" }],
+                    "state": "done" }),
+        ),
     ]
 }
 
@@ -74,7 +85,7 @@ async fn every_tool_is_fully_described() {
     let client = Client::new(&family.app, &family.owner, "tasks:write").await;
     let response = client.request("tools/list", json!({})).await;
     let tools = response["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 13);
+    assert_eq!(tools.len(), 15);
     for tool in tools {
         let hints = &tool["annotations"];
         let name = tool["name"].as_str().unwrap();
@@ -166,7 +177,8 @@ async fn an_appointment_asks_for_the_time_zone_first() {
     let list = new_list(&family, Shared, &[]).await.id;
     let client = Client::new(&family.app, &family.owner, "tasks:write").await;
     let profile = client.ok("profile_read", json!({})).await;
-    assert_eq!(profile, json!({ "name": "Ana" }));
+    let id = &family.owner.user.id;
+    assert_eq!(profile, json!({ "id": id, "name": "Ana" }));
     let new = json!({ "list_id": list, "tasks": [{
         "title": "Dentist", "due_on": "2027-01-15", "due_time": "09:00", "duration_minutes": 30,
         "assigned_to": family.member.user.id,
@@ -180,7 +192,7 @@ async fn an_appointment_asks_for_the_time_zone_first() {
     let profile = client.ok("profile_update", zone).await;
     assert_eq!(
         profile,
-        json!({ "name": "Ana", "timezone": "Europe/Bucharest" })
+        json!({ "id": id, "name": "Ana", "timezone": "Europe/Bucharest" })
     );
     let task = client.ok("tasks_create", new).await["tasks"][0].clone();
     assert_eq!(task["starts_at"], "2027-01-15T09:00:00+02:00");
@@ -219,4 +231,76 @@ async fn members_are_only_ids_and_names_of_active_users() {
             { "id": family.member.user.id, "name": "Ion" },
         ] })
     );
+}
+
+#[tokio::test]
+async fn a_weekly_schedule_is_saved_once_and_read_for_a_week() {
+    let family = Family::new().await;
+    let list = new_list(&family, Private, &[]).await.id;
+    let client = Client::new(&family.app, &family.owner, "tasks:write").await;
+    let week = json!({ "from": "2027-01-04", "to": "2027-01-10" });
+    let refused = client.refused("agenda_read", week.clone()).await;
+    assert!(refused.contains("profile_update"), "{refused}");
+    let zone = json!({ "timezone": "Europe/Bucharest" });
+    client.ok("profile_update", zone).await;
+
+    // 2027-01-04 is a Monday.
+    let schedule = json!({ "list_id": list, "tasks": [
+        { "title": "Gym", "due_on": "2027-01-04", "due_time": "18:00", "duration_minutes": 90,
+          "repeat": { "every": "weekly", "weekdays": ["wed", "mon"] } },
+        { "title": "Take out the trash", "due_on": "2027-01-05", "repeat": { "every": "weekly" } },
+        { "title": "Reading", "due_on": "2027-01-04", "due_time": "08:00",
+          "repeat": { "every": "daily", "until": "2027-01-05" } },
+    ] });
+    let first = client.ok("tasks_create", schedule.clone()).await;
+    let gym = &first["tasks"][0];
+    let rule = json!({ "every": "weekly", "weekdays": ["mon", "wed"] });
+    assert_eq!(gym["repeat"], rule);
+    let trash = &first["tasks"][1];
+    assert_eq!(trash["repeat"]["weekdays"], json!(["tue"]));
+    // The same plan in other words is still the same.
+    let mut again = schedule;
+    again["tasks"][1]["repeat"]["weekdays"] = json!(["tue"]);
+    let second = client.ok("tasks_create", again).await;
+    for (one, other) in first["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(second["tasks"].as_array().unwrap())
+    {
+        assert_eq!(other["already_existed"], true);
+        assert_eq!(one["id"], other["id"]);
+    }
+
+    let skip = json!({ "occurrences": [{ "task_id": gym["id"], "occurs_on": "2027-01-06" }],
+                       "state": "skipped" });
+    let skipped = client.ok("occurrences_update", skip).await;
+    assert_eq!(skipped["occurrences"][0]["title"], "Gym");
+    let reader = Client::new(&family.app, &family.owner, "tasks:read").await;
+    let agenda = reader.ok("agenda_read", week).await;
+    let entries = agenda["entries"].as_array().unwrap();
+    let seen: Vec<_> = entries
+        .iter()
+        .map(|entry| json!([entry["weekday"], entry["title"], entry["state"]]))
+        .collect();
+    let expected = json!([
+        ["mon", "Reading", "open"],
+        ["mon", "Gym", "open"],
+        ["tue", "Take out the trash", "open"],
+        ["tue", "Reading", "open"],
+        ["wed", "Gym", "skipped"],
+    ]);
+    assert_eq!(json!(seen), expected);
+    assert_eq!(entries[1]["starts_at"], "2027-01-04T18:00:00+02:00");
+    assert_eq!(entries[1]["ends_at"], "2027-01-04T19:30:00+02:00");
+    assert_eq!(entries[4]["occurs_on"], "2027-01-06");
+    assert_eq!(agenda["timezone"], "Europe/Bucharest");
+    assert_eq!(agenda["truncated"], false);
+
+    let whole = client.refused("tasks_complete", json!({ "ids": [gym["id"]] }));
+    let whole = whole.await;
+    assert!(whole.contains("occurrences_update"), "{whole}");
+    let clear = json!({ "id": gym["id"], "expected_version": 1, "clear": ["repeat"] });
+    let once = client.ok("tasks_update", clear).await;
+    assert!(once.get("repeat").is_none(), "{once}");
 }

@@ -1,22 +1,37 @@
 //! When a task is due: a date, or a date and a time in the time zone of the user who set the time.
+//! It can repeat from that date on.
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
+use chrono::{NaiveDate, NaiveTime};
 use chrono_tz::Tz;
+use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
 use super::{
     Error, Result, input,
-    model::{Field, TaskUpdate},
+    model::{Field, Repeat, TaskUpdate},
 };
 
-const DATE: &str = "%Y-%m-%d";
-const TIME: &str = "%H:%M";
+pub const DATE: &str = "%Y-%m-%d";
+pub const TIME: &str = "%H:%M";
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Schedule {
     pub due_on: Option<String>,
     pub due_time: Option<String>,
     pub timezone: Option<String>,
     pub duration_minutes: Option<i64>,
+    pub repeat: Option<Repeat>,
+}
+
+impl FromRow<'_, SqliteRow> for Schedule {
+    fn from_row(row: &SqliteRow) -> sqlx::Result<Self> {
+        Ok(Self {
+            due_on: row.try_get("due_on")?,
+            due_time: row.try_get("due_time")?,
+            timezone: row.try_get("timezone")?,
+            duration_minutes: row.try_get("duration_minutes")?,
+            repeat: Repeat::from_row(row)?,
+        })
+    }
 }
 
 impl Schedule {
@@ -45,6 +60,12 @@ impl Schedule {
         if let Some(minutes) = update.duration_minutes {
             new.duration_minutes = Some(input::duration(minutes)?);
         }
+        if clears(Field::Repeat) {
+            new.repeat = None;
+        }
+        if let Some(repeat) = &update.repeat {
+            new.repeat = Some(repeat.checked()?);
+        }
         if new != *self {
             new.check()?;
         }
@@ -55,7 +76,14 @@ impl Schedule {
         let problem = match (&self.due_on, &self.due_time) {
             (None, Some(_)) => "A time needs a date too.",
             (_, None) if self.duration_minutes.is_some() => "A duration needs a time too.",
-            (_, Some(_)) if self.starts_at().is_none() => {
+            (None, _) if self.repeat.is_some() => "A task that repeats needs a date too.",
+            _ if self.ends_before_it_starts() => {
+                "The last day of the repetition cannot be before the date of the task."
+            }
+            _ if self.repeat.is_some() && self.first_day().is_none() => {
+                "With these weekdays, the task never comes until the last day of the repetition."
+            }
+            (_, Some(_)) if self.repeat.is_none() && self.is_skipped_by_clocks() => {
                 "This time does not exist on that day: the clocks skip it when they go forward."
             }
             _ => return Ok(()),
@@ -63,15 +91,30 @@ impl Schedule {
         Err(Error::Invalid(problem))
     }
 
-    /// The exact moment, for a task with a time.
-    pub fn starts_at(&self) -> Option<DateTime<Tz>> {
-        let day = NaiveDate::parse_from_str(self.due_on.as_ref()?, DATE).ok()?;
-        let time = NaiveTime::parse_from_str(self.due_time.as_ref()?, TIME).ok()?;
-        let timezone: Tz = self.timezone.as_ref()?.parse().ok()?;
-        let local = NaiveDateTime::new(day, time);
-        // A time that comes twice, when the clocks go back, means the first one.
-        timezone.from_local_datetime(&local).earliest()
+    fn ends_before_it_starts(&self) -> bool {
+        let until = self
+            .repeat
+            .as_ref()
+            .and_then(|repeat| repeat.until.as_ref());
+        until.is_some_and(|until| Some(until) < self.due_on.as_ref())
     }
+
+    /// With the weekdays of a weekly task written out, so that equal schedules compare as equal.
+    pub fn explicit(&self) -> Self {
+        let mut new = self.clone();
+        if let (Some(repeat), Some(first)) = (&mut new.repeat, self.due_day()) {
+            repeat.weekdays = repeat.weekly_on(first);
+        }
+        new
+    }
+
+    pub fn due_day(&self) -> Option<NaiveDate> {
+        parse_date(self.due_on.as_ref()?)
+    }
+}
+
+pub fn parse_date(date: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(date, DATE).ok()
 }
 
 // chrono also reads other forms, like `2026-1-5`, which would not compare correctly as text.
