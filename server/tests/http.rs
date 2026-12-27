@@ -4,7 +4,7 @@ use axum::{
     http::{StatusCode, header},
     response::Response,
 };
-use common::TestApp;
+use common::{HTTPS, TestApp};
 
 async fn get(path: &str) -> Response {
     TestApp::without_users(&[]).await.get(path, "").await
@@ -38,5 +38,18 @@ async fn every_response_has_security_headers() {
         );
         assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
         assert_eq!(headers[header::REFERRER_POLICY], "same-origin");
+    }
+}
+
+#[tokio::test]
+async fn only_https_addresses_ask_browsers_to_stay_on_https() {
+    let secure = TestApp::without_users(HTTPS).await;
+    for path in ["/", "/healthz", "/static/no", "/no"] {
+        let response = secure.get(path, "").await;
+        let policy = &response.headers()[header::STRICT_TRANSPORT_SECURITY];
+        assert_eq!(policy, "max-age=31536000", "{path}");
+        let plain = get(path).await;
+        let headers = plain.headers();
+        assert!(!headers.contains_key(header::STRICT_TRANSPORT_SECURITY));
     }
 }

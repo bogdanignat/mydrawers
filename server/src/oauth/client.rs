@@ -5,7 +5,7 @@ use crate::{
     AppState,
     auth::input::MAX_NAME,
     db::{self, now},
-    repo::oauth_clients::{self, Client},
+    repo::oauth_clients::{self, Client, ClientKind},
 };
 
 /// For so long a document is not read again.
@@ -14,6 +14,8 @@ const FRESH: i64 = 24 * 60 * 60;
 const USABLE: i64 = 7 * 24 * 60 * 60;
 /// Clients that nobody has approved are forgotten after this time.
 pub const UNUSED_LIFETIME: i64 = 7 * 24 * 60 * 60;
+/// Clients with a document that nobody has approved yet.
+const MAX_UNUSED: i64 = 100;
 
 /// Can make a request to the address in `client_id`, so call it only for a signed-in user.
 pub async fn find(state: &AppState, client_id: &str) -> Result<Client, Refusal> {
@@ -32,6 +34,9 @@ pub async fn find(state: &AppState, client_id: &str) -> Result<Client, Refusal> 
             let client = document::parse(client_id, &body).ok_or(unknown)?;
             let mut tx = db::begin_write(&state.db).await?;
             oauth_clients::delete_unused(&mut *tx, now() - UNUSED_LIFETIME).await?;
+            if saved.is_none() {
+                oauth_clients::trim_unused(&mut *tx, ClientKind::Cimd, MAX_UNUSED - 1).await?;
+            }
             oauth_clients::save(&mut *tx, &client).await?;
             tx.commit().await?;
             Ok(client)

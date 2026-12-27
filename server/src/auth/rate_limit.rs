@@ -11,8 +11,9 @@ const PER_IP: i64 = 20;
 const PER_EMAIL: i64 = 50;
 const GOOGLE_STARTS_PER_IP: i64 = 30;
 /// Longer than `WINDOW`, so rows are kept for this long.
-const REGISTRATION_WINDOW: i64 = 60 * 60;
+const LONG_WINDOW: i64 = 60 * 60;
 const REGISTRATIONS_PER_IP: i64 = 10;
+const VERIFICATIONS_PER_USER: i64 = 20;
 
 pub enum Reservation {
     /// Carries the id that `forgive` needs.
@@ -40,7 +41,15 @@ pub async fn reserve_google_start(db: &SqlitePool, ip: &str) -> sqlx::Result<Res
 pub async fn reserve_registration(db: &SqlitePool, ip: &str) -> sqlx::Result<Reservation> {
     let key = format!("register:{ip}");
     let limits = [REGISTRATIONS_PER_IP; 3];
-    reserve_within(db, &key, &key, REGISTRATION_WINDOW, limits).await
+    reserve_within(db, &key, &key, LONG_WINDOW, limits).await
+}
+
+/// Every verification of a webhook sends a request to an address that the app has chosen; also counted
+/// apart.
+pub async fn reserve_verification(db: &SqlitePool, user_id: &str) -> sqlx::Result<Reservation> {
+    let key = format!("webhook:{user_id}");
+    let limits = [VERIFICATIONS_PER_USER; 3];
+    reserve_within(db, &key, &key, LONG_WINDOW, limits).await
 }
 
 /// The limits are per email and address together, per address and per email.
@@ -53,7 +62,7 @@ async fn reserve_within(
 ) -> sqlx::Result<Reservation> {
     let mut tx = db::begin_write(db).await?;
     let now = now();
-    login_attempts::delete_until(&mut *tx, now - REGISTRATION_WINDOW).await?;
+    login_attempts::delete_until(&mut *tx, now - LONG_WINDOW).await?;
 
     let usage = login_attempts::usage(&mut *tx, email, ip, now - window).await?;
     let retry_after = [

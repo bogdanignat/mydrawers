@@ -3,7 +3,7 @@
 
 use anyhow::Context;
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use super::{
     access,
@@ -42,8 +42,13 @@ pub async fn redeem_code(
     redirect_uri: Option<&str>,
 ) -> Result<Tokens, OauthError> {
     let hash = token_hash(code.expose());
+    // Anyone can send anything here, so only a code that exists is worth the write lock.
+    if oauth_codes::find(db, &hash).await?.is_none() {
+        require_known(db, client_id).await?;
+        return Err(INVALID_GRANT);
+    }
     let mut tx = db::begin_write(db).await?;
-    require_known(&mut tx, client_id).await?;
+    require_known(&mut *tx, client_id).await?;
     let Some(code) = oauth_codes::find(&mut *tx, &hash).await? else {
         return Err(INVALID_GRANT);
     };
@@ -73,8 +78,13 @@ pub async fn refresh(
     scope: Option<&str>,
 ) -> Result<Tokens, OauthError> {
     let hash = token_hash(token.expose());
+    // As for the codes.
+    if oauth_tokens::find_refresh(db, &hash).await?.is_none() {
+        require_known(db, client_id).await?;
+        return Err(INVALID_GRANT);
+    }
     let mut tx = db::begin_write(db).await?;
-    require_known(&mut tx, client_id).await?;
+    require_known(&mut *tx, client_id).await?;
     let old = oauth_tokens::find_refresh(&mut *tx, &hash).await?;
     let Some(old) = old.filter(|old| client_id.is_none_or(|id| id == old.client_id)) else {
         return Err(INVALID_GRANT);
@@ -95,11 +105,11 @@ pub async fn refresh(
 
 /// A client that this server does not know has to introduce itself again; `invalid_client` tells it.
 async fn require_known(
-    tx: &mut SqliteConnection,
+    db: impl SqliteExecutor<'_>,
     client_id: Option<&str>,
 ) -> Result<(), OauthError> {
     match client_id {
-        Some(id) if oauth_clients::find(tx, id).await?.is_none() => {
+        Some(id) if oauth_clients::find(db, id).await?.is_none() => {
             Err(OauthError::Refused("invalid_client"))
         }
         _ => Ok(()),

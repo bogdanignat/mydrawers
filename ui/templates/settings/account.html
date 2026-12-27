@@ -19,7 +19,7 @@
   </section>
   <section class="space-y-4" aria-labelledby="password">
     <h2 class="text-xl font-semibold" id="password">Password</h2>
-    <p class="text-sm text-muted">{% if !methods.password %}You sign in only with Google. You can also set a password. {% endif %}Your other devices will be signed out.</p>
+    <p class="text-sm text-muted">{% if !methods.password %}You sign in only with Google. You can also set a password. {% endif %}Your other devices will be signed out and your AI apps will be disconnected; you will have to connect them again.{% if methods.google %} Signing in with Google will still work.{% endif %}</p>
     <form class="space-y-4" method="post" action="/account/password">
       {% if methods.password %}{{ ui::field("Current password", "current", "password", "current-password") }}{% endif %}
       {{ ui::field("New password", "new", "password", "new-password", hint="(at least 12 characters)") }}

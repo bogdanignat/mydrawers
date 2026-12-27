@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 
-FROM --platform=linux/amd64 debian:trixie-20261218-slim AS base
+FROM --platform=linux/amd64 debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS base
 
-FROM --platform=linux/amd64 rust:1.100.1-slim-trixie AS toolchain
+FROM --platform=linux/amd64 rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS toolchain
 
 FROM base AS tailwind
 ADD --checksum=sha256:e47695cee3f0d90623a91f3939b08bdee610eb5ad99340adff9d4145b284d6cc --chmod=755 \

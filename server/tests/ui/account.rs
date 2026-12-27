@@ -1,6 +1,8 @@
 use axum::http::{StatusCode, header};
 
-use crate::common::{EMAIL, PASSWORD, TestApp, location, text};
+use mydrawers::{auth::mcp_token::authenticate, repo::oauth_grants};
+
+use crate::common::{EMAIL, PASSWORD, TestApp, location, mcp::token, text};
 
 const NEW: &str = "a new long password";
 const PATH: &str = "/account/password";
@@ -31,6 +33,51 @@ async fn new_password_ends_the_other_sessions() {
     let old = app.login(EMAIL, PASSWORD).await;
     assert_eq!(old.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(app.login(EMAIL, NEW).await.status(), StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn new_password_disconnects_the_apps_but_not_google() {
+    let app = TestApp::new().await;
+    let (db, user) = (&app.state.db, &app.user_id);
+    let session = app.session().await;
+    app.execute("UPDATE users SET google_sub = 'google-ana'")
+        .await;
+    let personal = token(db, user, "notes:read").await;
+    app.execute(
+        "INSERT INTO oauth_clients (client_id, kind, name, redirect_uris, created_at)
+         VALUES ('app', 'dcr', 'App', '[]', 0)",
+    )
+    .await;
+    let grant = oauth_grants::insert(db, user, "app", "App", "notes:read").await;
+    grant.unwrap();
+    let grants = "SELECT COUNT(*) FROM oauth_grants WHERE revoked_at IS NULL";
+
+    change(&app, &session, "wrong password", NEW).await;
+    assert!(authenticate(db, &personal).await.unwrap().is_some());
+    assert_eq!(app.number(grants).await, 1);
+    change(&app, &session, PASSWORD, NEW).await;
+    assert!(authenticate(db, &personal).await.unwrap().is_none());
+    assert_eq!(app.number(grants).await, 0);
+    let linked = "SELECT COUNT(google_sub) FROM users";
+    assert_eq!(app.number(linked).await, 1);
+}
+
+#[tokio::test]
+async fn only_the_first_password_needs_a_recent_sign_in() {
+    let app = TestApp::new().await;
+    let session = app.session().await;
+    app.execute("UPDATE sessions SET created_at = created_at - 900")
+        .await;
+    let changed = change(&app, &session, PASSWORD, NEW).await;
+    assert_eq!(changed.status(), StatusCode::SEE_OTHER);
+
+    app.execute("UPDATE users SET password_hash = NULL, google_sub = 'google-ana'")
+        .await;
+    let refused = app.post_as(&session, PATH, &[("new", NEW)]).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(text(refused).await.contains("Sign out, sign in again"));
+    let passwords = "SELECT COUNT(password_hash) FROM users";
+    assert_eq!(app.number(passwords).await, 0);
 }
 
 #[tokio::test]
@@ -127,4 +174,20 @@ async fn password_that_changes_meanwhile_stays() {
         assert_eq!(app.number(newer).await, 1, "{prepare}");
         assert!(is_signed_in(&app, &elsewhere).await);
     }
+}
+
+#[tokio::test]
+async fn session_that_ends_meanwhile_changes_nothing() {
+    let app = TestApp::new().await;
+    let [here, elsewhere] = [app.session().await, app.session().await];
+    app.execute(
+        "CREATE TRIGGER meanwhile AFTER INSERT ON login_attempts BEGIN
+             DELETE FROM sessions WHERE rowid = (SELECT MIN(rowid) FROM sessions);
+         END",
+    )
+    .await;
+    let refused = change(&app, &here, PASSWORD, NEW).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(!is_signed_in(&app, &here).await);
+    assert!(is_signed_in(&app, &elsewhere).await);
 }

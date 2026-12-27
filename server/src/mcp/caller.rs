@@ -7,7 +7,7 @@ use sqlx::SqlitePool;
 use super::internal_error;
 use crate::{
     auth::{
-        bearer::{self, Identity},
+        bearer::{self, ConnectedApp, Identity},
         scopes::{Access, Scopes},
     },
     config::Module,
@@ -20,7 +20,7 @@ use crate::{
 pub struct Caller {
     pub actor: Actor,
     /// The connected app, unless he uses a personal token.
-    pub grant_id: Option<String>,
+    pub app: Option<ConnectedApp>,
     scopes: Scopes,
     /// He may write in every enabled module.
     writes_everything: bool,
@@ -37,7 +37,7 @@ impl Caller {
                 kind: ActorKind::Mcp,
                 label: identity.label,
             },
-            grant_id: identity.grant_id,
+            app: identity.app,
             writes_everything: !scopes.is_empty() && scopes == everything,
             scopes,
         }
@@ -149,7 +149,7 @@ mod tests {
             user,
             scopes: Scopes::parse(scopes).unwrap(),
             label: String::new(),
-            grant_id: None,
+            app: None,
         };
         Caller::new(identity, enabled)
     }

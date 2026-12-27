@@ -12,7 +12,7 @@ use rmcp::serde_json::{Value, json};
 
 use crate::{
     common::{log::Log, mcp::Client},
-    helpers::{Setup, URL, connect, secret, status},
+    helpers::{Setup, URL, connect, connect_client, secret, status},
 };
 
 /// A valid request with one part replaced.
@@ -124,6 +124,64 @@ async fn others_have_their_own_subscriptions() {
 }
 
 #[tokio::test]
+async fn another_app_of_the_user_cannot_touch_a_subscription() {
+    let setup = Setup::new().await;
+    let mine = setup.subscribe().await.id;
+    let client = "INSERT INTO oauth_clients (client_id, kind, name, redirect_uris, created_at)
+        VALUES ('other', 'dcr', 'Other', '[]', 0)";
+    setup.family.app.execute(client).await;
+    let member = &setup.family.member;
+    let other = connect_client(&setup.family, member, "other", "tasks:read").await;
+    let other = setup.client(&other);
+    let ended = other.request("events/unsubscribe", request("", Value::Null));
+    assert_eq!(ended.await["result"], json!({}));
+    assert_eq!(setup.subscriptions().await, 1);
+    let with_its_secret = request("/delivery/secret", json!(secret(2)));
+    let theirs = other.request("events/subscribe", with_its_secret).await;
+    assert!(theirs["result"]["id"].is_string(), "{theirs}");
+    assert_ne!(theirs["result"]["id"], mine);
+    let replaced = "SELECT COUNT(*) FROM event_subscriptions WHERE old_secret IS NOT NULL";
+    assert_eq!(setup.family.app.number(replaced).await, 0);
+    assert_eq!(setup.subscriptions().await, 2);
+}
+
+#[tokio::test]
+async fn an_app_that_is_connected_again_keeps_its_subscription() {
+    let setup = Setup::new().await;
+    let before = setup.subscribe().await.id;
+    let again = connect(&setup.family, &setup.family.member, "tasks:read").await;
+    let subscribed = setup.client(&again);
+    let subscribed = subscribed.request("events/subscribe", request("", Value::Null));
+    assert_eq!(subscribed.await["result"]["id"], before);
+    assert_eq!(setup.subscriptions().await, 1);
+}
+
+#[tokio::test]
+async fn a_user_can_ask_for_twenty_verifications_an_hour() {
+    let setup = Setup::new().await;
+    setup.receiver.answer_challenges(Some(status(404)));
+    let ion = setup.client(&setup.ion);
+    let subscribe = async |client: &Client<'_>| {
+        let refused = client.request("events/subscribe", request("", Value::Null));
+        refused.await["error"].clone()
+    };
+    for _ in 0..20 {
+        assert_eq!(subscribe(&ion).await["data"]["reason"], "http_4xx");
+    }
+    let limited = subscribe(&ion).await;
+    assert_eq!(limited["code"], -32015, "{limited}");
+    assert_eq!(limited["data"]["reason"], "rate_limited");
+    assert_eq!(setup.receiver.challenges().len(), 20);
+
+    let maria = connect(&setup.family, &setup.family.admin, "tasks:read").await;
+    let maria = subscribe(&setup.client(&maria)).await;
+    assert_eq!(maria["data"]["reason"], "http_4xx");
+    let hour = "UPDATE login_attempts SET created_at = created_at - 3600";
+    setup.family.app.execute(hour).await;
+    assert_eq!(subscribe(&ion).await["data"]["reason"], "http_4xx");
+}
+
+#[tokio::test]
 async fn invalid_requests_get_the_right_error_and_send_nothing() {
     let setup = Setup::new().await;
     let ion = setup.client(&setup.ion);
@@ -166,5 +224,8 @@ async fn a_user_has_at_most_twenty_subscriptions() {
     assert!(subscribe(3).await["result"].is_object());
     let expire = "UPDATE event_subscriptions SET expires_at = 1 WHERE url LIKE '%/7'";
     setup.family.app.execute(expire).await;
+    // The twenty verifications of this hour are used up.
+    let hour = "UPDATE login_attempts SET created_at = created_at - 3600";
+    setup.family.app.execute(hour).await;
     assert!(subscribe(20).await["result"].is_object());
 }

@@ -137,6 +137,7 @@ impl Setup {
         subscriptions::App {
             user_id: &self.family.member.user.id,
             grant_id: &self.ion.grant_id,
+            client_id: "app",
         }
     }
 
@@ -182,8 +183,12 @@ impl Setup {
 
 /// As if the user had approved the app, with tokens that outlive every test.
 pub async fn connect(family: &Family, actor: &Actor, scopes: &str) -> App {
+    connect_client(family, actor, "app", scopes).await
+}
+
+pub async fn connect_client(family: &Family, actor: &Actor, client: &str, scopes: &str) -> App {
     let db = family.db();
-    let grant = oauth_grants::insert(db, &actor.user.id, "app", "App", scopes).await;
+    let grant = oauth_grants::insert(db, &actor.user.id, client, "App", scopes).await;
     let grant_id = grant.unwrap();
     let token = format!("mda_{grant_id}");
     for (kind, text) in [(TokenKind::Access, &token), (TokenKind::Refresh, &grant_id)] {

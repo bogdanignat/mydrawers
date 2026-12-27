@@ -5,11 +5,12 @@ use sqlx::SqlitePool;
 use super::{
     input, password,
     rate_limit::{self, Reservation},
+    session,
 };
 use crate::{
     db,
     repo::{
-        sessions,
+        mcp_tokens, oauth_grants, sessions,
         users::{self, User},
     },
     secret::{Secret, token_hash},
@@ -21,8 +22,9 @@ pub enum Outcome {
     Limited { retry_after: i64 },
 }
 
-/// Ends the user's sessions, except the one with the token `session`. Who signs in only with Google
-/// has no `current` password, and sets the first one.
+/// Ends whatever else can act for the user: the sessions, except the one with the token `session`, the
+/// personal tokens and the connected apps. A linked Google account stays. Who signs in only with Google
+/// has no `current` password, and sets the first one shortly after signing in.
 pub async fn change_password(
     db: &SqlitePool,
     user: &User,
@@ -35,6 +37,9 @@ pub async fn change_password(
         return Ok(Outcome::Rejected(error));
     }
     let stored_hash = users::password_hash(db, &user.id).await?;
+    if stored_hash.is_none() && !session::is_recent(db, session).await? {
+        return Ok(Outcome::Rejected(session::SIGN_IN_AGAIN));
+    }
     // The same limit as at sign-in: a stolen session must not help to guess the password, nor keep the
     // server busy with hashing.
     let attempt = match rate_limit::reserve(db, &user.email, ip).await? {
@@ -47,11 +52,15 @@ pub async fn change_password(
     let new_hash = password::hash(new.expose()).await?;
 
     let mut tx = db::begin_write(db).await?;
-    if !users::replace_password(&mut *tx, &user.id, stored_hash.as_deref(), &new_hash).await? {
+    if !session::is_still(&mut tx, Some(session), &user.id).await?
+        || !users::replace_password(&mut *tx, &user.id, stored_hash.as_deref(), &new_hash).await?
+    {
         let error = "Your account has changed in the meantime. Please try again.";
         return Ok(Outcome::Rejected(error));
     }
     sessions::delete_others(&mut *tx, &user.id, token_hash(session)).await?;
+    mcp_tokens::revoke_all(&mut *tx, &user.id).await?;
+    oauth_grants::revoke_all(&mut *tx, &user.id).await?;
     rate_limit::forgive(&mut tx, &user.email, ip, attempt).await?;
     tx.commit().await?;
     Ok(Outcome::Changed)

@@ -24,8 +24,16 @@ pub struct Identity {
     pub scopes: Scopes,
     /// The name the user gave to the token, or the name of the connected app.
     pub label: String,
-    /// The connected app, unless the token is a personal one.
-    pub grant_id: Option<String>,
+    /// `None` for a personal token.
+    pub app: Option<ConnectedApp>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConnectedApp {
+    /// New each time the user connects the app.
+    pub grant_id: String,
+    /// Always the same.
+    pub client_id: String,
 }
 
 /// The only place that accepts tokens, whatever their kind. `None` if the token is not valid.
@@ -38,7 +46,7 @@ pub async fn identify(db: &SqlitePool, token: &str) -> sqlx::Result<Option<Ident
         user,
         scopes,
         label,
-        grant_id: None,
+        app: None,
     }))
 }
 

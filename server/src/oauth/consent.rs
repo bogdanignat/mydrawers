@@ -148,11 +148,7 @@ fn page(
         app_name: &client.name,
         app_host: app_url.and_then(|url| url.host_str().map(str::to_owned)),
         redirect_host: redirect.host_str().unwrap_or_default(),
-        local_only: client
-            .redirect_uris
-            .0
-            .iter()
-            .all(|uri| redirect_uri::is_local(uri)),
+        local_only: redirect_uri::is_local(&authorization.redirect_uri),
         access: access::fields(&authorization.wanted, chosen),
         error: error.map(|(_, message)| message),
     })?;

@@ -14,6 +14,7 @@ pub enum TokenKind {
 #[derive(sqlx::FromRow)]
 pub struct ActiveAccess {
     pub grant_id: String,
+    pub client_id: String,
     pub client_name: String,
     pub scopes: String,
     /// Of the grant.
@@ -60,7 +61,7 @@ pub async fn find_access(
 ) -> sqlx::Result<Option<ActiveAccess>> {
     sqlx::query_as(
         "SELECT oauth_tokens.grant_id, oauth_tokens.scopes,
-                oauth_grants.client_name, oauth_grants.last_used_at,
+                oauth_grants.client_id, oauth_grants.client_name, oauth_grants.last_used_at,
                 users.id, users.email, users.name, users.role
          FROM oauth_tokens
          JOIN oauth_grants ON oauth_grants.id = oauth_tokens.grant_id

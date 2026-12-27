@@ -2,11 +2,25 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
-use mydrawers::{auth::bearer, db::now, oauth::grants::list_grants, secret::token_hash};
+use mydrawers::{
+    auth::bearer,
+    db::{begin_write, now},
+    oauth::grants::list_grants,
+    secret::token_hash,
+};
 use serde_json::{Value, json};
-use tokio::task::JoinSet;
+use tokio::{
+    task::JoinSet,
+    time::{pause, resume},
+};
 
-use crate::connection::{Connection, VERIFIER, pair, parameter};
+use crate::{
+    common::{
+        TestApp,
+        slow::{response, send_headers},
+    },
+    connection::{Connection, DCR, VERIFIER, pair, parameter},
+};
 
 fn assert_refused((status, body): (StatusCode, Value), error: &str) {
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -125,6 +139,22 @@ async fn unreadable_exchange_leaves_the_code() {
     // What the client may leave out, and what it may add.
     let changes = [("client_id", ""), ("redirect_uri", ""), ("audience", "x")];
     assert_eq!(connection.redeem(&code, &changes).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn unknown_secrets_never_wait_for_the_write_lock() {
+    let connection = Connection::new().await;
+    let _lock = begin_write(&connection.app.state.db).await.unwrap();
+    for (client_id, error) in [("", "invalid_grant"), ("unknown", "invalid_client")] {
+        let client = ("client_id", client_id);
+        assert_refused(connection.redeem("unknown", &[client]).await, error);
+        let fields = [
+            ("grant_type", "refresh_token"),
+            ("refresh_token", "mdf_unknown"),
+            client,
+        ];
+        assert_refused(connection.token(&fields).await, error);
+    }
 }
 
 #[tokio::test]
@@ -348,4 +378,25 @@ async fn revoked_grants_are_cleaned_up_with_their_codes_and_tokens() {
     assert_refused(connection.refresh(&refresh).await, "invalid_grant");
     assert!(connection.is_accepted(&kept).await);
     assert!(connection.is_accepted(&pair(&tokens).0).await);
+}
+
+#[tokio::test]
+async fn form_that_does_not_arrive_is_given_up() {
+    let app = TestApp::with(DCR).await;
+    for path in ["/oauth/token", "/oauth/revoke", "/oauth/register"] {
+        let headers = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost:8080\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n"
+        );
+        let stream = send_headers(&app, &headers, 100).await;
+        // From now on the clock jumps to the next timer whenever there is nothing else to do.
+        pause();
+        let refused = response(stream).await;
+        assert!(refused.starts_with("HTTP/1.1 400 "), "{refused}");
+        assert!(
+            refused.ends_with(r#"{"error":"invalid_request"}"#),
+            "{refused}"
+        );
+        resume();
+    }
 }

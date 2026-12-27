@@ -18,12 +18,13 @@ mod token;
 
 use axum::{
     Router,
-    extract::DefaultBodyLimit,
+    extract::{Request, State},
     middleware,
     routing::{get, post},
 };
 
-use crate::{AppState, FORM_LIMIT, config::Config, security};
+use self::error::{INVALID_REQUEST, OauthError};
+use crate::{AppState, FORM_LIMIT, body, config::Config, security};
 
 /// For the clients themselves, without the session cookie.
 pub fn routes(config: &Config) -> Router<AppState> {
@@ -34,7 +35,7 @@ pub fn routes(config: &Config) -> Router<AppState> {
         router = router.route("/oauth/register", post(register::register));
     }
     router
-        .route_layer(DefaultBodyLimit::max(FORM_LIMIT))
+        .route_layer(middleware::map_request(read_form))
         .route_layer(middleware::map_response(security::forbid_storing))
         .route(
             "/.well-known/oauth-protected-resource",
@@ -48,6 +49,12 @@ pub fn routes(config: &Config) -> Router<AppState> {
             "/.well-known/oauth-authorization-server",
             get(metadata::server),
         )
+}
+
+/// Anyone can send these, so a client that never finishes must not keep its connection.
+async fn read_form(request: Request) -> Result<Request, OauthError> {
+    let read = body::read(State(FORM_LIMIT), request).await;
+    read.map_err(|_| INVALID_REQUEST)
 }
 
 /// The consent page, for the user's browser.

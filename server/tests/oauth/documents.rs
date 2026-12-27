@@ -93,3 +93,26 @@ async fn tokens_never_need_the_document() {
     assert_eq!(connection.refresh(refresh).await.0, StatusCode::OK);
     assert_eq!(documents.reads().len(), 1);
 }
+
+#[tokio::test]
+async fn oldest_unused_document_makes_room_for_a_new_one() {
+    let (connection, documents) = with_documents().await;
+    let app = &connection.app;
+    // The approved one is older than all others, and registered clients are not counted.
+    app.execute(
+        "WITH RECURSIVE n (i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 101)
+         INSERT INTO oauth_clients (client_id, kind, name, redirect_uris, created_at, fetched_at,
+                                    last_used_at)
+         SELECT 'client-' || i, iif(i = 101, 'dcr', 'cimd'), 'App', '[]', unixepoch() - 2000 + i,
+                iif(i = 101, NULL, unixepoch()), iif(i = 0, 1, NULL) FROM n",
+    )
+    .await;
+    documents.answer(Ok(document(ID, "App")));
+    assert_eq!(connection.show(&[]).await.status(), StatusCode::OK);
+    let clients = "SELECT COUNT(*) FROM oauth_clients";
+    assert_eq!(app.number(clients).await, 102);
+    let oldest = "SELECT COUNT(*) FROM oauth_clients WHERE client_id = 'client-1'";
+    assert_eq!(app.number(oldest).await, 0);
+    let approved = "SELECT COUNT(*) FROM oauth_clients WHERE client_id = 'client-0'";
+    assert_eq!(app.number(approved).await, 1);
+}
