@@ -1,9 +1,13 @@
 //! Commands for whoever has access to the server itself; they also work while it is running.
 
-use anyhow::{anyhow, ensure};
+use std::io::Write;
+
+use anyhow::{Context, anyhow, ensure};
+use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 use crate::{
     auth::{input, password},
+    backup,
     config::Config,
     db,
     repo::{login_attempts, mcp_tokens, oauth_grants, sessions, users},
@@ -32,4 +36,18 @@ pub async fn reset_password(config: &Config, email: &str) -> anyhow::Result<Secr
     tx.commit().await?;
     db.close().await;
     Ok(new_password)
+}
+
+/// Writes a copy of the whole database to `output`, and nothing else.
+pub async fn backup(config: &Config, output: &mut impl Write) -> anyhow::Result<()> {
+    let path = &config.database_path;
+    ensure!(path.exists(), "there is no database at {}", path.display());
+    // Not `db::open`, which can migrate the database and, when it closes, run a checkpoint.
+    let options = SqliteConnectOptions::new().filename(path).read_only(true);
+    let db = SqlitePool::connect_with(options)
+        .await
+        .with_context(|| format!("cannot open the database {}", path.display()))?;
+    backup::write(&db, output).await?;
+    db.close().await;
+    Ok(())
 }

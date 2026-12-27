@@ -13,7 +13,7 @@
 {% block body %}
 <a class="sr-only z-20 rounded-md bg-surface focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:px-4 focus:py-3" href="#main">Skip to content</a>
 <header class="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-canvas px-4 py-2 lg:h-14">
-  {% if shell.has_notes %}
+  {% if shell.has_notes || shell.has_tasks %}
   <button class="-ms-2 inline-flex size-11 items-center justify-center rounded-md hover:bg-hover lg:hidden" type="button" command="show-modal" commandfor="sidebar" popovertarget="sidebar" aria-label="Open the menu">{{ icons::icon("menu") }}</button>
   {% endif %}
   <a class="inline-flex min-h-11 items-center font-semibold tracking-tight lg:w-56 lg:px-3" href="/">mydrawers</a>
@@ -38,15 +38,19 @@
 </header>
 
 <div class="lg:flex">
-  {% if shell.has_notes %}
+  {% if shell.has_notes || shell.has_tasks %}
   {# A modal dialog on a phone, and always there on a wide screen. Older browsers ignore `command` and open it as a popover. #}
   <dialog class="group fixed inset-0 h-dvh max-h-none w-full max-w-none bg-transparent text-ink backdrop:bg-scrim open:flex lg:not-open:sticky lg:not-open:top-14 lg:not-open:block lg:not-open:h-[calc(100dvh-3.5rem)] lg:not-open:w-64 lg:not-open:shrink-0" id="sidebar" popover aria-label="Menu">
   <nav class="h-full w-72 max-w-[85vw] shrink-0 overflow-y-auto border-e border-line bg-canvas p-3 lg:group-not-open:w-full lg:group-not-open:max-w-none" aria-label="Main">
     <button class="ms-auto flex size-11 items-center justify-center rounded-md hover:bg-hover lg:group-not-open:hidden" type="button" command="close" commandfor="sidebar" popovertarget="sidebar" popovertargetaction="hide" aria-label="Close the menu">{{ icons::icon("close") }}</button>
     <ul>
+      {% if shell.has_notes %}
       {{ nav_link("/", "All notes", "note") }}
       {{ nav_link("/?shared=1", "Shared", "shared") }}
+      {% endif %}
+      {% if shell.has_tasks %}{{ nav_link("/lists", "Lists", "list") }}{% endif %}
     </ul>
+    {% if shell.has_notes %}
     <h2 class="mt-5 px-3 pb-1 text-sm font-medium text-muted">Folders</h2>
     <ul>
       {% for folder in shell.folders %}
@@ -64,8 +68,8 @@
     {% endif %}
     <ul class="mt-5 border-t border-line pt-3">
       {{ nav_link("/trash", "Trash", "trash") }}
-      {{ nav_link("/export", "Export all (.zip)", "download") }}
     </ul>
+    {% endif %}
     <ul class="mt-5 border-t border-line pt-3">
       {{ nav_link("/connect", "Connect AI", "connect") }}
       {% if shell.is_admin %}{{ nav_link("/family", "Family", "family") }}{% endif %}

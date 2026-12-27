@@ -86,7 +86,7 @@ pub async fn show(
         let history = [(history_header(&headers), uri.to_string())];
         return Ok((status, history, page).into_response());
     }
-    let mut shell = Shell::load(&state.db, &actor, "").await?;
+    let mut shell = Shell::open(&state, &actor.user, "").await?;
     shell.search = results.query.clone();
     Ok((status, render(&SearchPage { shell, results })?).into_response())
 }

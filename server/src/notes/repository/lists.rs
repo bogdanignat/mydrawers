@@ -5,7 +5,7 @@ use sqlx::SqliteExecutor;
 use super::{info, visible};
 use crate::notes::{
     cursor::Cursor,
-    model::{Note, NoteFilter, NoteInfo, TagCount},
+    model::{NoteFilter, NoteInfo, TagCount},
     search::{MARK_END, MARK_START},
 };
 
@@ -102,32 +102,6 @@ pub async fn matching(
     .bind(MARK_START.to_string())
     .bind(MARK_END.to_string())
     .bind(limit)
-    .fetch_all(db)
-    .await
-}
-
-/// The total size of the contents that `with_content` would load.
-pub async fn content_bytes(db: impl SqliteExecutor<'_>, user_id: &str) -> sqlx::Result<i64> {
-    sqlx::query_scalar(concat!(
-        "SELECT coalesce(SUM(octet_length(notes.content_md)), 0)
-         FROM notes WHERE notes.deleted_at IS NULL AND ",
-        visible!()
-    ))
-    .bind(user_id)
-    .fetch_one(db)
-    .await
-}
-
-/// The oldest first.
-pub async fn with_content(db: impl SqliteExecutor<'_>, user_id: &str) -> sqlx::Result<Vec<Note>> {
-    sqlx::query_as(concat!(
-        "SELECT notes.content_md, notes.shared_from_version, ",
-        info!(),
-        " FROM notes WHERE notes.deleted_at IS NULL AND ",
-        visible!(),
-        " ORDER BY notes.id"
-    ))
-    .bind(user_id)
     .fetch_all(db)
     .await
 }

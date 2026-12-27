@@ -18,7 +18,7 @@ enum Command {
     Mcp,
     /// Exit with 0 if the local server answers on /healthz
     Healthcheck,
-    /// Manage accounts
+    /// Manage accounts and make backups
     #[command(subcommand)]
     Admin(AdminCommand),
 }
@@ -31,6 +31,8 @@ enum AdminCommand {
         #[arg(long)]
         email: String,
     },
+    /// Write a copy of the whole database to stdout, also while the server is running
+    Backup,
 }
 
 #[tokio::main]
@@ -52,6 +54,9 @@ async fn main() -> anyhow::Result<()> {
         Command::Admin(AdminCommand::ResetPassword { email }) => {
             let password = admin::reset_password(&config, &email).await?;
             println!("{}", password.expose());
+        }
+        Command::Admin(AdminCommand::Backup) => {
+            admin::backup(&config, &mut std::io::stdout()).await?;
         }
     }
     Ok(())

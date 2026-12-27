@@ -1,7 +1,4 @@
-use axum::{
-    body::to_bytes,
-    http::{StatusCode, header},
-};
+use axum::http::{StatusCode, header};
 use mydrawers::notes::model::Visibility;
 
 use crate::{common::text, site::Site};
@@ -31,23 +28,11 @@ async fn a_note_is_downloaded_as_a_markdown_file() {
 }
 
 #[tokio::test]
-async fn all_notes_are_exported_as_a_zip() {
+async fn there_is_no_export_of_all_notes() {
     let site = Site::new().await;
-    site.shared().await;
-    site.private().await;
-    let response = site.get("/export", &site.member).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let headers = response.headers();
-    assert_eq!(headers[header::CONTENT_TYPE], "application/zip");
-    assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
-    assert_eq!(
-        headers[header::CONTENT_DISPOSITION],
-        "attachment; filename=\"mydrawers.zip\"; filename*=UTF-8''mydrawers.zip"
-    );
-    let archive = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    assert!(archive.starts_with(b"PK"));
-    let contains = |name: &[u8]| archive.windows(name.len()).any(|part| part == name);
-    assert!(contains(b"Shared/Recipe.md") && !contains(b"Diary"));
+    let response = site.get("/export", &site.owner).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(!site.page("/", &site.owner).await.contains("Export"));
 }
 
 #[tokio::test]

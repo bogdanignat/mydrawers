@@ -5,7 +5,7 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
 };
 
-use crate::notes;
+use crate::{notes, tasks};
 
 #[derive(Template)]
 #[template(path = "error.html")]
@@ -97,6 +97,19 @@ impl From<notes::Error> for AppError {
                 Self::Refused(StatusCode::UNPROCESSABLE_ENTITY, error.to_string())
             }
             Internal(error) => Self::Internal(error),
+        }
+    }
+}
+
+/// The pages of tasks only read, so only these refusals have a meaning here.
+impl From<tasks::Error> for AppError {
+    fn from(error: tasks::Error) -> Self {
+        use tasks::Error::*;
+        match error {
+            ListNotFound | TaskNotFound => Self::NotFound,
+            Forbidden => Self::Forbidden,
+            Internal(error) => Self::Internal(error),
+            other => Self::Internal(other.into()),
         }
     }
 }

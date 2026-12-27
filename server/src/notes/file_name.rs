@@ -1,61 +1,22 @@
-//! Names of exported files that are safe to extract on any system.
-
-use std::collections::HashMap;
-
-use super::input::fold;
+//! Names of downloaded files that are safe on any system.
 
 const MAX_CHARS: usize = 100;
 /// File systems allow 255 bytes.
 const MAX_BYTES: usize = 240;
 const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
 
-/// One file or directory name made from a title, `extension` included.
+/// A file name made from a title, `extension` included.
 pub fn clean(title: &str, extension: &str) -> String {
-    numbered(&stem(title), 1, extension)
-}
-
-/// Gives every path in an archive only once, also on systems that ignore the case of names.
-#[derive(Default)]
-pub struct Paths {
-    /// The last number given to each path.
-    taken: HashMap<String, usize>,
-}
-
-impl Paths {
-    /// `directory` is empty or ends with a slash.
-    pub fn claim(&mut self, directory: &str, title: &str, extension: &str) -> String {
-        let stem = stem(title);
-        let path = |number| format!("{directory}{}", numbered(&stem, number, extension));
-        let first = fold(&path(1));
-        let mut number = self.taken.get(&first).copied().unwrap_or(0);
-        loop {
-            number += 1;
-            let path = path(number);
-            let key = fold(&path);
-            if !self.taken.contains_key(&key) {
-                self.taken.insert(key, 1);
-                self.taken.insert(first, number);
-                return path;
-            }
-        }
-    }
-}
-
-fn numbered(stem: &str, number: usize, extension: &str) -> String {
-    let suffix = match number {
-        1 => extension.to_owned(),
-        _ => format!(" ({number}){extension}"),
-    };
     let mut name = String::new();
-    for character in stem.chars().take(MAX_CHARS - suffix.len()) {
-        if name.len() + character.len_utf8() + suffix.len() > MAX_BYTES {
+    for character in stem(title).chars().take(MAX_CHARS - extension.len()) {
+        if name.len() + character.len_utf8() + extension.len() > MAX_BYTES {
             break;
         }
         name.push(character);
     }
     // Windows drops these at the end of a name.
     name.truncate(name.trim_end_matches(['.', ' ']).len());
-    name += &suffix;
+    name += extension;
     // Only now, because the cut can leave just the device from a longer title.
     match is_reserved(&name) {
         true => format!("_{name}"),
@@ -119,14 +80,9 @@ mod tests {
     }
 
     #[test]
-    fn long_names_are_cut_together_with_their_number() {
-        let mut paths = Paths::default();
-        let title = "a".repeat(200);
-        for ending in ["aaaa.md", "aaaa (2).md"] {
-            let name = paths.claim("", &title, ".md");
-            assert_eq!(name.len(), MAX_CHARS);
-            assert!(name.ends_with(ending), "{name}");
-        }
+    fn long_names_are_cut() {
+        let name = clean(&"a".repeat(200), ".md");
+        assert_eq!(name, format!("{}.md", "a".repeat(MAX_CHARS - 3)));
         let name = clean(&"🎄".repeat(200), ".md");
         assert!(name.len() <= MAX_BYTES && name.ends_with("🎄.md"));
         // The cut leaves a dot at the end.
@@ -135,17 +91,5 @@ mod tests {
         // Or a device name.
         let title = format!("con{}x", " ".repeat(196));
         assert_eq!(clean(&title, ".md"), "_con.md");
-        assert_eq!(Paths::default().claim("Work/", &title, ""), "Work/_con");
-    }
-
-    #[test]
-    fn repeated_paths_are_numbered_per_directory() {
-        let mut paths = Paths::default();
-        let mut claim = |directory, title| paths.claim(directory, title, ".md");
-        assert_eq!(claim("", "Notă (2)"), "Notă (2).md");
-        assert_eq!(claim("", "Notă"), "Notă.md");
-        assert_eq!(claim("", "NOTĂ"), "NOTĂ (3).md");
-        assert_eq!(claim("", "nota\u{306}"), "nota\u{306} (4).md");
-        assert_eq!(claim("Work/", "Notă"), "Work/Notă.md");
     }
 }

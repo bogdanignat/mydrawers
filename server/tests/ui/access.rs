@@ -25,7 +25,8 @@ async fn anonymous_visitors_are_sent_to_sign_in() {
         "/folders",
         "/folders/x",
         "/trash",
-        "/export",
+        "/lists",
+        "/lists/x",
     ] {
         pages.push(page.to_owned());
     }
@@ -152,7 +153,7 @@ async fn without_the_module_there_are_no_notes_pages() {
     let mut app = TestApp::new().await;
     Arc::get_mut(&mut app.state.config).unwrap().modules = vec![Module::Tasks];
     let cookie = app.session().await;
-    for path in ["/search?q=x", "/notes/new", "/folders", "/trash", "/export"] {
+    for path in ["/search?q=x", "/notes/new", "/folders", "/trash"] {
         let response = app.get(path, &cookie).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
     }

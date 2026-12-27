@@ -18,12 +18,13 @@ One Rust binary, one SQLite file, one container.
   `GOOGLE_CLIENT_SECRET`, parsed once at startup into a typed struct.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
 - `server/src/notes/`, `server/src/tasks/`: the modules, each with its access rules, services and
-  repository. `server/src/actor.rs`: what they share. Tasks have no web pages.
+  repository. `server/src/actor.rs`: what they share. The web pages of tasks only show them.
 - `server/src/tasks/inbox/`: what each user has to be told. Changes of lists and tasks write to it in their
   own transaction (`events.rs`); reminders are added when it is read (`collect`, safe to repeat).
 - `server/src/events/`: MCP Events. Tells connected apps about new inbox items through webhooks: subscriptions,
   signing, and a loop (`worker.rs`, started in `serve.rs`) over one tested `round.rs`. All state is in SQLite.
 - `server/src/outbound/`: the rules for requests to addresses that strangers have chosen.
+- `server/src/backup.rs`: copies of the whole database, for the tool `backup_create` and for `admin backup`.
 - `server/src/oauth/`: the OAuth authorization server for `/mcp` (metadata, clients, consent, tokens).
 - `server/src/security.rs`: security headers, applied to every response.
 - `server/src/pages/`: the web pages, on top of the services. `ui/templates/ui.html`: their shared components.
@@ -34,6 +35,7 @@ One Rust binary, one SQLite file, one container.
   a chat: `python3 -m http.server 8099 --bind 127.0.0.1 --directory ui/mcp-apps`, then open
   `http://127.0.0.1:8099/dev-host.html`.
 - `docker/`: entrypoint and Litestream config of the image. `docs/litestream.md`: backup and restore.
+  `docs/backup.md`: single copies.
 - `docs/assistant.md`: the guide for users. The page Connect AI has the short form of its steps.
 - `cloudflare/`: Worker that runs the image on Cloudflare Containers. `docs/cloudflare.md`: deploy steps.
 
@@ -55,6 +57,8 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/cloudflare:/wor
   sh -c 'npm ci && npm run check'
 # New random password for a user, printed once
 docker compose exec mydrawers mydrawers admin reset-password --email <email>
+# Copy of the whole database, on stdout
+(umask 077 && docker compose exec -T mydrawers mydrawers admin backup > copy.db)
 ```
 
 ## Rules
@@ -65,7 +69,7 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
   `if config.modules.contains(...)`; an unknown module name stops the startup.
 - No important state in memory: the container can be stopped at any time and scaled to zero.
 - SQL lives only in repositories (`server/src/repo/`, `server/src/notes/repository/`,
-  `server/src/tasks/repository/`) and migrations.
+  `server/src/tasks/repository/`) and migrations; `VACUUM INTO` is in `backup.rs`.
   Transactions that write start with `db::begin_write`; in `notes` and `tasks`, those of a user start with
   `actor::begin_write`, which reads his rights again: use the actor it returns. A released migration is
   never edited; add a new one.
@@ -74,8 +78,9 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
 - MCP (`server/src/mcp/`) only translates between clients and the services. Tokens become an
   identity only in `auth::bearer::identify`, scopes are checked only in `Caller::may`, for tools and
   resources: a tool without `read_only_hint = true` needs `write` on its module, declared in
-  `mcp::tools::by_module`. The only exception is `events::access`: webhooks are sent without a token, so before
-  each one it reads again what the connected app may do.
+  `mcp::tools::by_module`. A tool without a module works on the whole server: only an admin may use it, with write
+  on all enabled modules (`Caller::may_use`). The only exception is `events::access`: webhooks are sent without a
+  token, so before each one it reads again what the connected app may do.
 - What events send has only ids, kinds and times, never titles or names, and the log never has the secret or
   the full address of a webhook.
 - Scopes are `<module>:read` and `<module>:write` (`auth/scopes.rs`). `write` includes `read` only in the

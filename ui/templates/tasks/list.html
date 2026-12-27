@@ -1,0 +1,37 @@
+{% extends "shell.html" %}
+{% import "notes/macros.html" as notes %}
+{% import "tasks/macros.html" as tasks %}
+
+{% block title %}{{ list.name }} · mydrawers{% endblock %}
+
+{% block content %}
+<header class="space-y-3">
+  {{ ui::heading(list.name) }}
+  <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
+    {{ notes::owner(list, shell.user_id) }}
+    <span>{{ tasks::open_tasks(list.open_tasks) }}</span>
+  </p>
+</header>
+{% if !open.is_empty() %}
+<ul class="divide-y divide-line rounded-xl border border-line bg-surface" aria-label="Open tasks">
+  {% for task in open %}{{ tasks::row(task) }}{% endfor %}
+</ul>
+{% else if done.is_empty() %}
+{{ tasks::from_the_app("There are no tasks here. Tasks are added from your AI app.") }}
+{% endif %}
+{% if !done.is_empty() %}
+<section class="space-y-2" aria-labelledby="done">
+  <h2 class="text-sm font-medium text-muted" id="done">Done</h2>
+  <ul class="divide-y divide-line rounded-xl border border-line">
+    {% for task in done %}{{ tasks::row(task) }}{% endfor %}
+  </ul>
+  {% if more_done %}<p class="text-sm text-muted">Only the {{ done.len() }} most recently changed are shown.</p>{% endif %}
+</section>
+{% endif %}
+{% if newest.is_some() || older.is_some() %}
+<nav class="flex justify-between gap-3" aria-label="Pages">
+  {% if let Some(url) = newest %}{{ ui::link(url, "Newest tasks") }}{% endif %}
+  {% if let Some(url) = older %}<span class="ms-auto">{{ ui::link(url, "Older tasks") }}</span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

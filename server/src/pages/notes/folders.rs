@@ -66,7 +66,7 @@ pub async fn list(
     WebActor(actor): WebActor,
 ) -> Result<Response, AppError> {
     render(&FoldersPage {
-        shell: Shell::load(&state.db, &actor, PATH).await?,
+        shell: Shell::open(&state, &actor.user, PATH).await?,
         form: CreateForm::default(),
         error: None,
     })
@@ -82,7 +82,7 @@ pub async fn create(
         Ok(_) => Ok(Redirect::to(PATH).into_response()),
         Err(Error::Invalid(error)) => {
             let page = render(&FoldersPage {
-                shell: Shell::load(&state.db, &actor, PATH).await?,
+                shell: Shell::open(&state, &actor.user, PATH).await?,
                 form,
                 error: Some(error),
             })?;
@@ -154,7 +154,7 @@ async fn page(
     id: &str,
     error: Option<&'static str>,
 ) -> Result<Response, AppError> {
-    let shell = Shell::load(&state.db, actor, PATH).await?;
+    let shell = Shell::open(state, &actor.user, PATH).await?;
     let folder = shell.folders.iter().find(|folder| folder.id == id);
     let folder = folder.ok_or(AppError::NotFound)?;
     render(&FolderPage {

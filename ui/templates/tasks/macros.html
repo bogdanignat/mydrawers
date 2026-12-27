@@ -1,0 +1,23 @@
+{% import "ui.html" as ui %}
+
+{% macro open_tasks(count) -%}
+{% match count %}{% when 0 %}No open tasks{% when 1 %}1 open task{% when _ %}{{ count }} open tasks{% endmatch %}
+{%- endmacro %}
+
+{% macro from_the_app(message) %}
+<div class="py-10 text-center text-muted">
+  <p>{{ message }}</p>
+  <p><a class="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-4" href="/connect">Connect AI</a></p>
+</div>
+{% endmacro %}
+
+{% macro row(task) %}
+<li class="flex flex-wrap gap-x-3 gap-y-1 px-4 py-3 text-sm wrap-anywhere text-muted">
+  <p class="w-full text-base font-medium text-ink">{{ task.content.title }}</p>
+  {% if !task.content.details.is_empty() %}<p class="w-full whitespace-pre-wrap text-ink">{{ task.content.details }}</p>{% endif %}
+  {% if let Some(due) = crate::pages::lists::due(task.content) %}<span>{{ due }}</span>{% endif %}
+  {% if let Some(repeats) = crate::pages::lists::repeats(task.content) %}<span>{{ repeats }}</span>{% endif %}
+  {% if let Some(name) = task.assignee_name %}<span>Assigned to {{ name }}</span>{% endif %}
+  {% if let Some(at) = task.completed_at %}<span>Done{% if let Some(name) = task.completed_by_name %} by {{ name }}{% endif %}, {{ ui::time(at) }}</span>{% endif %}
+</li>
+{% endmacro %}

@@ -2,6 +2,7 @@ pub mod actor;
 pub mod admin;
 mod assets;
 pub mod auth;
+mod backup;
 mod body;
 pub mod config;
 pub mod db;
@@ -73,9 +74,14 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         ),
         false => (Router::new().route("/", get(pages::home)), Router::new()),
     };
+    let lists = match state.config.modules.contains(&Module::Tasks) {
+        true => pages::lists::routes(),
+        false => Router::new(),
+    };
     Router::new()
         .merge(google)
         .merge(notes)
+        .merge(lists)
         .route("/account", get(pages::account::show))
         .route("/account/name", post(pages::account::rename))
         .route("/account/password", post(pages::account::change_password))
