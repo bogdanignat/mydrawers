@@ -6,7 +6,7 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{repeat::Repeat, summary::TaskSummary};
+use super::{reminder::Reminder, repeat::Repeat, summary::TaskSummary};
 use crate::{
     mcp::{caller::Caller, server::Server, tools::Failure},
     tasks::{
@@ -34,6 +34,9 @@ struct NewTask {
     duration_minutes: Option<i64>,
     /// Needs due_on, the first day from which the task repeats.
     repeat: Option<Repeat>,
+    /// Needs due_on. Only if the user asked for a reminder or agreed to one: ask him or propose it, do
+    /// not add it on your own.
+    reminder: Option<Reminder>,
     /// Id from members_list. In a private list, only its owner.
     assigned_to: Option<String>,
 }
@@ -47,6 +50,7 @@ impl From<NewTask> for TaskUpdate {
             due_time: task.due_time,
             duration_minutes: task.duration_minutes,
             repeat: task.repeat.map(Into::into),
+            reminder: task.reminder.map(Into::into),
             assigned_to: task.assigned_to,
             clear: Vec::new(),
         }
@@ -65,7 +69,7 @@ struct CreateTasks {
 #[derive(Serialize, JsonSchema)]
 struct CreatedTask {
     /// True if a task with this title and exactly the same date, time, duration and repetition was
-    /// already open in the list. It is returned as it was, and nothing was added.
+    /// already open in the list. It is returned as it was, also its reminder, and nothing was added.
     already_existed: bool,
     #[serde(flatten)]
     task: TaskSummary,

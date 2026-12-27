@@ -5,6 +5,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 use super::{
     Error, Result,
     access::{self, Operation},
+    inbox::events,
     input,
     model::{Actor, List, ListUpdate, TaskUpdate, Visibility},
     repository::{changes, lists},
@@ -35,6 +36,9 @@ pub async fn create(
         service::add(&mut tx, actor, &list, items.collect(), "items").await?;
     }
     let created = access::find_list(&mut *tx, actor, &id).await?;
+    if visibility == Visibility::Shared {
+        events::list_shared(&mut tx, actor, &created).await?;
+    }
     tx.commit().await?;
     Ok(created)
 }
@@ -96,8 +100,12 @@ pub async fn set_visibility(
     }
     let list = List { visibility, ..list };
     let version = lists::save(&mut *tx, actor, &list).await?;
-    if visibility == Visibility::Private {
-        changes::unassign_others(&mut *tx, actor, &list).await?;
+    match visibility {
+        Visibility::Shared => events::list_shared(&mut tx, actor, &list).await?,
+        Visibility::Private => {
+            changes::unassign_others(&mut *tx, actor, &list).await?;
+            events::list_unshared(&mut tx, &list).await?;
+        }
     }
     tx.commit().await?;
     Ok(version)

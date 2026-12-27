@@ -2,8 +2,10 @@
 
 pub mod agenda;
 pub mod changes;
+pub mod inbox;
 pub mod lists;
 pub mod occurrences;
+pub mod reminders;
 pub mod tasks;
 
 /// What a user can see: his own lists and the shared ones, with all their tasks.

@@ -4,7 +4,9 @@
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{
-    Error, Result, access, input,
+    Error, Result, access,
+    inbox::events,
+    input,
     model::{Actor, Task},
     repository::changes,
     service::{DELETED, check_limit},
@@ -59,8 +61,9 @@ async fn change_one(
         _ => return Ok(task),
     }
     changes::bump_version(&mut *tx, id, actor).await?;
-    if matches!(change, Change::Reopen | Change::Restore) {
-        check_limit(&mut *tx, &task.list_id).await?;
+    match change {
+        Change::Reopen | Change::Restore => check_limit(&mut *tx, &task.list_id).await?,
+        Change::Complete | Change::Trash => events::task_closed(&mut *tx, id).await?,
     }
     access::find_task(tx, actor, id).await
 }

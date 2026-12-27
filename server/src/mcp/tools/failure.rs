@@ -40,6 +40,7 @@ fn tasks_advice(error: &tasks::Error) -> String {
     let advice = match error {
         ListNotFound => " Use lists_list to find the right id.",
         TaskNotFound => " Use tasks_list to find the right id.",
+        InboxItemNotFound => " Use inbox_read to see what is still there.",
         Forbidden => {
             " Only the owner of a list can rename or share it. An admin can also archive a shared \
              list or make it private."

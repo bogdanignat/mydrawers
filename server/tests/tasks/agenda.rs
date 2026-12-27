@@ -13,7 +13,7 @@ use mydrawers::tasks::{
 
 use crate::{
     common::family::Family,
-    helpers::{add, daily, dated, mark, new_list, outcome, titled, weekly},
+    helpers::{add, assigned, daily, dated, mark, new_list, outcome, titled, weekly},
 };
 
 /// Monday, 10:00 in Bucharest.
@@ -48,13 +48,6 @@ async fn in_zone(family: &Family, actor: &Actor, zone: &str) {
 fn titles(entries: &[Entry]) -> Vec<&str> {
     let titles = entries.iter().map(|one| one.task.content.title.as_str());
     titles.collect()
-}
-
-fn assigned(new: TaskUpdate, actor: &Actor) -> TaskUpdate {
-    TaskUpdate {
-        assigned_to: Some(actor.user.id.clone()),
-        ..new
-    }
 }
 
 #[tokio::test]

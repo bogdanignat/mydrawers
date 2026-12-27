@@ -6,8 +6,9 @@ use crate::{
     helpers::{new_list, open},
 };
 
-const READ_TOOLS: [&str; 5] = [
+const READ_TOOLS: [&str; 6] = [
     "agenda_read",
+    "inbox_read",
     "lists_list",
     "members_list",
     "profile_read",
@@ -60,6 +61,7 @@ async fn each_token_reaches_only_what_it_allows() {
     let mut calls = changes(&list, &task);
     calls.push(("lists_create", json!({ "name": "x" })));
     calls.push(("profile_update", json!({ "timezone": "Europe/Bucharest" })));
+    calls.push(("inbox_acknowledge", json!({ "ids": ["x"] })));
 
     let reader = Client::new(&family.app, &family.owner, "tasks:read").await;
     assert_eq!(sorted(reader.tool_names().await), READ_TOOLS);
@@ -85,7 +87,7 @@ async fn every_tool_is_fully_described() {
     let client = Client::new(&family.app, &family.owner, "tasks:write").await;
     let response = client.request("tools/list", json!({})).await;
     let tools = response["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 15);
+    assert_eq!(tools.len(), 17);
     for tool in tools {
         let hints = &tool["annotations"];
         let name = tool["name"].as_str().unwrap();
@@ -247,8 +249,10 @@ async fn a_weekly_schedule_is_saved_once_and_read_for_a_week() {
     // 2027-01-04 is a Monday.
     let schedule = json!({ "list_id": list, "tasks": [
         { "title": "Gym", "due_on": "2027-01-04", "due_time": "18:00", "duration_minutes": 90,
-          "repeat": { "every": "weekly", "weekdays": ["wed", "mon"] } },
-        { "title": "Take out the trash", "due_on": "2027-01-05", "repeat": { "every": "weekly" } },
+          "repeat": { "every": "weekly", "weekdays": ["wed", "mon"] },
+          "reminder": { "minutes_before": 60 } },
+        { "title": "Take out the trash", "due_on": "2027-01-05", "repeat": { "every": "weekly" },
+          "reminder": { "time": "19:30" } },
         { "title": "Reading", "due_on": "2027-01-04", "due_time": "08:00",
           "repeat": { "every": "daily", "until": "2027-01-05" } },
     ] });
@@ -258,8 +262,14 @@ async fn a_weekly_schedule_is_saved_once_and_read_for_a_week() {
     assert_eq!(gym["repeat"], rule);
     let trash = &first["tasks"][1];
     assert_eq!(trash["repeat"]["weekdays"], json!(["tue"]));
-    // The same plan in other words is still the same.
+    let reminders = json!([gym["reminder"], trash["reminder"]]);
+    assert_eq!(
+        reminders,
+        json!([{ "minutes_before": 60 }, { "time": "19:30" }])
+    );
+    // The same plan in other words, or with other reminders, is still the same.
     let mut again = schedule;
+    again["tasks"][0]["reminder"] = json!({ "minutes_before": 15 });
     again["tasks"][1]["repeat"]["weekdays"] = json!(["tue"]);
     let second = client.ok("tasks_create", again).await;
     for (one, other) in first["tasks"]
@@ -300,7 +310,13 @@ async fn a_weekly_schedule_is_saved_once_and_read_for_a_week() {
     let whole = client.refused("tasks_complete", json!({ "ids": [gym["id"]] }));
     let whole = whole.await;
     assert!(whole.contains("occurrences_update"), "{whole}");
-    let clear = json!({ "id": gym["id"], "expected_version": 1, "clear": ["repeat"] });
+    // The agenda is enough to change a task.
+    assert_eq!(entries[1]["reminder"], json!({ "minutes_before": 60 }));
+    assert!(entries[0].get("reminder").is_none(), "{}", entries[0]);
+    let version = &entries[1]["version"];
+    let clear = json!({ "id": gym["id"], "expected_version": version,
+                        "clear": ["repeat", "reminder"] });
     let once = client.ok("tasks_update", clear).await;
     assert!(once.get("repeat").is_none(), "{once}");
+    assert!(once.get("reminder").is_none(), "{once}");
 }

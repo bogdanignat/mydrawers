@@ -19,6 +19,8 @@ One Rust binary, one SQLite file, one container.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
 - `server/src/notes/`, `server/src/tasks/`: the modules, each with its access rules, services and
   repository. `server/src/actor.rs`: what they share. Tasks have no web pages.
+- `server/src/tasks/inbox/`: what each user has to be told. Changes of lists and tasks write to it in their
+  own transaction (`events.rs`); reminders are added when it is read (`collect`, safe to repeat).
 - `server/src/oauth/`: the OAuth authorization server for `/mcp` (metadata, clients, consent, tokens).
 - `server/src/security.rs`: security headers, applied to every response.
 - `server/src/pages/`: the web pages, on top of the services. `ui/templates/ui.html`: their shared components.

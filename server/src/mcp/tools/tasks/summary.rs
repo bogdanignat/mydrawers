@@ -3,7 +3,7 @@ use chrono_tz::Tz;
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 
-use super::repeat::Repeat;
+use super::{reminder::Reminder, repeat::Repeat};
 use crate::{
     mcp::tools::summary::{Visibility, iso_date},
     tasks::model::{self, Actor, List, Task},
@@ -127,6 +127,9 @@ pub struct TaskSummary {
     /// Missing if the task does not repeat.
     #[serde(skip_serializing_if = "Option::is_none")]
     repeat: Option<Repeat>,
+    /// Missing if the task has no reminder. A time is in the time zone of the task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reminder: Option<Reminder>,
     /// Who takes care of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     assigned_to: Option<Person>,
@@ -165,6 +168,7 @@ impl From<Task> for TaskSummary {
             timezone: schedule.timezone,
             duration_minutes: schedule.duration_minutes,
             repeat: schedule.repeat.map(|repeat| Repeat::new(repeat, first)),
+            reminder: schedule.reminder.map(Reminder::from),
             assigned_to: assignee.map(Person::from),
             completed_at: task.completed_at.map(iso_date),
             completed_by: task.completed_by_name,

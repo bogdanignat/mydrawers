@@ -28,7 +28,8 @@ CREATE TABLE tasks (
     -- activity starts.
     due_on TEXT,
     due_time TEXT,
-    -- Copied from the user who sets the time, so that a later change of his profile moves nothing.
+    -- Copied from the user who sets the time, also the one of a reminder, so that a later change of
+    -- his profile moves nothing.
     timezone TEXT,
     duration_minutes INTEGER CHECK (duration_minutes BETWEEN 1 AND 1440),
     -- `due_on` is the first day from which the task repeats, and `repeat_until` the last one.
@@ -36,6 +37,13 @@ CREATE TABLE tasks (
     -- As `mon,wed`, from Monday on. Without it, the weekday of `due_on`.
     repeat_weekdays TEXT,
     repeat_until TEXT,
+    -- At most one of them: how long before `due_time` or, for a task without a time, `HH:MM` on its
+    -- day.
+    reminder_minutes INTEGER CHECK (reminder_minutes BETWEEN 0 AND 1440),
+    reminder_time TEXT,
+    -- When the schedule or the reminder was last changed. What had already started then gets no
+    -- reminder.
+    reminder_since INTEGER,
     -- Who takes care of it. Gives no access and takes none away.
     assigned_to TEXT REFERENCES users (id) ON DELETE SET NULL,
     completed_at INTEGER,
@@ -48,7 +56,10 @@ CREATE TABLE tasks (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     CHECK (due_time IS NULL OR due_on IS NOT NULL),
-    CHECK ((due_time IS NULL) = (timezone IS NULL)),
+    CHECK ((due_time IS NULL AND reminder_time IS NULL) = (timezone IS NULL)),
+    CHECK (reminder_minutes IS NULL OR due_time IS NOT NULL),
+    CHECK (reminder_time IS NULL OR (due_on IS NOT NULL AND due_time IS NULL)),
+    CHECK ((reminder_minutes IS NULL AND reminder_time IS NULL) = (reminder_since IS NULL)),
     CHECK (duration_minutes IS NULL OR due_time IS NOT NULL),
     CHECK (completed_by IS NULL OR completed_at IS NOT NULL),
     CHECK (repeat_every IS NULL OR due_on IS NOT NULL),
@@ -60,6 +71,7 @@ CREATE INDEX tasks_list ON tasks (list_id, completed_at);
 CREATE INDEX tasks_recent ON tasks (updated_at, id);
 CREATE INDEX tasks_assigned ON tasks (assigned_to);
 CREATE INDEX tasks_completed_by ON tasks (completed_by);
+CREATE INDEX tasks_reminder ON tasks (due_on) WHERE reminder_since IS NOT NULL;
 
 -- The days of repeating tasks that were done or skipped. The other days are not stored.
 CREATE TABLE task_occurrences (

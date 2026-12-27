@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::{
     db::now,
-    tasks::model::{Actor, Content, List, Repeat},
+    tasks::model::{Actor, Content, List, Reminder, Repeat},
 };
 
 /// Version 1 of a task. Returns its id.
@@ -17,12 +17,15 @@ pub async fn insert(
 ) -> sqlx::Result<String> {
     let id = Uuid::now_v7().to_string();
     let repeat = content.schedule.repeat.as_ref();
+    let reminder = content.schedule.reminder.as_ref();
     sqlx::query(
         "INSERT INTO tasks
              (id, list_id, title, details, due_on, due_time, timezone, duration_minutes,
               repeat_every, repeat_weekdays, repeat_until, assigned_to, version,
-              last_actor_type, last_actor_id, last_actor_label, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1, ?13, ?14, ?15, ?16, ?16)",
+              last_actor_type, last_actor_id, last_actor_label, created_at, updated_at,
+              reminder_minutes, reminder_time, reminder_since)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1, ?13, ?14, ?15, ?16, ?16,
+                 ?17, ?18, ?19)",
     )
     .bind(&id)
     .bind(list_id)
@@ -40,6 +43,9 @@ pub async fn insert(
     .bind(&actor.user.id)
     .bind(&actor.label)
     .bind(now())
+    .bind(reminder.and_then(Reminder::minutes))
+    .bind(reminder.and_then(Reminder::time))
+    .bind(reminder.map(|_| now()))
     .execute(db)
     .await?;
     Ok(id)
@@ -66,16 +72,20 @@ pub async fn bump_version(
     Ok(())
 }
 
+/// `rescheduled`: the schedule or the reminder is another one, so the reminder counts from now on.
 pub async fn set_content(
     db: impl SqliteExecutor<'_>,
     id: &str,
     content: &Content,
+    rescheduled: bool,
 ) -> sqlx::Result<()> {
     let repeat = content.schedule.repeat.as_ref();
+    let reminder = content.schedule.reminder.as_ref();
     sqlx::query(
         "UPDATE tasks SET title = ?, details = ?, due_on = ?, due_time = ?, timezone = ?,
              duration_minutes = ?, repeat_every = ?, repeat_weekdays = ?, repeat_until = ?,
-             assigned_to = ?
+             reminder_minutes = ?, reminder_time = ?,
+             reminder_since = CASE WHEN ? THEN ? ELSE reminder_since END, assigned_to = ?
          WHERE id = ?",
     )
     .bind(&content.title)
@@ -87,6 +97,10 @@ pub async fn set_content(
     .bind(repeat.map(|repeat| repeat.every))
     .bind(repeat.and_then(Repeat::weekdays_text))
     .bind(repeat.and_then(|repeat| repeat.until.as_ref()))
+    .bind(reminder.and_then(Reminder::minutes))
+    .bind(reminder.and_then(Reminder::time))
+    .bind(rescheduled)
+    .bind(reminder.map(|_| now()))
     .bind(&content.assigned_to)
     .bind(id)
     .execute(db)

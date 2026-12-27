@@ -1,5 +1,5 @@
 //! When a task is due: a date, or a date and a time in the time zone of the user who set the time.
-//! It can repeat from that date on.
+//! It can repeat from that date on, and have a reminder.
 
 use chrono::{NaiveDate, NaiveTime};
 use chrono_tz::Tz;
@@ -7,7 +7,7 @@ use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
 use super::{
     Error, Result, input,
-    model::{Field, Repeat, TaskUpdate},
+    model::{Field, Reminder, Repeat, TaskUpdate},
 };
 
 pub const DATE: &str = "%Y-%m-%d";
@@ -20,6 +20,7 @@ pub struct Schedule {
     pub timezone: Option<String>,
     pub duration_minutes: Option<i64>,
     pub repeat: Option<Repeat>,
+    pub reminder: Option<Reminder>,
 }
 
 impl FromRow<'_, SqliteRow> for Schedule {
@@ -30,6 +31,7 @@ impl FromRow<'_, SqliteRow> for Schedule {
             timezone: row.try_get("timezone")?,
             duration_minutes: row.try_get("duration_minutes")?,
             repeat: Repeat::from_row(row)?,
+            reminder: Reminder::from_row(row)?,
         })
     }
 }
@@ -44,8 +46,11 @@ impl Schedule {
         }
         if clears(Field::Time) {
             new.due_time = None;
-            new.timezone = None;
             new.duration_minutes = None;
+            new.reminder = new.reminder.filter(|one| one.minutes().is_none());
+        }
+        if clears(Field::Reminder) {
+            new.reminder = None;
         }
         if clears(Field::Duration) {
             new.duration_minutes = None;
@@ -66,6 +71,13 @@ impl Schedule {
         if let Some(repeat) = &update.repeat {
             new.repeat = Some(repeat.checked()?);
         }
+        if let Some(reminder) = &update.reminder {
+            new.reminder = Some(reminder.checked()?);
+            if reminder.time().is_some() {
+                new.timezone = Some(timezone.ok_or(Error::NoTimezone)?.to_owned());
+            }
+        }
+        new.drop_unused_timezone();
         if new != *self {
             new.check()?;
         }
@@ -86,7 +98,10 @@ impl Schedule {
             (_, Some(_)) if self.repeat.is_none() && self.is_skipped_by_clocks() => {
                 "This time does not exist on that day: the clocks skip it when they go forward."
             }
-            _ => return Ok(()),
+            _ => match self.reminder_problem() {
+                Some(problem) => problem,
+                None => return Ok(()),
+            },
         };
         Err(Error::Invalid(problem))
     }
@@ -108,6 +123,22 @@ impl Schedule {
         new
     }
 
+    /// What tells it apart from other tasks with the same title: everything but the reminder.
+    pub fn activity(&self) -> Self {
+        let mut new = self.explicit();
+        new.reminder = None;
+        new.drop_unused_timezone();
+        new
+    }
+
+    /// Only a time needs one, of the task or of its reminder.
+    fn drop_unused_timezone(&mut self) {
+        let reminder_time = self.reminder.as_ref().and_then(Reminder::time);
+        if self.due_time.is_none() && reminder_time.is_none() {
+            self.timezone = None;
+        }
+    }
+
     pub fn due_day(&self) -> Option<NaiveDate> {
         parse_date(self.due_on.as_ref()?)
     }
@@ -126,7 +157,7 @@ pub fn date(raw: &str) -> Result<String> {
         .ok_or(Error::Invalid("A date must be a real day, as YYYY-MM-DD."))
 }
 
-fn time(raw: &str) -> Result<String> {
+pub fn time(raw: &str) -> Result<String> {
     let time = NaiveTime::parse_from_str(raw, TIME).ok();
     time.map(|time| time.format(TIME).to_string())
         .filter(|time| time == raw)

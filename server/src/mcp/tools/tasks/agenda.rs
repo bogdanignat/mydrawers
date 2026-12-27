@@ -8,6 +8,7 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 
 use super::{
+    reminder::Reminder,
     repeat::Weekday,
     summary::{Person, State, iso_moment},
 };
@@ -54,6 +55,9 @@ struct Entry {
     /// Missing if the task has no duration.
     #[serde(skip_serializing_if = "Option::is_none")]
     ends_at: Option<String>,
+    /// Missing if the task has no reminder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reminder: Option<Reminder>,
     /// Who takes care of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     assigned_to: Option<Person>,
@@ -64,6 +68,8 @@ struct Entry {
     /// when the task was set in another time zone.
     #[serde(skip_serializing_if = "Option::is_none")]
     occurs_on: Option<String>,
+    /// The version of the task, needed by tasks_update.
+    version: i64,
 }
 
 impl From<agenda::Entry> for Entry {
@@ -83,10 +89,12 @@ impl From<agenda::Entry> for Entry {
             weekday: entry.day.weekday().into(),
             starts_at: entry.starts_at.map(iso_moment),
             ends_at: entry.ends_at.map(iso_moment),
+            reminder: content.schedule.reminder.map(Reminder::from),
             assigned_to: assignee.map(Person::from),
             state: entry.state.into(),
             repeats,
             occurs_on: repeats.then(|| entry.occurs_on.to_string()),
+            version: task.version,
         }
     }
 }

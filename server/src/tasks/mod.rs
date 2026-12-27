@@ -5,11 +5,13 @@ pub mod access;
 pub mod agenda;
 mod calendar;
 mod content;
+pub mod inbox;
 mod input;
 pub mod lists;
 pub mod model;
 pub mod occurrences;
 pub mod people;
+mod reminder;
 mod repeat;
 mod repository;
 mod schedule;
@@ -26,6 +28,8 @@ pub enum Error {
     ListNotFound,
     #[error("This task does not exist.")]
     TaskNotFound,
+    #[error("This item of the inbox does not exist.")]
+    InboxItemNotFound,
     #[error("You are not allowed to do this.")]
     Forbidden,
     #[error("The {what} was changed in the meantime; its current version is {current_version}.")]

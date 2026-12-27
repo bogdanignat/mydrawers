@@ -19,6 +19,7 @@ macro_rules! select {
                 task_lists.archived_at IS NOT NULL AS list_archived, tasks.title, tasks.details,
                 tasks.due_on, tasks.due_time, tasks.timezone, tasks.duration_minutes,
                 tasks.repeat_every, tasks.repeat_weekdays, tasks.repeat_until,
+                tasks.reminder_minutes, tasks.reminder_time,
                 tasks.assigned_to,
                 (SELECT name FROM users WHERE users.id = tasks.assigned_to) AS assignee_name,
                 tasks.completed_at,
@@ -89,7 +90,7 @@ pub async fn open_schedules(
 ) -> sqlx::Result<Vec<Scheduled>> {
     sqlx::query_as(
         "SELECT id, title, due_on, due_time, timezone, duration_minutes, repeat_every,
-                repeat_weekdays, repeat_until
+                repeat_weekdays, repeat_until, reminder_minutes, reminder_time
          FROM tasks WHERE list_id = ? AND completed_at IS NULL AND deleted_at IS NULL",
     )
     .bind(list_id)

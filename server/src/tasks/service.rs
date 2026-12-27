@@ -7,6 +7,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 use super::{
     Error, Result, access,
     content::apply,
+    inbox::events,
     input,
     model::{Actor, Content, Created, List, Task, TaskFilter, TaskPage, TaskUpdate},
     repository::{changes, occurrences, tasks},
@@ -18,7 +19,8 @@ const MAX_PAGE: u32 = 100;
 const MAX_OPEN: i64 = 500;
 
 /// All or none. A task that is already open in the list, with the same title and schedule, is not
-/// added again, so repeating a call does not double a shopping list or a weekly plan.
+/// added again, whatever its reminder, so repeating a call does not double a shopping list or a
+/// weekly plan.
 pub async fn create(
     db: &SqlitePool,
     actor: &Actor,
@@ -44,13 +46,13 @@ pub(super) async fn add(
     let open = tasks::open_schedules(&mut *tx, &list.id).await?;
     let mut open: HashMap<_, _> = open
         .into_iter()
-        .map(|task| ((fold(&task.title), task.schedule.explicit()), task.id))
+        .map(|task| ((fold(&task.title), task.schedule.activity()), task.id))
         .collect();
     let mut created = Vec::with_capacity(new.len());
     for (index, new) in new.iter().enumerate() {
         let content = apply(&mut *tx, actor, list, &Content::default(), new).await;
         let content = content.map_err(|error| error.at(place, index))?;
-        let key = (fold(&content.title), content.schedule.explicit());
+        let key = (fold(&content.title), content.schedule.activity());
         let existing = open.get(&key).cloned();
         let existed = existing.is_some();
         let id = match existing {
@@ -58,6 +60,9 @@ pub(super) async fn add(
             None => changes::insert(&mut *tx, actor, &list.id, &content).await?,
         };
         let task = access::find_task(&mut *tx, actor, &id).await?;
+        if !existed {
+            events::task_assigned(&mut *tx, actor, &task).await?;
+        }
         created.push(Created { task, existed });
         open.insert(key, id);
     }
@@ -118,14 +123,16 @@ pub async fn update(
             "This task is done. It can repeat only after it is marked as not done.",
         ));
     }
-    changes::set_content(&mut *tx, id, &content).await?;
+    let rescheduled = content.schedule.explicit() != task.content.schedule.explicit();
+    changes::set_content(&mut *tx, id, &content, rescheduled).await?;
     if !repeats {
         occurrences::delete_all(&mut *tx, id).await?;
     }
     changes::bump_version(&mut *tx, id, actor).await?;
-    let task = access::find_task(&mut *tx, actor, id).await?;
+    let new = access::find_task(&mut *tx, actor, id).await?;
+    events::task_updated(&mut tx, actor, &task, &new, rescheduled).await?;
     tx.commit().await?;
-    Ok(task)
+    Ok(new)
 }
 
 pub(super) const DELETED: Error =

@@ -4,7 +4,9 @@
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{
-    Error, Result, access, input,
+    Error, Result, access,
+    inbox::events,
+    input,
     model::{Actor, Occurrence, State, Task},
     repository::occurrences,
     schedule::{date, parse_date},
@@ -52,7 +54,10 @@ async fn mark_one(
     }
     match state {
         State::Open => occurrences::delete(tx, &task.id, &occurs_on).await?,
-        _ => occurrences::save(tx, &task.id, &occurs_on, state, &actor.user.id).await?,
+        State::Done | State::Skipped => {
+            occurrences::save(&mut *tx, &task.id, &occurs_on, state, &actor.user.id).await?;
+            events::day_closed(tx, &task.id, &occurs_on).await?;
+        }
     }
     Ok(task)
 }
