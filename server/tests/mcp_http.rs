@@ -266,13 +266,16 @@ async fn without_the_notes_module_mcp_has_no_notes() {
     let token = token(&app.state.db, &app.user_id, scopes).await;
     let info = result(send(&app, &token, &initialize()).await).await;
     assert!(info["capabilities"]["resources"].is_null(), "{info}");
-    assert!(info["instructions"].is_null(), "{info}");
+    let instructions = info["instructions"].as_str().unwrap();
+    assert!(instructions.contains("lists_list"), "{info}");
+    assert!(!instructions.contains("notes_"), "{info}");
     let ask = async |method, params| {
         let response = send(&app, &token, &message(LEGACY, method, params)).await;
         from_str::<Value>(&text(response).await).unwrap()
     };
+    let tools = ask("tools/list", json!({})).await["result"]["tools"].to_string();
+    assert!(tools.contains("tasks_list") && !tools.contains("notes_"));
     for (method, list) in [
-        ("tools/list", "tools"),
         ("resources/list", "resources"),
         ("resources/templates/list", "resourceTemplates"),
     ] {

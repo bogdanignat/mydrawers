@@ -17,6 +17,8 @@ One Rust binary, one SQLite file, one container.
 - `server/src/config.rs`: all `MYDRAWERS_*` variables, `GOOGLE_CLIENT_ID` and
   `GOOGLE_CLIENT_SECRET`, parsed once at startup into a typed struct.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
+- `server/src/notes/`, `server/src/tasks/`: the modules, each with its access rules, services and
+  repository. `server/src/actor.rs`: what they share. Tasks have no web pages.
 - `server/src/oauth/`: the OAuth authorization server for `/mcp` (metadata, clients, consent, tokens).
 - `server/src/security.rs`: security headers, applied to every response.
 - `server/src/pages/`: the web pages, on top of the services. `ui/templates/ui.html`: their shared components.
@@ -56,12 +58,13 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
 - One application: no abstract core and no module registry. Optional parts are a plain
   `if config.modules.contains(...)`; an unknown module name stops the startup.
 - No important state in memory: the container can be stopped at any time and scaled to zero.
-- SQL lives only in repositories (`server/src/repo/`, `server/src/notes/repository/`) and migrations.
+- SQL lives only in repositories (`server/src/repo/`, `server/src/notes/repository/`,
+  `server/src/tasks/repository/`) and migrations.
   Transactions that write start with `db::begin_write`. A released migration is never edited; add a
   new one.
 - Routes that use the session cookie go in `browser_routes`, behind the CSRF check; the others go
   directly in `app`.
-- MCP (`server/src/mcp/`) only translates between clients and the notes service. Tokens become an
+- MCP (`server/src/mcp/`) only translates between clients and the services. Tokens become an
   identity only in `auth::bearer::identify`, scopes are checked only in `Caller::may`, for tools and
   resources: a tool without `read_only_hint = true` needs `write` on its module, declared in
   `mcp::tools::by_module`.
