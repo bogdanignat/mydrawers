@@ -12,6 +12,7 @@ use crate::{
     },
     config::Module,
     notes::model::{Actor, ActorKind},
+    repo::users::Role,
     secret::Secret,
 };
 
@@ -21,11 +22,15 @@ pub struct Caller {
     /// The connected app, unless he uses a personal token.
     pub grant_id: Option<String>,
     scopes: Scopes,
+    /// He may write in every enabled module.
+    writes_everything: bool,
 }
 
 impl Caller {
     /// A token keeps its scopes when a module is disabled, but cannot use them.
     fn new(identity: Identity, enabled: &[Module]) -> Self {
+        let everything = Scopes::to(enabled, Access::Write);
+        let scopes = identity.scopes.common(&everything);
         Self {
             actor: Actor {
                 user: identity.user,
@@ -33,7 +38,8 @@ impl Caller {
                 label: identity.label,
             },
             grant_id: identity.grant_id,
-            scopes: identity.scopes.common(&Scopes::to(enabled, Access::Write)),
+            writes_everything: !scopes.is_empty() && scopes == everything,
+            scopes,
         }
     }
 
@@ -42,12 +48,33 @@ impl Caller {
         self.scopes.allows(module, access)
     }
 
-    /// A tool needs the right to write in its module unless it is marked as read-only.
-    pub fn may_use(&self, module: Module, tool: &Tool) -> bool {
+    /// The whole server has the private data of all users in it, more than any scope gives access to.
+    fn may_use_server(&self) -> bool {
+        self.actor.user.role == Role::Admin && self.writes_everything
+    }
+
+    /// A tool needs the right to write in its module unless it is marked as read-only. Without a
+    /// module, it works on the whole server.
+    pub fn may_use(&self, module: Option<Module>, tool: &Tool) -> bool {
+        let Some(module) = module else {
+            return self.may_use_server();
+        };
         let annotations = tool.annotations.as_ref();
         match annotations.and_then(|annotations| annotations.read_only_hint) {
             Some(true) => self.may(module, Access::Read),
             _ => self.may(module, Access::Write),
+        }
+    }
+
+    /// Like `refusal`, for what `may_use` does not allow.
+    pub fn tool_refusal(&self, module: Option<Module>) -> String {
+        match module {
+            Some(module) => self.refusal(module),
+            None => {
+                "Only an admin can use this tool, with an access token that allows writing in all \
+                     modules. If the user is an admin, he has to connect with such a token."
+                    .to_owned()
+            }
         }
     }
 
@@ -106,10 +133,26 @@ impl CallerSource {
 
 #[cfg(test)]
 mod tests {
-    use rmcp::model::JsonObject;
+    use rmcp::model::{JsonObject, ToolAnnotations};
 
     use super::*;
-    use crate::repo::users::{Role, User};
+    use crate::repo::users::User;
+
+    fn caller(role: Role, scopes: &str, enabled: &[Module]) -> Caller {
+        let user = User {
+            id: String::new(),
+            email: String::new(),
+            name: String::new(),
+            role,
+        };
+        let identity = Identity {
+            user,
+            scopes: Scopes::parse(scopes).unwrap(),
+            label: String::new(),
+            grant_id: None,
+        };
+        Caller::new(identity, enabled)
+    }
 
     #[test]
     fn unmarked_tool_needs_the_right_to_write_in_its_enabled_module() {
@@ -120,20 +163,30 @@ mod tests {
             ("notes:read tasks:write", &Module::ALL, false),
             ("notes:write", &[Module::Tasks], false),
         ] {
-            let user = User {
-                id: String::new(),
-                email: String::new(),
-                name: String::new(),
-                role: Role::Admin,
-            };
-            let identity = Identity {
-                user,
-                scopes: Scopes::parse(scopes).unwrap(),
-                label: String::new(),
-                grant_id: None,
-            };
-            let caller = Caller::new(identity, enabled);
-            assert_eq!(caller.may_use(Module::Notes, &tool), allowed, "{scopes}");
+            let caller = caller(Role::Admin, scopes, enabled);
+            let may_use = caller.may_use(Some(Module::Notes), &tool);
+            assert_eq!(may_use, allowed, "{scopes}");
+        }
+    }
+
+    #[test]
+    fn tool_of_the_server_needs_an_admin_who_may_write_in_all_enabled_modules() {
+        // Marked as read-only, which must not make it available to more users.
+        let annotations = ToolAnnotations::new().read_only(true);
+        let tool = Tool::new("x", "x", JsonObject::new()).with_annotations(annotations);
+        let all = "notes:write tasks:write";
+        for (role, scopes, enabled, allowed) in [
+            (Role::Admin, all, &Module::ALL[..], true),
+            (Role::Admin, "tasks:write", &[Module::Tasks], true),
+            (Role::Admin, "notes:write", &[Module::Tasks], false),
+            (Role::Admin, "notes:write tasks:read", &Module::ALL, false),
+            (Role::Admin, "notes:write", &Module::ALL, false),
+            (Role::Admin, "", &Module::ALL, false),
+            (Role::Admin, "", &[], false),
+            (Role::Member, all, &Module::ALL, false),
+        ] {
+            let caller = caller(role, scopes, enabled);
+            assert_eq!(caller.may_use(None, &tool), allowed, "{role:?} {scopes}");
         }
     }
 }

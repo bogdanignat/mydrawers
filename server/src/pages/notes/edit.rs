@@ -38,7 +38,7 @@ struct EditPage {
 
 /// Typing in the search field must not replace a form with unsaved text.
 async fn shell(state: &AppState, actor: &Actor) -> notes::Result<Shell> {
-    let shell = Shell::load(&state.db, actor, "").await?;
+    let shell = Shell::open(state, &actor.user, "").await?;
     Ok(Shell {
         live_search: false,
         ..shell

@@ -4,7 +4,7 @@ A self-hosted app for the notes, tasks and lists of you and your family, made to
 
 Tell Claude or ChatGPT "save this recipe in my notes", "add milk to the shopping list" or "what do I have to do
 today?", and it reads and writes what lives on **your** server. A simple web page lets you work with the notes by
-hand.
+hand and see your lists.
 
 ![A note with a table and a checklist](docs/images/note.png)
 
@@ -14,7 +14,7 @@ hand.
 - **Private by default.** Nobody else sees a note until you share it, not even an admin.
 - **Nothing is lost by accident.** Every note has a history, deleted notes go to the trash, and an app that
   works with an old version of a note cannot overwrite the new one.
-- **Your data stays yours.** Notes are Markdown; download one, or all of them as a `.zip`.
+- **Your data stays yours.** Notes are Markdown, and each one can be downloaded.
 
 ## Quickstart
 
@@ -30,8 +30,8 @@ The log shows a **setup token**. Open <http://localhost:8080/setup>, enter it, a
 the first admin. Then invite your family from **Family**; there is no open registration.
 
 To choose the first account in advance, or to change anything else, copy `.env.example` to `.env`. Every
-setting is explained there. `MYDRAWERS_MODULES` chooses the modules, `notes` and `tasks`; tasks are used only
-from the AI chat, without a web page.
+setting is explained there. `MYDRAWERS_MODULES` chooses the modules, `notes` and `tasks`; the web
+pages only show the lists and their tasks, which are changed from the AI chat.
 
 ## Connect your AI
 
@@ -99,6 +99,15 @@ email address is not enough.
 
 Everything is in one file, in the Docker volume `data`. For a continuous copy to an S3-compatible bucket, which
 is also restored automatically on a new server, see [Backup and restore with Litestream](docs/litestream.md).
+
+For a single copy, also while the app is running:
+
+```sh
+(umask 077 && docker compose exec -T mydrawers mydrawers admin backup > copy.db)
+```
+
+An admin can also ask his AI app for a copy, which stays on the server. [Copies of the database](docs/backup.md)
+has the details.
 
 ## Everyday tasks
 

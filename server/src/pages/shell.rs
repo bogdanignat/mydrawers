@@ -1,19 +1,13 @@
 //! What signed-in users see around the content of every page.
 
-use sqlx::SqlitePool;
-
-use super::notes::{
+use super::{
     actor,
-    folder_tree::{self, FolderRow},
+    notes::folder_tree::{self, FolderRow},
 };
 use crate::{
     AppState,
     config::Module,
-    notes::{
-        self, folders,
-        model::{Actor, TagCount},
-        service,
-    },
+    notes::{self, folders, model::TagCount, service},
     repo::users::{Role, User},
 };
 
@@ -21,8 +15,9 @@ pub struct Shell {
     pub user_id: String,
     pub user_name: String,
     pub is_admin: bool,
-    /// The search and the sidebar are only for the Notes module.
+    /// The search, the folders and the tags are only for the Notes module.
     pub has_notes: bool,
+    pub has_tasks: bool,
     pub folders: Vec<FolderRow>,
     pub tags: Vec<TagCount>,
     /// The address of the sidebar link that leads to this page, if there is one.
@@ -33,35 +28,26 @@ pub struct Shell {
 }
 
 impl Shell {
-    /// For the pages that exist with or without the Notes module.
+    /// With the links of the modules that are on.
     pub async fn open(state: &AppState, user: &User, current: &str) -> notes::Result<Self> {
-        match state.config.modules.contains(&Module::Notes) {
-            true => Self::load(&state.db, &actor(user.clone()), current).await,
-            false => Ok(Self::without_notes(user)),
-        }
-    }
-
-    pub fn without_notes(user: &User) -> Self {
-        Self {
+        let modules = &state.config.modules;
+        let mut shell = Self {
             user_id: user.id.clone(),
             user_name: user.name.clone(),
             is_admin: user.role == Role::Admin,
-            has_notes: false,
+            has_notes: modules.contains(&Module::Notes),
+            has_tasks: modules.contains(&Module::Tasks),
             folders: Vec::new(),
             tags: Vec::new(),
-            current: String::new(),
+            current: current.to_owned(),
             search: String::new(),
             live_search: true,
+        };
+        if shell.has_notes {
+            let actor = actor(user.clone());
+            shell.folders = folder_tree::rows(&folders::list(&state.db, &actor).await?);
+            shell.tags = service::tags(&state.db, &actor).await?;
         }
-    }
-
-    pub async fn load(db: &SqlitePool, actor: &Actor, current: &str) -> notes::Result<Self> {
-        Ok(Self {
-            has_notes: true,
-            folders: folder_tree::rows(&folders::list(db, actor).await?),
-            tags: service::tags(db, actor).await?,
-            current: current.to_owned(),
-            ..Self::without_notes(&actor.user)
-        })
+        Ok(shell)
     }
 }

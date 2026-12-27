@@ -1,10 +1,13 @@
 //! No page may contain inline scripts or styles, neither its own nor someone's text.
 
 use axum::http::StatusCode;
-use mydrawers::notes::{
-    folders,
-    model::{Actor, NewNote, Visibility},
-    service, trash,
+use mydrawers::{
+    notes::{
+        folders,
+        model::{Actor, NewNote, Visibility},
+        service, trash,
+    },
+    tasks::{self, lists, model::TaskUpdate},
 };
 
 use crate::{
@@ -80,6 +83,17 @@ async fn hostile_text_is_shown_as_text_on_every_page() {
     let trashed = create(Visibility::Shared).await;
     trash::put(family.db(), &owner, &trashed).await.unwrap();
 
+    let list = lists::create(family.db(), &owner, HOSTILE, Visibility::Shared, Vec::new());
+    let list = list.await.unwrap().id;
+    let task = TaskUpdate {
+        title: Some(HOSTILE.to_owned()),
+        details: Some(HOSTILE.to_owned()),
+        assigned_to: Some(owner.user.id.clone()),
+        ..TaskUpdate::default()
+    };
+    let created = tasks::service::create(family.db(), &owner, &list, vec![task]).await;
+    created.unwrap();
+
     let home = site.page("/", &site.owner).await;
     let tag = home.split("href=\"/?tag=").nth(1).unwrap();
     let tag = tag.split('"').next().unwrap();
@@ -99,6 +113,8 @@ async fn hostile_text_is_shown_as_text_on_every_page() {
         "/folders".to_owned(),
         format!("/folders/{folder}"),
         "/trash".to_owned(),
+        "/lists".to_owned(),
+        format!("/lists/{list}"),
     ] {
         let page = site.page(&path, &site.owner).await;
         assert!(page.contains("&#60;script&#62;"), "{path}");

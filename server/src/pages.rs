@@ -5,6 +5,7 @@ pub mod family;
 pub mod google;
 pub mod htmx;
 pub mod invite;
+pub mod lists;
 pub mod login;
 pub mod notes;
 pub mod setup;
@@ -13,13 +14,19 @@ mod time;
 
 use askama::Template;
 use axum::{
-    extract::{FromRequestParts, Path},
+    extract::{FromRequestParts, Path, State},
     http::request::Parts,
     response::{Html, IntoResponse, Response},
 };
 use serde::de::DeserializeOwned;
 
-use crate::{AppState, auth::extract::CurrentUser, error::AppError};
+use crate::{
+    AppState,
+    actor::{Actor, ActorKind},
+    auth::extract::CurrentUser,
+    error::AppError,
+    repo::users::User,
+};
 use shell::Shell;
 
 #[derive(Template)]
@@ -29,10 +36,33 @@ struct Home {
 }
 
 /// The first page when no module brings its own.
-pub async fn home(CurrentUser(user): CurrentUser) -> Result<Response, AppError> {
+pub async fn home(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+) -> Result<Response, AppError> {
     render(&Home {
-        shell: Shell::without_notes(&user),
+        shell: Shell::open(&state, &user, "/").await?,
     })
+}
+
+/// The signed-in user, as the services know him.
+pub struct WebActor(Actor);
+
+impl FromRequestParts<AppState> for WebActor {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let CurrentUser(user) = CurrentUser::from_request_parts(parts, state).await?;
+        Ok(Self(actor(user)))
+    }
+}
+
+fn actor(user: User) -> Actor {
+    Actor {
+        kind: ActorKind::User,
+        label: user.name.clone(),
+        user,
+    }
 }
 
 /// The variable parts of the path; an address that cannot be read does not exist.

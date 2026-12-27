@@ -1,16 +1,18 @@
 mod common;
 
 use std::{
-    io::Write,
+    fs::{self, File},
+    io::{Read, Write},
     net::TcpStream,
     path::Path,
-    process::{Command, Output},
+    process::{Command, ExitStatus, Output, Stdio},
+    thread,
     time::{Duration, Instant},
 };
 
 use common::{
     EMAIL, PASSWORD,
-    process::{mydrawers, output, start_server},
+    process::{Process, mydrawers, output, start_server},
 };
 use mydrawers::{
     auth::{mcp_token, password, scopes::Scopes, session},
@@ -21,6 +23,7 @@ use mydrawers::{
     },
     secret::token_hash,
 };
+use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 fn healthcheck_passes(address: &str) -> bool {
     output(&mut mydrawers("healthcheck", address))
@@ -170,4 +173,78 @@ async fn reset_password_fails_for_an_unknown_email_or_database() {
     assert!(!unknown.status.success());
     assert!(unknown.stdout.is_empty());
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("no user has the email"));
+}
+
+/// Returns the exit status and what was written to stderr.
+fn backup(database: &Path, output: File) -> (ExitStatus, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mydrawers"));
+    command
+        .args(["admin", "backup"])
+        .env_clear()
+        .env("MYDRAWERS_DATABASE_PATH", database)
+        .stdout(output)
+        .stderr(Stdio::piped());
+    let mut process = Process(command.spawn().unwrap());
+    let status = process.wait();
+    let mut errors = String::new();
+    let mut stderr = process.0.stderr.take().unwrap();
+    stderr.read_to_string(&mut errors).unwrap();
+    if let Ok(mut left) = fs::read_dir(database.with_file_name("backups")) {
+        assert!(left.next().is_none());
+    }
+    (status, errors)
+}
+
+#[tokio::test]
+async fn backup_writes_a_valid_database_next_to_the_server() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("test.db");
+    let (_server, address, _) = start_server(&database);
+    let db = db::open(&database).await.unwrap();
+    let user = users::insert(&db, EMAIL, "Ana", Role::Admin, Some("hash"), None);
+    user.await.unwrap();
+
+    // The server makes a copy at the same time, and a killed process left its own unfinished.
+    let backups = directory.path().join("backups");
+    fs::create_dir(&backups).unwrap();
+    fs::write(backups.join("partial.tmp"), "x").unwrap();
+    let lock = File::open(&backups).unwrap();
+    lock.lock().unwrap();
+    let other_copy = Duration::from_millis(300);
+    let started = Instant::now();
+    thread::spawn(move || {
+        thread::sleep(other_copy);
+        drop(lock);
+    });
+
+    let copy = directory.path().join("copy.db");
+    let (status, errors) = backup(&database, File::create(&copy).unwrap());
+    assert!(status.success() && errors.is_empty(), "{errors}");
+    assert!(started.elapsed() >= other_copy);
+    assert!(healthcheck_passes(&address));
+    let copy = SqliteConnectOptions::new().filename(&copy).read_only(true);
+    let copy = SqlitePool::connect_with(copy).await.unwrap();
+    let check = sqlx::query_scalar::<_, String>("PRAGMA integrity_check");
+    assert_eq!(check.fetch_all(&copy).await.unwrap(), ["ok"]);
+    let emails = sqlx::query_scalar::<_, String>("SELECT email FROM users");
+    assert_eq!(emails.fetch_all(&copy).await.unwrap(), [EMAIL]);
+
+    // Every write to it fails, as on a full disk.
+    let full = File::options().write(true).open("/dev/full").unwrap();
+    let (status, errors) = backup(&database, full);
+    assert!(!status.success());
+    assert!(errors.contains("cannot write the copy"), "{errors}");
+}
+
+#[test]
+fn backup_fails_without_a_database() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("test.db");
+    let output = directory.path().join("copy.db");
+    let created = File::create(&output).unwrap();
+
+    let (status, errors) = backup(&database, created);
+    assert!(!status.success() && !database.exists());
+    assert!(errors.contains("there is no database"), "{errors}");
+    assert_eq!(fs::read(&output).unwrap(), b"");
 }

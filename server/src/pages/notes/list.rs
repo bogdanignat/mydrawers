@@ -56,7 +56,7 @@ pub async fn show(
         .collect();
     let first_page = links::list(filters.iter().copied());
 
-    let shell = Shell::load(&state.db, &actor, &first_page).await?;
+    let shell = Shell::open(&state, &actor.user, &first_page).await?;
     let heading = match (&query.folder, &query.tag, &query.shared) {
         (Some(id), ..) => {
             let folder = shell.folders.iter().find(|folder| folder.id == *id);

@@ -20,18 +20,6 @@ pub async fn download(
     Ok((headers, note.content_md).into_response())
 }
 
-pub async fn export(
-    State(state): State<AppState>,
-    WebActor(actor): WebActor,
-) -> Result<Response, AppError> {
-    let archive = export::all(&state.db, &actor).await?;
-    let headers = [
-        (CONTENT_TYPE, "application/zip".to_owned()),
-        (CONTENT_DISPOSITION, attachment("mydrawers.zip")),
-    ];
-    Ok((headers, archive).into_response())
-}
-
 /// The name twice: in plain ASCII, and exactly, encoded as in RFC 5987.
 fn attachment(file_name: &str) -> String {
     let is_plain = |character: char| {

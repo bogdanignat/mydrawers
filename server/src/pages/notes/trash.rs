@@ -45,7 +45,7 @@ pub async fn list(
     WebActor(actor): WebActor,
 ) -> Result<Response, AppError> {
     render(&TrashPage {
-        shell: Shell::load(&state.db, &actor, PATH).await?,
+        shell: Shell::open(&state, &actor.user, PATH).await?,
         notes: trash::list(&state.db, &actor).await?,
         actor,
     })

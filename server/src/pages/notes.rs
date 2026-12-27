@@ -13,24 +13,19 @@ mod search;
 mod trash;
 
 use axum::{
-    Router,
-    extract::FromRequestParts,
-    http::request::Parts,
-    middleware,
+    Router, middleware,
     routing::{get, post},
 };
 
-use super::Segments;
+use super::{Segments, WebActor};
 use crate::{
     AppState,
     auth::extract::CurrentUser,
     body,
-    error::AppError,
     notes::{
         access::{self, Operation},
-        model::{Actor, ActorKind, NoteInfo},
+        model::{Actor, NoteInfo},
     },
-    repo::users::User,
 };
 
 /// Enough for the longest content when all of it is line breaks, each sent as `%0D%0A`.
@@ -53,7 +48,6 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list::show))
         .route("/search", get(search::show))
-        .route("/export", get(files::export))
         .route("/notes/{id}", get(read::show))
         .route("/notes/{id}/download", get(files::download))
         .route("/notes/{id}/share", post(read::share))
@@ -75,26 +69,6 @@ pub fn routes() -> Router<AppState> {
         .route("/trash/empty", post(trash::empty))
         .route("/trash/{id}/restore", post(trash::restore))
         .route("/trash/{id}/delete", post(trash::purge))
-}
-
-/// The signed-in user, as the notes services know him.
-pub struct WebActor(Actor);
-
-impl FromRequestParts<AppState> for WebActor {
-    type Rejection = AppError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let CurrentUser(user) = CurrentUser::from_request_parts(parts, state).await?;
-        Ok(Self(actor(user)))
-    }
-}
-
-pub fn actor(user: User) -> Actor {
-    Actor {
-        kind: ActorKind::User,
-        label: user.name.clone(),
-        user,
-    }
 }
 
 /// Buttons are shown only for what the service would accept.

@@ -1,0 +1,24 @@
+{% extends "shell.html" %}
+{% import "notes/macros.html" as notes %}
+{% import "tasks/macros.html" as tasks %}
+
+{% block title %}Lists · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading("Lists") }}
+{% if lists.is_empty() %}
+{{ tasks::from_the_app("There are no lists here. Lists are made from your AI app.") }}
+{% else %}
+<ul class="divide-y divide-line rounded-xl border border-line bg-surface">
+  {% for list in lists %}
+  <li class="relative px-4 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-hover">
+    <a class="font-medium break-words after:absolute after:inset-0" href="/lists/{{ list.id }}">{{ list.name }}</a>
+    <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
+      {{ notes::owner(list, shell.user_id) }}
+      <span>{{ tasks::open_tasks(list.open_tasks) }}</span>
+    </p>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}
