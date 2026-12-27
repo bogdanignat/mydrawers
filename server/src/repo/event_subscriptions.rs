@@ -115,6 +115,18 @@ pub async fn verified_at(
     .await
 }
 
+/// Those that no longer sign.
+pub async fn delete_old_secrets(db: impl SqliteExecutor<'_>, now: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE event_subscriptions SET old_secret = NULL, old_secret_until = NULL
+         WHERE old_secret_until <= ?",
+    )
+    .bind(now)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// The deliveries go with it.
 pub async fn delete(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM event_subscriptions WHERE id = ?")

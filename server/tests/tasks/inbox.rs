@@ -19,7 +19,7 @@ use crate::{
 };
 
 async fn read(family: &Family, actor: &Actor) -> Vec<Item> {
-    let inbox = inbox::read(family.db(), actor, now()).await;
+    let inbox = inbox::read(family.db(), actor, None, now()).await;
     inbox.unwrap().items
 }
 
@@ -78,6 +78,36 @@ async fn a_shared_shopping_list_is_announced_until_it_is_confirmed() {
 }
 
 #[tokio::test]
+async fn one_item_can_be_read_by_its_id() {
+    let family = Family::new().await;
+    let list = new_list(&family, Shared, &[]).await.id;
+    let milk = assigned(titled("Milk"), &family.member);
+    add(&family, &family.owner, &list, milk).await;
+    let ion = Client::new(&family.app, &family.member, "tasks:write").await;
+    let maria = Client::new(&family.app, &family.admin, "tasks:read").await;
+    let all = ion.ok("inbox_read", json!({ "id": null })).await;
+    assert_eq!(all["items"].as_array().unwrap().len(), 2);
+    let shared = &all["items"][1];
+    let only = json!({ "id": shared["id"] });
+    let one = ion.ok("inbox_read", only.clone()).await;
+    assert_eq!(one["items"], json!([shared]));
+
+    let nothing = json!([]);
+    let theirs = maria.ok("inbox_read", only.clone()).await;
+    assert_eq!(theirs["items"], nothing);
+    let missing = ion.ok("inbox_read", json!({ "id": "missing" })).await;
+    assert_eq!(missing["items"], nothing);
+    let hide = "UPDATE task_lists SET visibility = 'private'";
+    family.app.execute(hide).await;
+    assert_eq!(ion.ok("inbox_read", only.clone()).await["items"], nothing);
+    let show = "UPDATE task_lists SET visibility = 'shared'";
+    family.app.execute(show).await;
+    let ids = json!({ "ids": [shared["id"]] });
+    ion.ok("inbox_acknowledge", ids).await;
+    assert_eq!(ion.ok("inbox_read", only).await["items"], nothing);
+}
+
+#[tokio::test]
 async fn a_task_can_be_done_before_the_inbox_is_confirmed() {
     let family = Family::new().await;
     let list = new_list(&family, Shared, &[]).await.id;
@@ -108,7 +138,7 @@ async fn the_newest_are_shown_when_there_are_too_many() {
             .unwrap();
     }
     // Together with the shared list there are 101.
-    let inbox = inbox::read(db, member, now()).await.unwrap();
+    let inbox = inbox::read(db, member, None, now()).await.unwrap();
     assert_eq!((inbox.items.len(), inbox.truncated), (100, true));
     assert_eq!(inbox.items[0].task.as_ref().unwrap().title, "1 49");
     assert!(
@@ -118,7 +148,7 @@ async fn the_newest_are_shown_when_there_are_too_many() {
             .all(|item| item.kind == Kind::TaskAssigned)
     );
     acknowledge(&family, member, &inbox.items[0]).await;
-    let inbox = inbox::read(db, member, now()).await.unwrap();
+    let inbox = inbox::read(db, member, None, now()).await.unwrap();
     assert_eq!((inbox.items.len(), inbox.truncated), (100, false));
     assert_eq!(inbox.items[99].kind, Kind::ListShared);
 }

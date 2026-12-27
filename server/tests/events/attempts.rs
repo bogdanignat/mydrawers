@@ -1,6 +1,13 @@
 //! What happens when a message is not received.
 
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{
+    collections::HashSet,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use mydrawers::{
     db::{self, now},
@@ -56,8 +63,9 @@ async fn the_answer_decides_whether_it_is_sent_again() {
         (status(302), 0, 1),
         (status(400), 0, 1),
         (status(408), 1, 1),
-        (status(410), 0, 0),
+        (status(410), 0, 1),
         (status(413), 0, 1),
+        (status(425), 1, 1),
         (status(429), 1, 1),
         (status(500), 1, 1),
         (Err(Failure::Timeout), 1, 1),
@@ -78,10 +86,42 @@ async fn the_answer_decides_whether_it_is_sent_again() {
     }
 }
 
+/// The time passes between the choice of what is due and the attempt.
+#[tokio::test]
+async fn each_attempt_has_its_own_time() {
+    for (lifetime, sent) in [(6, 1), (5, 0)] {
+        let setup = Setup::new().await;
+        setup.subscribe().await;
+        setup.share("Shopping").await;
+        setup.receiver.answer_events(status(503));
+        let start = now() + 60;
+        let expire = "UPDATE event_subscriptions SET expires_at = ?";
+        let expire = sqlx::query(expire).bind(start + lifetime);
+        expire.execute(setup.family.db()).await.unwrap();
+        let chosen = Arc::new(AtomicBool::new(false));
+        let clock = move || match chosen.swap(true, Ordering::Relaxed) {
+            false => start,
+            true => start + 5,
+        };
+        let state = &setup.family.app.state;
+        let was_due = round::run(&state.db, &state.post_webhook, clock).await;
+        assert!(was_due.unwrap(), "{lifetime}");
+        let events = setup.receiver.events();
+        assert_eq!(events.len(), sent, "{lifetime}");
+        for event in events {
+            let signed_at = (start + 5).to_string();
+            assert_eq!(header(&event, "webhook-timestamp"), signed_at);
+            let next = "SELECT next_attempt_at FROM event_deliveries";
+            assert_eq!(setup.family.app.number(next).await, start + 35);
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_new_start_continues_where_the_last_one_stopped() {
     let setup = Setup::new().await;
-    let start = now();
+    // Later than everything that is shared here.
+    let start = now() + 60;
     setup.subscribe().await;
     setup.share("Received").await;
     assert_eq!(setup.rounds(start).await.len(), 1);
@@ -96,7 +136,7 @@ async fn a_new_start_continues_where_the_last_one_stopped() {
     setup.receiver.answer_events(status(200));
     let post = &setup.family.app.state.post_webhook;
     for at in [start + 30, start + 3600] {
-        while round::run(&reopened, post, at).await.unwrap() {}
+        while round::run(&reopened, post, move || at).await.unwrap() {}
     }
     let second = setup.receiver.events();
     assert_eq!(second.len(), 1);

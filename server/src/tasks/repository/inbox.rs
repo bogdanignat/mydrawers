@@ -4,7 +4,10 @@ use sqlx::SqliteExecutor;
 use uuid::Uuid;
 
 use super::visible;
-use crate::tasks::{inbox::Kind, schedule::Schedule};
+use crate::{
+    repo::event_subscriptions::Subscription,
+    tasks::{inbox::Kind, schedule::Schedule},
+};
 
 pub struct NewItem<'a> {
     pub user_id: &'a str,
@@ -72,10 +75,11 @@ macro_rules! open {
     };
 }
 
-/// The newest first.
+/// The newest first. With `id`, at most that one.
 pub async fn unacknowledged(
     db: impl SqliteExecutor<'_>,
     user_id: &str,
+    id: Option<&str>,
     now: i64,
     limit: u32,
 ) -> sqlx::Result<Vec<Row>> {
@@ -88,10 +92,12 @@ pub async fn unacknowledged(
                 tasks.repeat_every, tasks.repeat_weekdays, tasks.repeat_until,
                 tasks.reminder_minutes, tasks.reminder_time",
         open!(),
-        " ORDER BY inbox_items.visible_at DESC, inbox_items.id DESC LIMIT ?3"
+        " AND (?3 IS NULL OR inbox_items.id = ?3)
+          ORDER BY inbox_items.visible_at DESC, inbox_items.id DESC LIMIT ?4"
     ))
     .bind(user_id)
     .bind(now)
+    .bind(id)
     .bind(limit)
     .fetch_all(db)
     .await
@@ -105,23 +111,25 @@ pub struct Notice {
     pub visible_at: i64,
 }
 
-/// The unconfirmed items that were added after the id `after`, and are not from before `since`.
-pub async fn open_after(
+/// The unconfirmed items that came after the subscription and have no delivery for it yet.
+pub async fn unsent(
     db: impl SqliteExecutor<'_>,
-    user_id: &str,
+    subscription: &Subscription,
     now: i64,
-    after: &str,
-    since: i64,
 ) -> sqlx::Result<Vec<Notice>> {
     sqlx::query_as(concat!(
         "SELECT inbox_items.id, inbox_items.kind, inbox_items.visible_at",
         open!(),
-        " AND inbox_items.id > ?3 AND inbox_items.visible_at >= ?4 ORDER BY inbox_items.id"
+        " AND inbox_items.id > ?3 AND inbox_items.visible_at >= ?4
+              AND NOT EXISTS (SELECT 1 FROM event_deliveries
+                              WHERE subscription_id = ?5 AND item_id = inbox_items.id)
+          ORDER BY inbox_items.id"
     ))
-    .bind(user_id)
+    .bind(&subscription.user_id)
     .bind(now)
-    .bind(after)
-    .bind(since)
+    .bind(&subscription.after_item)
+    .bind(subscription.created_at)
+    .bind(&subscription.id)
     .fetch_all(db)
     .await
 }

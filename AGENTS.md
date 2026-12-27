@@ -34,6 +34,7 @@ One Rust binary, one SQLite file, one container.
   a chat: `python3 -m http.server 8099 --bind 127.0.0.1 --directory ui/mcp-apps`, then open
   `http://127.0.0.1:8099/dev-host.html`.
 - `docker/`: entrypoint and Litestream config of the image. `docs/litestream.md`: backup and restore.
+- `docs/assistant.md`: the guide for users. The page Connect AI has the short form of its steps.
 - `cloudflare/`: Worker that runs the image on Cloudflare Containers. `docs/cloudflare.md`: deploy steps.
 
 ## Commands

@@ -94,7 +94,12 @@ mod tests {
     #[tokio::test]
     async fn names_of_the_own_network_are_refused() {
         let fetch = from_internet();
-        for url in ["https://localhost/client", "https://127.0.0.1/client"] {
+        for url in [
+            "https://localhost/client",
+            "https://127.0.0.1/client",
+            "https://[::1]/client",
+            "https://example.com./client",
+        ] {
             let error = fetch(url.parse().unwrap()).await.unwrap_err();
             assert_eq!(error, FetchError::Refused, "{url}");
         }

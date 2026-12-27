@@ -1,28 +1,24 @@
 //! Which app is told, about what and where.
 
-use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
-use serde_json::{Map, Value, json};
 use sqlx::{SqliteConnection, SqlitePool};
-use url::Url;
 use uuid::Uuid;
 
 use super::{
-    Error, ITEM_CREATED, Result, access,
-    filter::Filter,
+    Error, Result, access,
     message::{Recipient, iso_moment},
     signing::SigningKey,
+    target::{Checked, Target},
     verification,
 };
 use crate::{
     db::begin_write,
     outbound::webhook::Post,
     repo::event_subscriptions::{self, NewSubscription},
-    secret::token_hash,
+    tasks::inbox,
 };
 
 /// For each user.
 pub const MAX_ACTIVE: i64 = 20;
-const MAX_URL: usize = 2048;
 const MIN_LIFETIME: i64 = 10 * 60;
 const MAX_LIFETIME: i64 = 30 * 24 * 60 * 60;
 /// How long an address that was verified is not asked again by the same user.
@@ -36,58 +32,9 @@ pub struct App<'a> {
     pub grant_id: &'a str,
 }
 
-/// What a subscription is about. With its user it is always the same subscription.
-pub struct Target<'a> {
-    pub event: &'a str,
-    pub arguments: &'a Map<String, Value>,
-    pub url: &'a str,
-}
-
 pub struct Granted {
     pub id: String,
     pub refresh_before: String,
-}
-
-struct Checked {
-    id: String,
-    url: Url,
-    /// In their canonical form.
-    arguments: String,
-}
-
-impl Target<'_> {
-    fn check(&self, user_id: &str) -> Result<Checked> {
-        if self.event != ITEM_CREATED {
-            return Err(Error::UnknownEvent);
-        }
-        let filter = Filter::parse(self.arguments).ok_or(Error::Invalid(
-            "The arguments do not match the inputSchema of the event.",
-        ))?;
-        let url = callback(self.url).ok_or(Error::Invalid(
-            "delivery.url must be an https address on port 443, without credentials or a fragment, \
-             of at most 2048 characters.",
-        ))?;
-        let arguments = filter.canonical();
-        let identity = json!([user_id, url.as_str(), self.event, arguments]).to_string();
-        let id = BASE64_URL_SAFE_NO_PAD.encode(token_hash(&identity));
-        Ok(Checked {
-            id: format!("sub_{id}"),
-            url,
-            arguments,
-        })
-    }
-}
-
-fn callback(raw: &str) -> Option<Url> {
-    let url = Url::parse(raw).ok()?;
-    let valid = url.scheme() == "https"
-        // The parser leaves out the default one.
-        && url.port().is_none()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.fragment().is_none()
-        && raw.len().max(url.as_str().len()) <= MAX_URL;
-    valid.then_some(url)
 }
 
 /// In seconds, never more than what is asked unless that is less than the minimum.
@@ -104,7 +51,7 @@ pub async fn subscribe(
     target: &Target<'_>,
     secret: &str,
     ttl_ms: Option<f64>,
-    now: i64,
+    clock: impl Fn() -> i64,
 ) -> Result<Granted> {
     let Checked { id, url, arguments } = target.check(app.user_id)?;
     let key = SigningKey::parse(secret).ok_or(Error::Invalid(
@@ -112,29 +59,32 @@ pub async fn subscribe(
     ))?;
     // Checked here too, so that a subscription that would be refused sends nothing.
     let mut tx = begin_write(db).await?;
+    let now = clock();
     make_room(&mut tx, app.user_id, &id, now).await?;
     let verified = event_subscriptions::verified_at(&mut *tx, app.user_id, url.as_str()).await?;
     tx.commit().await?;
 
-    let verified_at = match verified.filter(|at| now - at < VERIFIED_FOR) {
-        Some(at) => at,
-        None => {
-            let recipient = Recipient {
-                subscription_id: id.clone(),
-                url: url.clone(),
-                keys: vec![key],
-            };
-            verification::verify(post, recipient, now).await?;
-            now
-        }
-    };
+    let verified = verified.filter(|at| now - at < VERIFIED_FOR);
+    if verified.is_none() {
+        let recipient = Recipient {
+            subscription_id: id.clone(),
+            url: url.clone(),
+            keys: vec![key],
+        };
+        verification::verify(post, recipient, now).await?;
+    }
 
     let mut tx = begin_write(db).await?;
-    // The address can answer slowly, and the app may have lost its access in the meantime.
+    // The address can answer slowly: the subscription starts only now, and the app may have lost its
+    // access in the meantime.
+    let now = clock();
     if !access::may_receive(&mut *tx, app.grant_id, now).await? {
         return Err(Error::Forbidden);
     }
     make_room(&mut tx, app.user_id, &id, now).await?;
+    // The reminders until now come before `after_item`, as if someone had just read the inbox.
+    let collected = inbox::add_reminders(&mut tx, Some(app.user_id), now).await;
+    collected.map_err(anyhow::Error::from)?;
     let expires_at = now + lifetime(ttl_ms);
     let row = NewSubscription {
         id: &id,
@@ -144,7 +94,7 @@ pub async fn subscribe(
         arguments: &arguments,
         secret,
         old_secret_until: now + ROTATION,
-        verified_at,
+        verified_at: verified.unwrap_or(now),
         after_item: &Uuid::now_v7().to_string(),
         expires_at,
         now,
@@ -167,9 +117,19 @@ async fn make_room(tx: &mut SqliteConnection, user_id: &str, id: &str, now: i64)
 }
 
 /// Does nothing if the user has no such subscription.
-pub async fn unsubscribe(db: &SqlitePool, user_id: &str, target: &Target<'_>) -> Result<()> {
-    let Checked { id, .. } = target.check(user_id)?;
-    Ok(event_subscriptions::delete(db, &id).await?)
+pub async fn unsubscribe(
+    db: &SqlitePool,
+    app: &App<'_>,
+    target: &Target<'_>,
+    clock: impl Fn() -> i64,
+) -> Result<()> {
+    let Checked { id, .. } = target.check(app.user_id)?;
+    let mut tx = begin_write(db).await?;
+    if !access::may_receive(&mut *tx, app.grant_id, clock()).await? {
+        return Err(Error::Forbidden);
+    }
+    event_subscriptions::delete(&mut *tx, &id).await?;
+    Ok(tx.commit().await?)
 }
 
 #[cfg(test)]
@@ -188,29 +148,6 @@ mod tests {
             (Some(f64::MIN), MIN_LIFETIME),
         ] {
             assert_eq!(lifetime(asked), granted, "{asked:?}");
-        }
-    }
-
-    #[test]
-    fn only_plain_https_addresses_are_called() {
-        for valid in ["https://app.example/hook?a=1", "https://app.example:443/"] {
-            assert!(callback(valid).is_some(), "{valid}");
-        }
-        let long = format!("https://app.example/{}", "x".repeat(MAX_URL));
-        // Each character becomes nine.
-        let grows = format!("https://app.example/{}", "€".repeat(MAX_URL / 4));
-        for invalid in [
-            "",
-            "app.example/hook",
-            "http://app.example/hook",
-            "https://app.example:8443/hook",
-            "https://ana@app.example/hook",
-            "https://:x@app.example/hook",
-            "https://app.example/hook#",
-            &long,
-            &grows,
-        ] {
-            assert!(callback(invalid).is_none(), "{invalid}");
         }
     }
 }

@@ -35,6 +35,12 @@ pub async fn within<T>(
 
 pub async fn resolve(url: &Url) -> Result<Vec<SocketAddr>, Failure> {
     let host = url.host_str().ok_or(Failure::NotPublic)?;
+    // With a final dot a name can pass for another one than it is.
+    if host.ends_with('.') {
+        return Err(Failure::NotPublic);
+    }
+    // Only without its brackets is an IPv6 address not looked up as a name.
+    let host = host.trim_matches(['[', ']']);
     let found = lookup_host((host, 443)).await;
     let addresses: Vec<_> = found.map_err(|_| Failure::Unreachable)?.collect();
     if addresses.is_empty() {

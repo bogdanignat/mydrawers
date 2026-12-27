@@ -59,7 +59,7 @@ async fn a_disabled_user_writes_nothing() {
         ..dated("Pills", "2027-01-04", None)
     };
     let series = add(&family, member, &list, series).await;
-    let item = inbox::read(db, member, now())
+    let item = inbox::read(db, member, None, now())
         .await
         .unwrap()
         .items
@@ -96,7 +96,7 @@ async fn a_disabled_user_writes_nothing() {
     assert_eq!(outcome(zone), "forbidden");
     let confirmed = inbox::acknowledge(db, member, &[item.id]).await;
     assert_eq!(outcome(confirmed), "forbidden");
-    let read = inbox::read(db, member, now()).await;
+    let read = inbox::read(db, member, None, now()).await;
     assert_eq!(outcome(read), "forbidden");
     assert_eq!((state(&family).await, rest(&family, member).await), before);
 }

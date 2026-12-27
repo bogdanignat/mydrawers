@@ -44,7 +44,7 @@ async fn nothing_is_saved_without_a_verified_address() {
         (echo("{}"), "challenge_failed"),
         (echo(""), "challenge_failed"),
         (Err(Failure::AnswerTooLong), "challenge_failed"),
-        (status(302), "http_3xx"),
+        (status(302), "challenge_failed"),
         (status(404), "http_4xx"),
         (status(500), "http_5xx"),
         (Err(Failure::Timeout), "timeout"),
@@ -60,6 +60,7 @@ async fn nothing_is_saved_without_a_verified_address() {
     }
     let log = log.text();
     assert!(log.contains("receiver.example") && log.contains("timeout"));
+    assert!(log.contains("http_3xx"));
     assert!(!log.contains("private-path") && !log.contains("whsec_"));
 
     // An answer to an earlier challenge is worth nothing.

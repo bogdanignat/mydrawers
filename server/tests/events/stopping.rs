@@ -4,14 +4,19 @@ use mydrawers::{
     auth::{
         extract::AdminUser,
         member::{Change, change},
+        session,
     },
     db::now,
+    events::{Error, subscriptions, target::Target},
     oauth::grants,
     tasks::{inbox, lists, model::Visibility},
 };
-use rmcp::serde_json::json;
+use rmcp::serde_json::{Map, json};
 
-use crate::helpers::{Setup, URL, status};
+use crate::{
+    common::text,
+    helpers::{Setup, URL, status},
+};
 
 #[derive(Debug, Clone, Copy)]
 enum End {
@@ -66,7 +71,7 @@ async fn end(setup: &Setup, how: End, list_id: &str) {
             family.app.execute(hide).await;
         }
         End::Acknowledge => {
-            let items = inbox::read(db, member, now()).await.unwrap().items;
+            let items = inbox::read(db, member, None, now()).await.unwrap().items;
             let ids: Vec<_> = items.into_iter().map(|item| item.id).collect();
             let done = inbox::acknowledge(db, member, &ids).await.unwrap();
             assert_eq!(done.len(), 1);
@@ -116,5 +121,42 @@ async fn nothing_is_sent_after_the_right_or_the_reason_is_gone() {
         let list = setup.share("Shopping").await;
         end(&setup, how, &list.id).await;
         assert_eq!(setup.rounds(now() + 60).await.len(), sent, "{how:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_list_of_apps_says_which_one_is_told() {
+    let setup = Setup::new().await;
+    let app = &setup.family.app;
+    let session = session::create(&app.state.db, &setup.family.member.user.id, None).await;
+    let cookie = format!("mydrawers_session={}", session.unwrap().unwrap().expose());
+    let told = async || {
+        let page = text(app.get("/connect", &cookie).await).await;
+        assert!(page.contains("/connect/apps/"), "{page}");
+        page.contains("is told about new inbox items")
+    };
+    assert!(!told().await);
+    setup.subscribe().await;
+    assert!(told().await);
+    app.execute("UPDATE event_subscriptions SET expires_at = unixepoch()")
+        .await;
+    assert!(!told().await);
+}
+
+#[tokio::test]
+async fn an_app_without_access_ends_no_subscription() {
+    for how in [End::Disconnect, End::LoseScope, End::DisableUserOnly] {
+        let setup = Setup::new().await;
+        setup.subscribe().await;
+        end(&setup, how, "").await;
+        let target = Target {
+            event: "inbox.item_created",
+            arguments: &Map::new(),
+            url: URL,
+        };
+        let (db, app) = (setup.family.db(), setup.member_app());
+        let refused = subscriptions::unsubscribe(db, &app, &target, now).await;
+        assert!(matches!(refused, Err(Error::Forbidden)), "{how:?}");
+        assert_eq!(setup.subscriptions().await, 1, "{how:?}");
     }
 }

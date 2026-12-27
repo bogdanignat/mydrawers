@@ -25,7 +25,8 @@ pub async fn collect(db: &SqlitePool, user_id: Option<&str>, now: i64) -> Result
     Ok(())
 }
 
-pub(super) async fn add(tx: &mut SqliteConnection, user_id: Option<&str>, now: i64) -> Result<()> {
+/// `collect` as a part of another change.
+pub async fn add(tx: &mut SqliteConnection, user_id: Option<&str>, now: i64) -> Result<()> {
     let window = (now - WINDOW_SECONDS, now);
     let (first, last) = days_of(window);
     let days = (&*first.to_string(), &*last.to_string());

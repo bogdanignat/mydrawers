@@ -114,6 +114,11 @@ mod tests {
             "https://localhost/hook",
             "https://127.0.0.1/hook",
             "https://169.254.169.254/hook",
+            "https://[::1]/hook",
+            "https://[::ffff:127.0.0.1]/hook",
+            "https://[fd00::1]/hook",
+            "https://localhost./hook",
+            "https://example.com./hook",
         ] {
             let refused = post(message(url, true)).await.err();
             assert_eq!(refused, Some(Failure::NotPublic), "{url}");

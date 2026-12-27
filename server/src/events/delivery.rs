@@ -28,9 +28,9 @@ pub async fn attempt(
     db: SqlitePool,
     post: Post,
     delivery: Delivery,
-    now: i64,
+    clock: impl Fn() -> i64,
 ) -> anyhow::Result<()> {
-    let Some(message) = begin(&db, &delivery, now).await? else {
+    let Some(message) = begin(&db, &delivery, clock).await? else {
         return Ok(());
     };
     let host = message.url.host_str().unwrap_or_default().to_owned();
@@ -39,9 +39,7 @@ pub async fn attempt(
         return Ok(event_deliveries::finish(&db, &delivery).await?);
     };
     tracing::warn!(host, reason, "a webhook was not received");
-    if matches!(&posted, Ok(answer) if answer.status == StatusCode::GONE) {
-        event_subscriptions::delete(&db, &delivery.subscription_id).await?;
-    } else if !may_work_later(&posted) {
+    if !may_work_later(&posted) {
         event_deliveries::finish(&db, &delivery).await?;
     }
     Ok(())
@@ -49,8 +47,14 @@ pub async fn attempt(
 
 /// Plans the next attempt before this one, so that a sudden stop loses nothing. `None` if there is
 /// nothing to send any more: whatever gave the right or the reason for it is checked again here.
-async fn begin(db: &SqlitePool, delivery: &Delivery, now: i64) -> anyhow::Result<Option<Message>> {
+async fn begin(
+    db: &SqlitePool,
+    delivery: &Delivery,
+    clock: impl Fn() -> i64,
+) -> anyhow::Result<Option<Message>> {
     let mut tx = begin_write(db).await?;
+    // Only after the wait for the lock.
+    let now = clock();
     let Some(attempts) = event_deliveries::attempts_if_due(&mut *tx, delivery, now).await? else {
         return Ok(None);
     };
@@ -91,6 +95,7 @@ fn may_work_later(posted: &Posted) -> bool {
             let status = answer.status;
             status.is_server_error()
                 || status == StatusCode::REQUEST_TIMEOUT
+                || status == StatusCode::TOO_EARLY
                 || status == StatusCode::TOO_MANY_REQUESTS
         }
         Err(failure) => matches!(failure, Failure::Unreachable | Failure::Timeout),

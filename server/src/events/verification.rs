@@ -33,7 +33,11 @@ pub async fn verify(post: &Post, recipient: Recipient, now: i64) -> Result<()> {
         Some(reason) => reason,
     };
     tracing::warn!(host, reason, "the address of a webhook was not verified");
-    Err(Error::Callback(reason))
+    // For the app, a redirect is only a wrong answer.
+    Err(Error::Callback(match reason {
+        "http_3xx" => "challenge_failed",
+        other => other,
+    }))
 }
 
 fn echoes(body: &[u8], challenge: &Secret) -> bool {

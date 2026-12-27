@@ -7,7 +7,8 @@ use mydrawers::{
     db::now,
     events::{
         Result, round,
-        subscriptions::{self, Granted, Target},
+        subscriptions::{self, Granted},
+        target::Target,
     },
     outbound::webhook::{Answer, Message, Posted},
     repo::{
@@ -69,7 +70,7 @@ impl Receiver {
         std::mem::take(&mut self.0.lock().unwrap().events)
     }
 
-    fn receive(&self, message: Message) -> Posted {
+    pub fn receive(&self, message: Message) -> Posted {
         let mut state = self.0.lock().unwrap();
         let body: Value = from_slice(&message.body).unwrap();
         if body["type"] != "verification" {
@@ -129,24 +130,37 @@ impl Setup {
     }
 
     pub async fn subscribe_at(&self, now: i64, arguments: Value, key: u8) -> Result<Granted> {
-        let state = &self.family.app.state;
-        let app = subscriptions::App {
+        self.subscribe_with(move || now, arguments, key).await
+    }
+
+    pub fn member_app(&self) -> subscriptions::App<'_> {
+        subscriptions::App {
             user_id: &self.family.member.user.id,
             grant_id: &self.ion.grant_id,
-        };
+        }
+    }
+
+    pub async fn subscribe_with(
+        &self,
+        clock: impl Fn() -> i64,
+        arguments: Value,
+        key: u8,
+    ) -> Result<Granted> {
+        let state = &self.family.app.state;
+        let app = self.member_app();
         let target = Target {
             event: "inbox.item_created",
             arguments: arguments.as_object().unwrap(),
             url: URL,
         };
         let (db, post) = (&state.db, &state.post_webhook);
-        subscriptions::subscribe(db, post, &app, &target, &secret(key), None, now).await
+        subscriptions::subscribe(db, post, &app, &target, &secret(key), None, clock).await
     }
 
     /// Rounds until nothing is due, like the server. Returns the events that were sent.
     pub async fn rounds(&self, now: i64) -> Vec<Message> {
         let state = &self.family.app.state;
-        while round::run(&state.db, &state.post_webhook, now)
+        while round::run(&state.db, &state.post_webhook, move || now)
             .await
             .unwrap()
         {}

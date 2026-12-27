@@ -62,7 +62,8 @@ async fn an_app_is_told_about_a_new_item_until_it_unsubscribes() {
     let [message] = &sent[..] else {
         panic!("{}", sent.len());
     };
-    let inbox = ion.ok("inbox_read", json!({})).await;
+    let about = json!({ "id": body(message)["data"]["item_id"] });
+    let inbox = ion.ok("inbox_read", about).await;
     let item = &inbox["items"][0];
     assert_eq!(item["title"], "Buy a <gift>");
     let id = format!("evt_{}", item["id"].as_str().unwrap());
@@ -98,11 +99,14 @@ async fn clients_without_initialize_discover_the_events() {
         "{info}"
     );
     let target = json!({
-        "name": "inbox.item_created",
-        "delivery": { "mode": "webhook", "url": URL, "secret": secret(1) },
+        "name": "inbox.item_created", "arguments": null,
+        "delivery": { "url": URL, "secret": secret(1) },
     });
-    let subscribed = ion.request("events/subscribe", target).await;
+    let subscribed = ion.request("events/subscribe", target.clone()).await;
     assert!(subscribed["result"]["id"].is_string(), "{subscribed}");
+    let ended = ion.request("events/unsubscribe", target).await;
+    assert!(ended["result"].is_object(), "{ended}");
+    assert_eq!(setup.subscriptions().await, 0);
 }
 
 #[tokio::test]
@@ -149,8 +153,11 @@ async fn both_secrets_sign_shortly_after_a_change() {
     setup.share("First").await;
     let sent = setup.rounds(start + 599).await;
     assert_signed(&sent[0], &[2, 1]);
+    let old = "SELECT COUNT(*) FROM event_subscriptions WHERE old_secret IS NOT NULL";
+    assert_eq!(setup.family.app.number(old).await, 1);
     setup.share("Second").await;
     let sent = setup.rounds(start + 601).await;
     assert_eq!(sent.len(), 1);
     assert_signed(&sent[0], &[2]);
+    assert_eq!(setup.family.app.number(old).await, 0);
 }

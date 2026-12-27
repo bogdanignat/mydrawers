@@ -9,6 +9,7 @@ mod message;
 pub mod round;
 mod signing;
 pub mod subscriptions;
+pub mod target;
 mod verification;
 pub mod worker;
 

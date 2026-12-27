@@ -12,6 +12,8 @@ pub struct GrantInfo {
     pub scopes: String,
     pub created_at: i64,
     pub last_used_at: Option<i64>,
+    /// Has a subscription that has not expired.
+    pub receives_events: bool,
 }
 
 /// Returns the id of the new row.
@@ -58,7 +60,9 @@ pub(super) use usable;
 /// Only the grants that can still be used.
 pub async fn list(db: impl SqliteExecutor<'_>, user_id: &str) -> sqlx::Result<Vec<GrantInfo>> {
     sqlx::query_as(concat!(
-        "SELECT id, client_id, client_name, scopes, created_at, last_used_at
+        "SELECT id, client_id, client_name, scopes, created_at, last_used_at,
+                EXISTS (SELECT 1 FROM event_subscriptions
+                        WHERE grant_id = oauth_grants.id AND expires_at > ?2) AS receives_events
          FROM oauth_grants
          WHERE user_id = ?1 AND ",
         usable!("?2"),

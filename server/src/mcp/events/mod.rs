@@ -19,7 +19,8 @@ use crate::{
     db::now,
     events::{
         Error, ITEM_CREATED,
-        subscriptions::{self, App, Target},
+        subscriptions::{self, App},
+        target::Target,
     },
     outbound::webhook::Post,
 };
@@ -50,8 +51,8 @@ impl Method {
 #[derive(Deserialize)]
 struct Subscribe {
     name: String,
-    #[serde(default)]
-    arguments: Map<String, Value>,
+    /// `null` is the same as none.
+    arguments: Option<Map<String, Value>>,
     delivery: Delivery,
     /// `null` asks for no end, which is never given.
     #[serde(rename = "ttlMs")]
@@ -60,7 +61,8 @@ struct Subscribe {
 
 #[derive(Deserialize)]
 struct Delivery {
-    mode: String,
+    /// A webhook if it is missing: there is nothing else.
+    mode: Option<String>,
     #[serde(default)]
     url: String,
     #[serde(default)]
@@ -70,8 +72,8 @@ struct Delivery {
 #[derive(Deserialize)]
 struct Unsubscribe {
     name: String,
-    #[serde(default)]
-    arguments: Map<String, Value>,
+    /// `null` is the same as none.
+    arguments: Option<Map<String, Value>>,
     delivery: Address,
 }
 
@@ -103,17 +105,18 @@ pub async fn answer(
             let asked: Subscribe = parse(params)?;
             let target = Target {
                 event: &asked.name,
-                arguments: &asked.arguments,
+                arguments: &asked.arguments.unwrap_or_default(),
                 url: &asked.delivery.url,
             };
-            if asked.name == ITEM_CREATED && asked.delivery.mode != "webhook" {
+            let mode = asked.delivery.mode.as_deref().unwrap_or("webhook");
+            if asked.name == ITEM_CREATED && mode != "webhook" {
                 let data = json!({ "feature": "deliveryMode" });
                 let message = "This event is delivered only with a webhook.";
                 return Err(ErrorData::new(UNSUPPORTED, message, Some(data)));
             }
             let (secret, ttl_ms) = (&asked.delivery.secret, asked.ttl_ms);
             let granted =
-                subscriptions::subscribe(db, post, &app, &target, secret, ttl_ms, now()).await?;
+                subscriptions::subscribe(db, post, &app, &target, secret, ttl_ms, now).await?;
             Ok(json!({
                 "id": granted.id,
                 "refreshBefore": granted.refresh_before,
@@ -126,10 +129,10 @@ pub async fn answer(
             let asked: Unsubscribe = parse(params)?;
             let target = Target {
                 event: &asked.name,
-                arguments: &asked.arguments,
+                arguments: &asked.arguments.unwrap_or_default(),
                 url: &asked.delivery.url,
             };
-            subscriptions::unsubscribe(db, app.user_id, &target).await?;
+            subscriptions::unsubscribe(db, &app, &target, now).await?;
             Ok(json!({}))
         }
     }

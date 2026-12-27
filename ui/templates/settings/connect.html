@@ -51,6 +51,8 @@
   </div>
 </section>
 
+{% if has_tasks %}{% include "settings/stay_up_to_date.html" %}{% endif %}
+
 <section class="space-y-4" aria-labelledby="connected">
   <h2 class="text-xl font-semibold" id="connected">Connected apps</h2>
   {% if apps.is_empty() %}
@@ -65,6 +67,7 @@
         <span>{{ crate::pages::access::summary(app.scopes) }}</span>
         <span>connected {{ ui::time(app.created_at) }}</span>
         <span>{% if let Some(time) = app.last_used_at %}last used {{ ui::time(time) }}{% else %}never used{% endif %}</span>
+        {% if has_tasks && app.receives_events %}<span>is told about new inbox items</span>{% endif %}
       </p>
       {{ ui::confirm(format!("/connect/apps/{}/disconnect", app.id), "Disconnect", "The app loses access at once.", "Disconnect this app") }}
     </li>
