@@ -11,16 +11,21 @@ use axum::{
 use serde::Deserialize;
 use url::Url;
 
-use super::{Segments, render, shell::Shell};
+use super::{
+    Segments,
+    access::{self, Field},
+    render,
+    shell::Shell,
+};
 use crate::{
     AppState,
     auth::{
         extract::CurrentUser,
         input, mcp_token,
-        scopes::{Scope, Scopes},
+        scopes::{Access, Scopes},
         session,
     },
-    config::is_loopback,
+    config::{Module, is_loopback},
     db::now,
     error::AppError,
     oauth::grants,
@@ -29,10 +34,6 @@ use crate::{
 
 const PATH: &str = "/connect";
 const DAY: i64 = 24 * 60 * 60;
-const ACCESS: &[(&str, &str)] = &[
-    ("notes:read", "Read notes"),
-    ("notes:read notes:write", "Read and write notes"),
-];
 const LIFETIMES: &[(&str, &str)] = &[
     ("30", "30 days"),
     ("90", "90 days"),
@@ -47,18 +48,17 @@ struct ConnectPage<'a> {
     endpoint: String,
     /// The address works only on the computer where the server runs.
     is_local: bool,
+    /// Without tasks there is no inbox.
+    has_tasks: bool,
     apps: Vec<GrantInfo>,
     /// Without the revoked ones.
     tokens: Vec<TokenInfo>,
     form: &'a TokenForm,
+    access: Vec<Field>,
     error: Option<&'a str>,
 }
 
 impl ConnectPage<'_> {
-    fn can_write(&self, scopes: &str) -> bool {
-        Scopes::parse(scopes).is_some_and(|scopes| scopes.allows(Scope::NotesWrite))
-    }
-
     fn has_expired(&self, token: &TokenInfo) -> bool {
         token.expires_at.is_some_and(|at| at <= now())
     }
@@ -76,7 +76,8 @@ struct TokenCreatedPage<'a> {
 #[derive(Deserialize)]
 pub struct TokenForm {
     name: String,
-    access: String,
+    #[serde(flatten)]
+    access: Scopes,
     lifetime: String,
 }
 
@@ -86,7 +87,7 @@ pub async fn show(
 ) -> Result<Response, AppError> {
     let form = TokenForm {
         name: String::new(),
-        access: "notes:read".to_owned(),
+        access: Scopes::to(&state.config.modules, Access::Read),
         lifetime: "90".to_owned(),
     };
     page(&state, &user, &form, None).await
@@ -102,10 +103,9 @@ pub async fn create_token(
     let Form(form) = form?;
     // The page offers only valid choices.
     let unreadable = || AppError::BadRequest(StatusCode::UNPROCESSABLE_ENTITY);
-    if !ACCESS.iter().any(|(access, _)| *access == form.access) {
+    if !form.access.is_within(&offered(&state)) {
         return Err(unreadable());
     }
-    let scopes = Scopes::parse(&form.access).ok_or_else(unreadable)?;
     let days = match form.lifetime.as_str() {
         "30" => Some(30),
         "90" => Some(90),
@@ -113,7 +113,11 @@ pub async fn create_token(
         "never" => None,
         _ => return Err(unreadable()),
     };
-    let name = match input::name(&form.name) {
+    let name = input::name(&form.name).and_then(|name| match form.access.is_empty() {
+        true => Err("Choose what the token gives access to."),
+        false => Ok(name),
+    });
+    let name = match name {
         Ok(name) => name,
         Err(error) => {
             let page = page(&state, &user, &form, Some(error)).await?;
@@ -124,8 +128,14 @@ pub async fn create_token(
     let shell = Shell::open(&state, &user, PATH).await?;
     let expires_at = days.map(|days| now() + days * DAY);
     let session = session::token_from_cookie(&state.config, &headers);
-    let created =
-        mcp_token::create_in_session(&state.db, &user.id, session, &name, &scopes, expires_at);
+    let created = mcp_token::create_in_session(
+        &state.db,
+        &user.id,
+        session,
+        &name,
+        &form.access,
+        expires_at,
+    );
     let Some(token) = created.await? else {
         return Err(AppError::SignIn("/login".to_owned()));
     };
@@ -159,6 +169,10 @@ pub async fn disconnect_app(
     }
 }
 
+fn offered(state: &AppState) -> Scopes {
+    Scopes::to(&state.config.modules, Access::Write)
+}
+
 async fn page(
     state: &AppState,
     user: &User,
@@ -172,9 +186,11 @@ async fn page(
         shell: Shell::open(state, user, PATH).await?,
         endpoint: state.config.mcp_url(),
         is_local: public_url.is_ok_and(|url| is_loopback(url.host())),
+        has_tasks: state.config.modules.contains(&Module::Tasks),
         apps: grants::list_grants(&state.db, &user.id).await?,
         tokens,
         form,
+        access: access::fields(&offered(state), &form.access),
         error,
     })
 }

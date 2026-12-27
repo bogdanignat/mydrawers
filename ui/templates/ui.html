@@ -86,7 +86,7 @@
 {# `app.js` shows the button, which needs it. #}
 {% macro copyable(id, what, text) %}
 <div class="rounded-md border border-line bg-surface">
-  <pre class="px-3 py-3 text-sm break-all whitespace-pre-wrap"><code id="{{ id }}">{{ text }}</code></pre>
+  <pre class="px-3 py-3 text-sm wrap-anywhere whitespace-pre-wrap"><code id="{{ id }}">{{ text }}</code></pre>
   <div class="flex items-center gap-3 border-t border-line p-2" data-copy="{{ id }}" hidden>
     <button class="inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-hover lg:min-h-9" type="button" aria-label="Copy {{ what }}">Copy</button>
     <span class="text-sm text-muted" role="status"></span>

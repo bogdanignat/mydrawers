@@ -12,6 +12,7 @@ use crate::secret::Secret;
 
 #[derive(Debug)]
 pub struct Config {
+    /// At least one, each only once.
     pub modules: Vec<Module>,
     pub bind: SocketAddr,
     pub database_path: PathBuf,
@@ -46,16 +47,29 @@ const GOOGLE_ISSUER: &str = "https://accounts.google.com";
 /// Google announces new signing keys long before it uses them.
 const GOOGLE_METADATA_LIFETIME: Duration = Duration::from_secs(60 * 60);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Module {
     Notes,
+    Tasks,
+}
+
+impl Module {
+    pub const ALL: [Self; 2] = [Self::Notes, Self::Tasks];
+
+    /// In `MYDRAWERS_MODULES`, in the names of scopes and in forms.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Notes => "notes",
+            Self::Tasks => "tasks",
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConfigError {
     #[error("{0} is not valid UTF-8")]
     NotUnicode(&'static str),
-    #[error("MYDRAWERS_MODULES: unknown module `{0}` (available: notes)")]
+    #[error("MYDRAWERS_MODULES: unknown module `{0}` (available: notes, tasks)")]
     UnknownModule(String),
     #[error("MYDRAWERS_BIND: `{0}` is not an IP address with a port, e.g. 0.0.0.0:8080")]
     InvalidBind(String),
@@ -92,7 +106,7 @@ impl Config {
         };
         let read_or = |name, default: &str| Ok(read(name)?.unwrap_or_else(|| default.to_owned()));
 
-        let modules = parse_modules(&read_or("MYDRAWERS_MODULES", "notes")?)?;
+        let modules = parse_modules(&read_or("MYDRAWERS_MODULES", "notes,tasks")?)?;
         let public_url =
             parse_public_url(&read_or("MYDRAWERS_PUBLIC_URL", "http://localhost:8080")?)?;
         let client_ip_header =
@@ -130,13 +144,15 @@ fn is_https(origin: &str) -> bool {
 }
 
 fn parse_modules(value: &str) -> Result<Vec<Module>, ConfigError> {
-    value
-        .split(',')
-        .map(|name| match name.trim() {
-            "notes" => Ok(Module::Notes),
-            unknown => Err(ConfigError::UnknownModule(unknown.to_owned())),
-        })
-        .collect()
+    let named = value.split(',').map(|name| {
+        let name = name.trim();
+        let module = Module::ALL.into_iter().find(|one| one.as_str() == name);
+        module.ok_or_else(|| ConfigError::UnknownModule(name.to_owned()))
+    });
+    let mut modules = named.collect::<Result<Vec<_>, _>>()?;
+    modules.sort();
+    modules.dedup();
+    Ok(modules)
 }
 
 fn parse_bind(value: &str) -> Result<SocketAddr, ConfigError> {

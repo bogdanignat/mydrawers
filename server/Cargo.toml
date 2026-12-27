@@ -3,7 +3,7 @@ name = "mydrawers"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-description = "Self-hosted, MCP-first notes app"
+description = "Self-hosted, MCP-first app for notes, tasks and lists"
 license = "MIT"
 repository = "https://github.com/bogdanignat/mydrawers"
 publish = false
@@ -16,8 +16,10 @@ askama = "0.16.1"
 axum = "0.8.9"
 base64 = "0.23.1"
 chrono = { version = "0.4.46", default-features = false, features = ["alloc"] }
+chrono-tz = { version = "0.10.4", default-features = false }
 clap = { version = "4.6", features = ["derive"] }
 getrandom = "0.4.4"
+hmac = "0.13.0"
 rmcp = { version = "=3.17.0", features = ["transport-io", "transport-streamable-http-server"] }
 openidconnect = "4.1.0"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
@@ -26,6 +28,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["macros", "migrate", "runtime-tokio", "sqlite"] }
+subtle = "2.6.1"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1"

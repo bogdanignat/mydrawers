@@ -1,3 +1,4 @@
+pub mod actor;
 pub mod admin;
 mod assets;
 pub mod auth;
@@ -5,16 +6,19 @@ mod body;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod events;
 pub mod healthcheck;
 pub mod markdown;
 pub mod mcp;
 pub mod notes;
 pub mod oauth;
+pub mod outbound;
 mod pages;
 pub mod repo;
 pub mod secret;
 mod security;
 pub mod serve;
+pub mod tasks;
 
 use std::sync::Arc;
 
@@ -28,6 +32,7 @@ use auth::{csrf, google::provider::Provider};
 use config::{Config, Module};
 use error::AppError;
 use oauth::fetch::Fetch;
+use outbound::webhook::Post;
 
 const FORM_LIMIT: usize = 16 * 1024;
 
@@ -37,19 +42,17 @@ pub struct AppState {
     pub db: SqlitePool,
     /// Reads the metadata documents of OAuth clients.
     pub fetch_document: Fetch,
+    /// Sends the events of MCP.
+    pub post_webhook: Post,
 }
 
 pub fn app(state: AppState) -> Router {
     // Routes that do not use the session cookie are added here, outside the CSRF check.
-    let mut router = Router::new()
+    Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .route("/static/{*path}", get(assets::serve));
-    if state.config.modules.contains(&Module::Notes) {
-        router = router
-            .merge(mcp::http::routes(&state))
-            .merge(oauth::routes(&state.config));
-    }
-    router
+        .route("/static/{*path}", get(assets::serve))
+        .merge(mcp::http::routes(&state))
+        .merge(oauth::routes(&state.config))
         .merge(browser_routes(state.clone()))
         .fallback(async || AppError::NotFound)
         // Last, so it also covers error responses and the 404 fallback.
@@ -63,17 +66,12 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         Some(provider) => google_routes(provider),
         None => Router::new(),
     };
-    let (notes, editor, oauth) = match state.config.modules.contains(&Module::Notes) {
+    let (notes, editor) = match state.config.modules.contains(&Module::Notes) {
         true => (
-            pages::notes::routes().merge(connect_routes()),
+            pages::notes::routes(),
             pages::notes::editor_routes(state.clone()),
-            oauth::browser_routes(),
         ),
-        false => (
-            Router::new().route("/", get(pages::home)),
-            Router::new(),
-            Router::new(),
-        ),
+        false => (Router::new().route("/", get(pages::home)), Router::new()),
     };
     Router::new()
         .merge(google)
@@ -90,7 +88,8 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         .route("/family/members/{id}/role", post(pages::family::set_role))
         .route("/family/members/{id}/disable", post(pages::family::disable))
         .route("/family/members/{id}/enable", post(pages::family::enable))
-        .merge(oauth)
+        .merge(connect_routes())
+        .merge(oauth::browser_routes())
         .route(
             "/invite/{token}",
             get(pages::invite::show).post(pages::invite::submit),
@@ -106,7 +105,6 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         .route_layer(middleware::map_response(security::forbid_storing))
 }
 
-/// Connected apps reach only the notes.
 fn connect_routes() -> Router<AppState> {
     Router::new()
         .route("/connect", get(pages::connect::show))

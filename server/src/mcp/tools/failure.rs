@@ -1,0 +1,75 @@
+use rmcp::{
+    ErrorData,
+    handler::server::tool::IntoCallToolResult,
+    model::{CallToolResponse, CallToolResult, ContentBlock},
+};
+
+use crate::{notes, tasks};
+
+/// An error that the model sees and can act on: what happened, then what to do about it.
+pub struct Failure(String);
+
+impl From<notes::Error> for Failure {
+    fn from(error: notes::Error) -> Self {
+        use notes::Error::*;
+        let advice = match &error {
+            NotFound => " Use notes_search, notes_list or folders_list to find the right id.",
+            Forbidden => {
+                " Only the owner of a note, or an admin if the note is shared, can move it to the \
+                 trash."
+            }
+            Conflict { .. } => " Read the note again before updating.",
+            TextNotFound => " Read the note again and copy old_text exactly as it is there.",
+            TextNotUnique => " Add more of the text around it to old_text.",
+            Invalid(_) => "",
+            Internal(details) => log(details),
+        };
+        Self(format!("{error}{advice}"))
+    }
+}
+
+impl From<tasks::Error> for Failure {
+    fn from(error: tasks::Error) -> Self {
+        let advice = tasks_advice(&error);
+        Self(format!("{error}{advice}"))
+    }
+}
+
+fn tasks_advice(error: &tasks::Error) -> String {
+    use tasks::Error::*;
+    let advice = match error {
+        ListNotFound => " Use lists_list to find the right id.",
+        TaskNotFound => " Use tasks_list to find the right id.",
+        Forbidden => {
+            " Only the owner of a list can rename or share it. An admin can also archive a shared \
+             list or make it private."
+        }
+        Conflict { .. } => " Read it again with lists_list or tasks_list before changing it.",
+        NoTimezone => {
+            " Ask the user where he is, save his time zone with profile_update, then try again."
+        }
+        CannotBeAssigned => " Use members_list to find the right id.",
+        Repeats => {
+            " For one day, use occurrences_update. To end the task, set the last day in repeat with \
+             tasks_update, or delete it with tasks_trash."
+        }
+        Invalid(_) => "",
+        At { error, .. } => {
+            return format!("{} Nothing in this call was saved.", tasks_advice(error));
+        }
+        Internal(details) => log(details),
+    };
+    advice.to_owned()
+}
+
+fn log(details: &anyhow::Error) -> &'static str {
+    tracing::error!("MCP tool failed: {details:#}");
+    ""
+}
+
+impl IntoCallToolResult for Failure {
+    fn into_call_tool_result(self) -> Result<CallToolResponse, ErrorData> {
+        let message = ContentBlock::text(self.0);
+        Ok(CallToolResult::error(vec![message]).into())
+    }
+}

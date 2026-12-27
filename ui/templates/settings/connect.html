@@ -6,7 +6,7 @@
 {% block content %}
 {{ ui::heading("Connect AI") }}
 {{ ui::failure(error) }}
-<p class="text-muted">Your AI apps can search, read and write your notes through this address.</p>
+<p class="text-muted">Your AI apps connect to mydrawers through this address.</p>
 {{ ui::copyable("address", "the address", endpoint) }}
 {% if is_local %}
 <p class="rounded-md bg-selected px-3 py-2">This address works only on this computer. Apps on the same computer, such as Claude Code and Cursor, can use it. Claude and ChatGPT run in the cloud and cannot reach it. For them, mydrawers needs a public <code>https</code> address, set in <code>MYDRAWERS_PUBLIC_URL</code>; see “Put it on the internet” in its README.</p>
@@ -51,6 +51,8 @@
   </div>
 </section>
 
+{% if has_tasks %}{% include "settings/stay_up_to_date.html" %}{% endif %}
+
 <section class="space-y-4" aria-labelledby="connected">
   <h2 class="text-xl font-semibold" id="connected">Connected apps</h2>
   {% if apps.is_empty() %}
@@ -62,9 +64,10 @@
     <li class="space-y-2 px-4 py-3">
       <p class="font-medium break-words">{{ app.client_name }}</p>
       <p class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
-        <span>{% if can_write(app.scopes) %}read and write{% else %}read only{% endif %}</span>
+        <span>{{ crate::pages::access::summary(app.scopes) }}</span>
         <span>connected {{ ui::time(app.created_at) }}</span>
         <span>{% if let Some(time) = app.last_used_at %}last used {{ ui::time(time) }}{% else %}never used{% endif %}</span>
+        {% if has_tasks && app.receives_events %}<span>is told about new inbox items</span>{% endif %}
       </p>
       {{ ui::confirm(format!("/connect/apps/{}/disconnect", app.id), "Disconnect", "The app loses access at once.", "Disconnect this app") }}
     </li>
@@ -75,7 +78,7 @@
 
 <section class="space-y-4" aria-labelledby="tokens">
   <h2 class="text-xl font-semibold" id="tokens">Tokens</h2>
-  <p class="text-muted">For apps that cannot sign in. Whoever has a token can use your notes, so create one for each app and revoke those you no longer use.</p>
+  <p class="text-muted">For apps that cannot sign in. Whoever has a token can use everything it gives access to, so create one for each app and revoke those you no longer use.</p>
   {% if !tokens.is_empty() %}
   <ul class="divide-y divide-line rounded-xl border border-line bg-surface">
     {% for token in tokens %}
@@ -83,7 +86,7 @@
       <p class="font-medium break-words">{{ token.name }}</p>
       <p class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
         <code>{{ token.token_prefix }}…</code>
-        <span>{% if can_write(token.scopes) %}read and write{% else %}read only{% endif %}</span>
+        <span>{{ crate::pages::access::summary(token.scopes) }}</span>
         <span>{% if let Some(time) = token.expires_at %}{% if has_expired(token) %}expired{% else %}expires{% endif %} {{ ui::time(time) }}{% else %}never expires{% endif %}</span>
         <span>{% if let Some(time) = token.last_used_at %}last used {{ ui::time(time) }}{% else %}never used{% endif %}</span>
       </p>
@@ -95,7 +98,12 @@
   <h3 class="text-lg font-semibold">New token</h3>
   <form class="max-w-md space-y-4" method="post" action="/connect/tokens">
     {{ ui::field("Name", "name", value=form.name, max="100", hint="(the app that will use it)") }}
-    {{ ui::select("Access", "access", crate::pages::connect::ACCESS, form.access) }}
+    <fieldset class="space-y-4">
+      <legend class="mb-2 font-medium">Access</legend>
+      {% for field in access %}
+      {{ ui::select(field.label, field.name, field.choices, field.chosen) }}
+      {% endfor %}
+    </fieldset>
     {{ ui::select("Expires after", "lifetime", crate::pages::connect::LIFETIMES, form.lifetime) }}
     {{ ui::primary("Create token") }}
   </form>

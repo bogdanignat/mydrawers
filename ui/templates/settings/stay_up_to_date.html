@@ -1,0 +1,25 @@
+{% import "settings/client.html" as client %}
+{% import "ui.html" as ui %}
+
+<section class="space-y-4" aria-labelledby="stay-up-to-date">
+  <h2 class="text-xl font-semibold" id="stay-up-to-date">Stay up to date</h2>
+  <p class="text-muted">mydrawers itself sends nothing to your phone; your AI app does. Reminders, lists that others share and tasks they assign to you wait in your inbox until your app tells you and confirms them.</p>
+  <h3 class="text-lg font-semibold">Set your time zone first</h3>
+  <p>Tell your app where you are, so that reminders come at the right hour. For example:</p>
+  {{ ui::copyable("time-zone", "the request for the time zone", "My time zone is Europe/Bucharest, save it in mydrawers.") }}
+  <h3 class="text-lg font-semibold">Then ask your app to tell you</h3>
+  <div class="divide-y divide-line rounded-xl border border-line bg-surface">
+    {% call client::steps("Claude") %}
+    <p>In a conversation, ask Claude to schedule a check. Review the details and select <strong>Schedule</strong>.</p>
+    {{ ui::copyable("claude-check", "the request for Claude", "Every morning at 8, read my mydrawers inbox and today's agenda. Tell me what is new and what I have to do today, then confirm the inbox items you told me about.") }}
+    <p>In the settings of the connector, tools set to <strong>Always ask</strong> can stop a scheduled task. Allow <code>inbox_read</code>, <code>agenda_read</code> and <code>inbox_acknowledge</code>.</p>
+    <p class="text-sm text-muted">Scheduled tasks need a paid plan and run at most once an hour. They run in the cloud, also when your computer is off.</p>
+    {% endcall %}
+    {% call client::steps("ChatGPT") %}
+    <p>In a cloud chat on the web, with the plugin selected, ask:</p>
+    {{ ui::copyable("chatgpt-events", "the request for ChatGPT", "When mydrawers tells you that my inbox has something new, read it, tell me, and confirm it.") }}
+    <p>Choose how ChatGPT notifies you in <strong>Settings &gt; Notifications</strong>.</p>
+    <p class="text-sm text-muted">This depends on your plan and on your workspace. If ChatGPT does not offer it, ask for a scheduled task with the text for Claude.</p>
+    {% endcall %}
+  </div>
+</section>

@@ -56,9 +56,9 @@ fn stops_cleanly_on_signal_even_with_a_stalled_client() {
 
 #[test]
 fn refuses_to_start_with_an_unknown_module() {
-    let output = output(mydrawers("serve", "127.0.0.1:0").env("MYDRAWERS_MODULES", "tasks"));
+    let output = output(mydrawers("serve", "127.0.0.1:0").env("MYDRAWERS_MODULES", "notes,lists"));
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown module `tasks`"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown module `lists`"));
 }
 
 #[tokio::test]
@@ -116,7 +116,7 @@ async fn reset_password_works_next_to_the_server_and_ends_all_access() {
     );
     let user = user.await.unwrap();
     let cookie = session::create(&db, &user, None).await.unwrap().unwrap();
-    let scopes = Scopes::default();
+    let scopes = Scopes::parse("notes:read").unwrap();
     let token = mcp_token::create(&db, &user, "Laptop", &scopes, None).await;
     let (_, token) = token.unwrap();
     let app = "INSERT INTO oauth_clients (client_id, kind, name, redirect_uris, created_at)

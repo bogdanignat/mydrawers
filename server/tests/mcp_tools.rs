@@ -71,6 +71,48 @@ async fn read_only_token_neither_sees_nor_calls_the_writing_tools() {
 }
 
 #[tokio::test]
+async fn each_token_reaches_only_its_modules() {
+    let family = Family::new().await;
+    let note = family.note("Plan", "text", Private).await;
+    let id = &note.info.id;
+    let uri = format!("note://{id}");
+    for (scopes, tools, reads, writes) in [
+        ("", 0, false, false),
+        ("tasks:write", 17, false, false),
+        ("notes:read", 4, true, false),
+        ("notes:read tasks:write", 21, true, false),
+        ("notes:write", 9, true, true),
+    ] {
+        let legacy = Client::new(&family.app, &family.owner, scopes).await;
+        let modern = Client::new(&family.app, &family.owner, scopes).await;
+        for client in [legacy, modern.modern()] {
+            assert_eq!(client.tool_names().await.len(), tools, "{scopes}");
+            for (tool, arguments, allowed) in [
+                ("notes_read", json!({ "id": id }), reads),
+                ("notes_append", json!({ "id": id, "text": "x" }), writes),
+            ] {
+                let called = client.call(tool, arguments).await;
+                assert_eq!(called["isError"], !allowed, "{scopes}: {called}");
+            }
+
+            let listed = client.request("resources/list", json!({})).await;
+            let listed = listed["result"]["resources"].as_array().unwrap();
+            // The note, and the page that shows notes.
+            assert_eq!(listed.len(), if reads { 2 } else { 0 }, "{scopes}");
+            let templates = client.request("resources/templates/list", json!({}));
+            let templates = templates.await["result"]["resourceTemplates"].clone();
+            assert_eq!(templates.as_array().unwrap().len(), usize::from(reads));
+            for uri in [uri.as_str(), "ui://mydrawers/note-view/v1"] {
+                let read = client.request("resources/read", json!({ "uri": uri }));
+                let read = read.await;
+                assert_eq!(read["result"].is_object(), reads, "{scopes}: {read}");
+                assert_eq!(read["error"].is_object(), !reads, "{scopes}: {read}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn note_goes_through_all_tools() {
     let family = Family::new().await;
     let client = Client::new(&family.app, &family.owner, "notes:read notes:write").await;
@@ -290,7 +332,9 @@ async fn last_changed_notes_are_listed_as_resources() {
     for number in 0..21 {
         family.note(&number.to_string(), "text", Private).await;
     }
-    let client = Client::new(&family.app, &family.owner, "").await.modern();
+    let client = Client::new(&family.app, &family.owner, "notes:read")
+        .await
+        .modern();
     let listed = client.request("resources/list", json!({})).await;
     let resources = listed["result"]["resources"].as_array().unwrap();
     let notes = resources.iter().filter(|resource| {

@@ -11,6 +11,7 @@ const ENV = {
   LITESTREAM_PATH: "mydrawers",
   LITESTREAM_ACCESS_KEY_ID: "id",
   LITESTREAM_SECRET_ACCESS_KEY: "key",
+  MYDRAWERS_MODULES: "notes",
   GOOGLE_CLIENT_ID: "",
 };
 
@@ -82,6 +83,7 @@ test("requests that arrive together share one start", async () => {
   assert.deepEqual(container.events, ["start image@new", "/a", "/b"]);
   assert.equal(container.env?.MYDRAWERS_CLIENT_IP_HEADER, "CF-Connecting-IP");
   assert.equal(container.env?.LITESTREAM_BUCKET, "notes");
+  assert.equal(container.env?.MYDRAWERS_MODULES, "notes");
   assert.ok(!("GOOGLE_CLIENT_ID" in container.env));
 });
 

@@ -49,8 +49,8 @@ Litestream restores it at startup and copies every change back ([details](litest
    ```
 
    Without the two `MYDRAWERS_ADMIN_*` secrets, the container's log in the dashboard shows a setup token for
-   the `/setup` page. `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `MYDRAWERS_OAUTH_DCR` are passed to the app
-   only if you set them the same way.
+   the `/setup` page. `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MYDRAWERS_OAUTH_DCR` and
+   `MYDRAWERS_MODULES` are passed to the app only if you set them the same way.
 
 6. Deploy. This builds the image, uploads it, and creates the DNS record and the certificate of your address:
 

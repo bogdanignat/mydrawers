@@ -7,7 +7,7 @@ use super::{
     model::{Actor, Folder},
     repository::folders,
 };
-use crate::db::begin_write;
+use crate::actor::begin_write;
 
 const MAX_DEPTH: usize = 8;
 const TOO_DEEP: Error = Error::Invalid("Folders can be nested at most 8 levels deep.");
@@ -23,9 +23,9 @@ pub async fn create(
     name: &str,
 ) -> Result<Folder> {
     let name = input::folder_name(name)?;
-    let mut tx = begin_write(db).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
     if let Some(parent_id) = parent_id {
-        let parent = find(&mut *tx, actor, parent_id).await?;
+        let parent = find(&mut *tx, &actor, parent_id).await?;
         let all = folders::list(&mut *tx, &actor.user.id).await?;
         if path(&all, &parent).len() >= MAX_DEPTH {
             return Err(TOO_DEEP);
@@ -39,8 +39,8 @@ pub async fn create(
 
 pub async fn rename(db: &SqlitePool, actor: &Actor, id: &str, name: &str) -> Result<Folder> {
     let name = input::folder_name(name)?;
-    let mut tx = begin_write(db).await?;
-    let folder = find(&mut *tx, actor, id).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let folder = find(&mut *tx, &actor, id).await?;
     let parent_id = folder.parent_id.as_deref();
     let renamed = folders::update(&mut *tx, &actor.user.id, id, parent_id, &name).await;
     let folder = renamed.map_err(name_taken)?;
@@ -55,10 +55,10 @@ pub async fn move_to(
     id: &str,
     parent_id: Option<&str>,
 ) -> Result<Folder> {
-    let mut tx = begin_write(db).await?;
-    let folder = find(&mut *tx, actor, id).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let folder = find(&mut *tx, &actor, id).await?;
     if let Some(parent_id) = parent_id {
-        let parent = find(&mut *tx, actor, parent_id).await?;
+        let parent = find(&mut *tx, &actor, parent_id).await?;
         let all = folders::list(&mut *tx, &actor.user.id).await?;
         let parents = path(&all, &parent);
         if parents.iter().any(|parent| parent.id == id) {
@@ -76,8 +76,8 @@ pub async fn move_to(
 
 /// Notes in the trash do not keep a folder from being deleted; they remain without one.
 pub async fn delete(db: &SqlitePool, actor: &Actor, id: &str) -> Result<()> {
-    let mut tx = begin_write(db).await?;
-    find(&mut *tx, actor, id).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    find(&mut *tx, &actor, id).await?;
     if !folders::is_empty(&mut *tx, id).await? {
         return Err(Error::Invalid("Only an empty folder can be deleted."));
     }

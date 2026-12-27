@@ -22,7 +22,9 @@ fn document() -> Vec<u8> {
 
 async fn allow(connection: &Connection) -> Response {
     let path = connection.authorize(&[]);
-    connection.decide(&path, &[("decision", "allow")]).await
+    connection
+        .decide(&path, &[("notes", "read"), ("decision", "allow")])
+        .await
 }
 
 async fn assert_nothing_given(app: &TestApp) {

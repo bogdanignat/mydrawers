@@ -11,7 +11,10 @@ use axum::{
 };
 use sqlx::SqlitePool;
 
-use super::{mcp_token, scopes::Scopes};
+use super::{
+    mcp_token,
+    scopes::{Access, Scopes},
+};
 use crate::{AppState, config::Config, error::PlainError, oauth::access, repo::users::User};
 
 /// Who is behind a token, and what the token allows.
@@ -21,18 +24,21 @@ pub struct Identity {
     pub scopes: Scopes,
     /// The name the user gave to the token, or the name of the connected app.
     pub label: String,
+    /// The connected app, unless the token is a personal one.
+    pub grant_id: Option<String>,
 }
 
 /// The only place that accepts tokens, whatever their kind. `None` if the token is not valid.
 pub async fn identify(db: &SqlitePool, token: &str) -> sqlx::Result<Option<Identity>> {
-    let accepted = match token.starts_with(access::PREFIX) {
-        true => access::authenticate(db, token).await?,
-        false => mcp_token::authenticate(db, token).await?,
-    };
+    if token.starts_with(access::PREFIX) {
+        return access::authenticate(db, token).await;
+    }
+    let accepted = mcp_token::authenticate(db, token).await?;
     Ok(accepted.map(|(user, scopes, label)| Identity {
         user,
         scopes,
         label,
+        grant_id: None,
     }))
 }
 
@@ -64,7 +70,7 @@ fn unauthorized(config: &Config, error: &str) -> Response {
     let challenge = format!(
         r#"Bearer {error}resource_metadata="{}/.well-known/oauth-protected-resource/mcp", scope="{}""#,
         config.public_url,
-        Scopes::all(),
+        Scopes::to(&config.modules, Access::Write),
     );
     let headers = [(WWW_AUTHENTICATE, challenge)];
     let body = "A valid access token is required.";

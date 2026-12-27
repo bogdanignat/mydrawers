@@ -4,20 +4,29 @@ use tokio::{
     net::TcpListener,
     select,
     signal::unix::{SignalKind, signal},
-    sync::oneshot,
+    sync::watch,
     time::sleep,
 };
 
-use crate::{AppState, app, auth::bootstrap, config::Config, db, oauth::fetch, repo::oauth_states};
+use crate::{
+    AppState, app,
+    auth::bootstrap,
+    config::{Config, Module},
+    db,
+    events::worker,
+    oauth::fetch,
+    outbound::webhook,
+    repo::oauth_states,
+};
 
-/// How long open requests may take to finish after a stop signal.
+/// How long open requests and webhooks may take to finish after a stop signal.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub async fn run(config: Config) -> anyhow::Result<()> {
     // Before anything else: as PID 1, a signal without a handler is ignored by the kernel.
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    let (stop, stopping) = oneshot::channel();
+    let (stop, mut stopping) = watch::channel(false);
 
     let db = db::open(&config.database_path).await?;
     bootstrap::run(&db, &config).await?;
@@ -32,7 +41,11 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         config: Arc::new(config),
         db: db.clone(),
         fetch_document: fetch::from_internet(),
+        post_webhook: webhook::to_internet(),
     };
+    let has_events = state.config.modules.contains(&Module::Tasks);
+    let events = worker::run(db.clone(), state.post_webhook.clone(), stopping.clone());
+    let mut events = has_events.then(|| tokio::spawn(events));
     let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
     let server = axum::serve(listener, service).with_graceful_shutdown(async move {
         select! {
@@ -40,21 +53,34 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
             _ = interrupt.recv() => {}
         }
         tracing::info!("stopping");
-        let _ = stop.send(());
+        let _ = stop.send(true);
     });
     // A stalled client must not hold the process until the container runtime kills it.
     let drain_deadline = async {
-        let _ = stopping.await;
+        let _ = stopping.changed().await;
         sleep(DRAIN_TIMEOUT).await;
     };
 
+    let everything = async {
+        let result = server.await;
+        if let Some(events) = &mut events {
+            let _ = events.await;
+        }
+        result
+    };
+
     let result = select! {
-        result = server => result,
+        result = everything => result,
         () = drain_deadline => {
             tracing::warn!("closing connections that are still open");
             Ok(())
         }
     };
+    // What is not finished continues after the next start.
+    if let Some(events) = events.filter(|events| !events.is_finished()) {
+        events.abort();
+        let _ = events.await;
+    }
     db::close(&db, litestream).await;
     Ok(result?)
 }

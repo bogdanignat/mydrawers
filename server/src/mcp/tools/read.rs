@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{Failure, summary::NoteSummary};
 use crate::{
+    auth::scopes::Access,
+    config::Module,
     mcp::{caller::Caller, note_view, server::Server},
     notes::{Error, service},
 };
@@ -72,7 +74,7 @@ impl Server {
         let part = NotePart {
             note: NoteSummary::new(&caller.actor, note.info),
             // Whoever sees a note may change it, if his token allows writing.
-            editable: caller.may_write(),
+            editable: caller.may(Module::Notes, Access::Write),
             truncated,
             next_offset: truncated.then(|| input.offset + limit),
         };

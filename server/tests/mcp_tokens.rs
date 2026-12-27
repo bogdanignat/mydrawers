@@ -1,10 +1,13 @@
 mod common;
 
 use common::{EMAIL, TestApp};
-use mydrawers::auth::{
-    mcp_token::{authenticate, create, create_in_session, list},
-    scopes::{Scope, Scopes},
-    session,
+use mydrawers::{
+    auth::{
+        mcp_token::{authenticate, create, create_in_session, list},
+        scopes::{Access, Scopes},
+        session,
+    },
+    config::Module,
 };
 use sha2::{Digest, Sha256};
 
@@ -13,7 +16,7 @@ async fn is_accepted(app: &TestApp, token: &str) -> bool {
 }
 
 async fn new_token(app: &TestApp, expires_at: Option<i64>) -> (String, String) {
-    let scopes = Scopes::default();
+    let scopes = Scopes::parse("notes:read").unwrap();
     let created = create(&app.state.db, &app.user_id, "Laptop", &scopes, expires_at).await;
     let (id, token) = created.unwrap();
     (id, token.expose().to_owned())
@@ -29,8 +32,8 @@ async fn new_token_identifies_its_user_and_is_stored_only_as_a_hash() {
     let (user, scopes, name) = accepted.unwrap();
     assert_eq!(name, "Laptop");
     assert_eq!(user.email, EMAIL);
-    assert!(scopes.allows(Scope::NotesRead));
-    assert!(!scopes.allows(Scope::NotesWrite));
+    assert!(scopes.allows(Module::Notes, Access::Read));
+    assert!(!scopes.allows(Module::Notes, Access::Write));
 
     let tokens = list(&app.state.db, &app.user_id).await.unwrap();
     assert_eq!(tokens.len(), 1);
@@ -50,7 +53,7 @@ async fn new_token_identifies_its_user_and_is_stored_only_as_a_hash() {
 async fn session_that_ends_meanwhile_creates_no_token() {
     let app = TestApp::new().await;
     let db = &app.state.db;
-    let scopes = Scopes::default();
+    let scopes = Scopes::parse("notes:read").unwrap();
     let ask = async |user_id: &str, session: Option<&str>| {
         let created = create_in_session(db, user_id, session, "Laptop", &scopes, None).await;
         created.unwrap().is_some()
@@ -89,13 +92,25 @@ async fn token_works_even_if_its_use_cannot_be_recorded() {
 }
 
 #[test]
-fn scopes_default_to_reading_and_reject_unknown_names() {
-    assert_eq!(Scopes::parse(""), Some(Scopes::default()));
+fn scopes_belong_to_one_module_and_reject_unknown_names() {
+    let nothing = Scopes::parse("").unwrap();
+    assert!(nothing.is_empty() && nothing.to_string().is_empty());
     let write = Scopes::parse("notes:write").unwrap();
-    assert!(write.allows(Scope::NotesRead) && write.allows(Scope::NotesWrite));
-    let both = Scopes::parse("notes:read notes:write").unwrap();
-    assert_eq!(both.to_string(), "notes:read notes:write");
-    for unknown in ["notes:delete", "notes:read admin", "NOTES:READ"] {
+    assert!(
+        write.allows(Module::Notes, Access::Read) && write.allows(Module::Notes, Access::Write)
+    );
+    for scopes in [nothing, write] {
+        assert!(!scopes.allows(Module::Tasks, Access::Read));
+    }
+    let mixed = Scopes::parse("tasks:write notes:read").unwrap();
+    assert!(!mixed.allows(Module::Notes, Access::Write));
+    assert_eq!(mixed.to_string(), "notes:read tasks:read tasks:write");
+    for unknown in [
+        "notes:delete",
+        "notes:none",
+        "notes:read admin",
+        "NOTES:READ",
+    ] {
         assert_eq!(Scopes::parse(unknown), None);
     }
 }

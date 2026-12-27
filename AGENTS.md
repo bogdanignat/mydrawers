@@ -17,6 +17,13 @@ One Rust binary, one SQLite file, one container.
 - `server/src/config.rs`: all `MYDRAWERS_*` variables, `GOOGLE_CLIENT_ID` and
   `GOOGLE_CLIENT_SECRET`, parsed once at startup into a typed struct.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
+- `server/src/notes/`, `server/src/tasks/`: the modules, each with its access rules, services and
+  repository. `server/src/actor.rs`: what they share. Tasks have no web pages.
+- `server/src/tasks/inbox/`: what each user has to be told. Changes of lists and tasks write to it in their
+  own transaction (`events.rs`); reminders are added when it is read (`collect`, safe to repeat).
+- `server/src/events/`: MCP Events. Tells connected apps about new inbox items through webhooks: subscriptions,
+  signing, and a loop (`worker.rs`, started in `serve.rs`) over one tested `round.rs`. All state is in SQLite.
+- `server/src/outbound/`: the rules for requests to addresses that strangers have chosen.
 - `server/src/oauth/`: the OAuth authorization server for `/mcp` (metadata, clients, consent, tokens).
 - `server/src/security.rs`: security headers, applied to every response.
 - `server/src/pages/`: the web pages, on top of the services. `ui/templates/ui.html`: their shared components.
@@ -27,6 +34,7 @@ One Rust binary, one SQLite file, one container.
   a chat: `python3 -m http.server 8099 --bind 127.0.0.1 --directory ui/mcp-apps`, then open
   `http://127.0.0.1:8099/dev-host.html`.
 - `docker/`: entrypoint and Litestream config of the image. `docs/litestream.md`: backup and restore.
+- `docs/assistant.md`: the guide for users. The page Connect AI has the short form of its steps.
 - `cloudflare/`: Worker that runs the image on Cloudflare Containers. `docs/cloudflare.md`: deploy steps.
 
 ## Commands
@@ -56,16 +64,25 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
 - One application: no abstract core and no module registry. Optional parts are a plain
   `if config.modules.contains(...)`; an unknown module name stops the startup.
 - No important state in memory: the container can be stopped at any time and scaled to zero.
-- SQL lives only in repositories (`server/src/repo/`, `server/src/notes/repository/`) and migrations.
-  Transactions that write start with `db::begin_write`. A released migration is never edited; add a
-  new one.
+- SQL lives only in repositories (`server/src/repo/`, `server/src/notes/repository/`,
+  `server/src/tasks/repository/`) and migrations.
+  Transactions that write start with `db::begin_write`; in `notes` and `tasks`, those of a user start with
+  `actor::begin_write`, which reads his rights again: use the actor it returns. A released migration is
+  never edited; add a new one.
 - Routes that use the session cookie go in `browser_routes`, behind the CSRF check; the others go
   directly in `app`.
-- MCP (`server/src/mcp/`) only translates between clients and the notes service. Tokens become an
-  identity only in `auth::bearer::identify`, scopes are checked only in `Caller::may_use`: a tool
-  without `read_only_hint = true` needs `notes:write`.
+- MCP (`server/src/mcp/`) only translates between clients and the services. Tokens become an
+  identity only in `auth::bearer::identify`, scopes are checked only in `Caller::may`, for tools and
+  resources: a tool without `read_only_hint = true` needs `write` on its module, declared in
+  `mcp::tools::by_module`. The only exception is `events::access`: webhooks are sent without a token, so before
+  each one it reads again what the connected app may do.
+- What events send has only ids, kinds and times, never titles or names, and the log never has the secret or
+  the full address of a webhook.
+- Scopes are `<module>:read` and `<module>:write` (`auth/scopes.rs`). `write` includes `read` only in the
+  same module; an empty list gives no access. An app never gets more than it asked for.
 - OAuth clients are never trusted: only an approval on the consent page gives access, a request that is
-  not valid gets a page and never a redirect, and addresses from clients are read only with `oauth::fetch`.
+  not valid gets a page and never a redirect. Every request to an address from a client goes through
+  `outbound`: documents with `oauth::fetch`, webhooks with `outbound::webhook`.
 - Modules stay small, under about 200 lines, with one responsibility.
 - UI texts, code, comments and docs are in English.
 - Dependencies: add only what is used, prefer releases older than 7 days, commit `Cargo.lock`.

@@ -1,4 +1,4 @@
-//! Users as the admins manage them.
+//! Users as the admins manage them, and what the other members may know about them.
 
 use sqlx::SqliteExecutor;
 
@@ -22,6 +22,54 @@ pub async fn list(db: impl SqliteExecutor<'_>) -> sqlx::Result<Vec<Member>> {
     )
     .fetch_all(db)
     .await
+}
+
+/// All that a member can learn about another one.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct Person {
+    pub id: String,
+    pub name: String,
+}
+
+pub async fn active_people(db: impl SqliteExecutor<'_>) -> sqlx::Result<Vec<Person>> {
+    sqlx::query_as("SELECT id, name FROM users WHERE disabled_at IS NULL ORDER BY id")
+        .fetch_all(db)
+        .await
+}
+
+pub async fn find_active(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<Option<User>> {
+    sqlx::query_as("SELECT id, email, name, role FROM users WHERE id = ? AND disabled_at IS NULL")
+        .bind(id)
+        .fetch_optional(db)
+        .await
+}
+
+pub async fn is_active(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND disabled_at IS NULL)")
+        .bind(id)
+        .fetch_one(db)
+        .await
+}
+
+/// The IANA name of the user's time zone, if he has set one.
+pub async fn timezone(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT timezone FROM users WHERE id = ?")
+        .bind(id)
+        .fetch_one(db)
+        .await
+}
+
+pub async fn set_timezone(
+    db: impl SqliteExecutor<'_>,
+    id: &str,
+    timezone: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE users SET timezone = ? WHERE id = ?")
+        .bind(timezone)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 pub async fn any_active_admin(db: impl SqliteExecutor<'_>) -> sqlx::Result<bool> {

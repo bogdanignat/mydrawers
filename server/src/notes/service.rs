@@ -13,7 +13,7 @@ use super::{
     repository::{lists, notes},
     revisions,
 };
-use crate::db::begin_write;
+use crate::actor::begin_write;
 
 pub(super) const MAX_PAGE: u32 = 100;
 
@@ -24,13 +24,13 @@ pub async fn create(db: &SqlitePool, actor: &Actor, note: NewNote) -> Result<Not
         tags: input::tags(&note.tags)?,
         ..note
     };
-    let mut tx = begin_write(db).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
     if let Some(folder_id) = &note.folder_id {
-        folders::find(&mut *tx, actor, folder_id).await?;
+        folders::find(&mut *tx, &actor, folder_id).await?;
     }
-    let id = notes::insert(&mut *tx, actor, &note).await?;
+    let id = notes::insert(&mut *tx, &actor, &note).await?;
     notes::set_tags(&mut tx, &id, &note.tags).await?;
-    let created = access::find_active(&mut *tx, actor, &id).await?;
+    let created = access::find_active(&mut *tx, &actor, &id).await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -86,8 +86,8 @@ pub async fn save(
     update: NoteUpdate,
     folder_id: Option<Option<&str>>,
 ) -> Result<Note> {
-    let mut tx = begin_write(db).await?;
-    let note = access::find_active(&mut *tx, actor, id).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let note = access::find_active(&mut *tx, &actor, id).await?;
     check_version(&note, expected_version)?;
     let title = match update.title {
         Some(title) => input::title(&title)?,
@@ -97,7 +97,7 @@ pub async fn save(
         Some(update) => new_content(&note.content_md, update)?,
         None => note.content_md.clone(),
     };
-    let mut changed = write_text(&mut tx, actor, &note, &title, &content).await?;
+    let mut changed = write_text(&mut tx, &actor, &note, &title, &content).await?;
     if let Some(tags) = update.tags {
         let tags = input::tags(&tags)?;
         if note.info.tags() != tags {
@@ -106,24 +106,24 @@ pub async fn save(
         }
     }
     if let Some(folder_id) = folder_id {
-        changed |= set_folder(&mut tx, actor, &note, folder_id).await?;
+        changed |= set_folder(&mut tx, &actor, &note, folder_id).await?;
     }
-    finish(tx, actor, note, changed).await
+    finish(tx, &actor, note, changed).await
 }
 
 /// Adds `text` at the end, on a new line. Needs no expected version: nothing can be overwritten.
 pub async fn append(db: &SqlitePool, actor: &Actor, id: &str, text: &str) -> Result<Note> {
     let text = input::content(text)?;
-    let mut tx = begin_write(db).await?;
-    let note = access::find_active(&mut *tx, actor, id).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let note = access::find_active(&mut *tx, &actor, id).await?;
     let old = &note.content_md;
     let separator = match old.is_empty() || old.ends_with('\n') || text.is_empty() {
         true => "",
         false => "\n",
     };
     let content = input::content(&format!("{old}{separator}{text}"))?;
-    let changed = write_text(&mut tx, actor, &note, &note.info.title, &content).await?;
-    finish(tx, actor, note, changed).await
+    let changed = write_text(&mut tx, &actor, &note, &note.info.title, &content).await?;
+    finish(tx, &actor, note, changed).await
 }
 
 /// Returns nothing, because an admin can no longer see the note that he made private.
@@ -137,12 +137,12 @@ pub async fn set_visibility(
         Visibility::Private => Operation::Unshare,
         Visibility::Shared => Operation::Share,
     };
-    let mut tx = begin_write(db).await?;
-    let note = access::find_active(&mut *tx, actor, id).await?;
-    access::check(actor, &note.info, operation)?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let note = access::find_active(&mut *tx, &actor, id).await?;
+    access::check(&actor, &note.info, operation)?;
     if note.info.visibility != visibility {
         notes::set_visibility(&mut *tx, id, visibility).await?;
-        notes::bump_version(&mut *tx, id, actor).await?;
+        notes::bump_version(&mut *tx, id, &actor).await?;
         tx.commit().await?;
     }
     Ok(())
@@ -155,10 +155,10 @@ pub async fn move_to(
     id: &str,
     folder_id: Option<&str>,
 ) -> Result<Note> {
-    let mut tx = begin_write(db).await?;
-    let note = access::find_active(&mut *tx, actor, id).await?;
-    let changed = set_folder(&mut tx, actor, &note, folder_id).await?;
-    finish(tx, actor, note, changed).await
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let note = access::find_active(&mut *tx, &actor, id).await?;
+    let changed = set_folder(&mut tx, &actor, &note, folder_id).await?;
+    finish(tx, &actor, note, changed).await
 }
 
 /// `false` if the note is already there.

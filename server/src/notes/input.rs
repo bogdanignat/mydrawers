@@ -1,11 +1,11 @@
 //! Validation and normalization of what actors write.
 
-use unicode_normalization::UnicodeNormalization;
-
 use super::{
     Error, Result,
     search::{MARK_END, MARK_START},
 };
+use crate::actor;
+pub use crate::actor::fold;
 
 pub const MAX_CONTENT_BYTES: usize = 256 * 1024;
 const MAX_TAGS: usize = 20;
@@ -49,16 +49,8 @@ pub fn tag(raw: &str) -> Result<String> {
     ))
 }
 
-/// The form in which names are compared: `Ș` equals `ș`, however they are encoded.
-pub fn fold(text: &str) -> String {
-    text.to_lowercase().nfc().collect()
-}
-
 fn line(raw: &str, max_chars: usize) -> Option<String> {
-    let text = without_marks(raw).trim().to_owned();
-    let valid =
-        !text.is_empty() && text.chars().count() <= max_chars && !text.contains(char::is_control);
-    valid.then_some(text)
+    actor::line(&without_marks(raw), max_chars)
 }
 
 /// Stored text cannot contain the characters that mark a highlight in search results.

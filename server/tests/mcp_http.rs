@@ -1,7 +1,5 @@
 mod common;
 
-use std::sync::Arc;
-
 use axum::{
     body::Body,
     http::{Method, Request, StatusCode, header},
@@ -13,7 +11,6 @@ use common::{
     text,
 };
 use mydrawers::{
-    AppState,
     auth::{mcp_token, scopes::Scopes},
     db::now,
 };
@@ -22,7 +19,7 @@ use rmcp::serde_json::{Value, from_str, json};
 const HOST: &str = "localhost:8080";
 /// Where a client without a token starts the OAuth flow.
 const CHALLENGE: &str = "Bearer resource_metadata=\"http://localhost:8080/.well-known/\
-    oauth-protected-resource/mcp\", scope=\"notes:read notes:write\"";
+    oauth-protected-resource/mcp\", scope=\"notes:read notes:write tasks:read tasks:write\"";
 
 async fn send(app: &TestApp, token: &str, message: &Value) -> Response {
     let request = post()
@@ -94,7 +91,7 @@ async fn only_a_valid_token_is_accepted() {
         assert_eq!(challenge(&app, missing).await, CHALLENGE);
     }
 
-    let scopes = Scopes::default();
+    let scopes = Scopes::parse("notes:read").unwrap();
     let new = async |expires_at| {
         let created = mcp_token::create(db, &app.user_id, "Phone", &scopes, expires_at).await;
         let (id, token) = created.unwrap();
@@ -259,15 +256,36 @@ async fn errors_are_short_plain_text() {
 }
 
 #[tokio::test]
-async fn without_the_notes_module_there_is_no_mcp() {
-    let mut app = TestApp::new().await;
-    let token = token(&app.state.db, &app.user_id, "").await;
-    let mut config = common::config(&[]);
-    config.modules.clear();
-    app.state = AppState {
-        config: Arc::new(config),
-        ..app.state.clone()
+async fn without_the_notes_module_mcp_has_no_notes() {
+    let app = TestApp::with(&[("MYDRAWERS_MODULES", "tasks")]).await;
+    let tasks_only = CHALLENGE.replace("notes:read notes:write ", "");
+    assert_eq!(challenge(&app, None).await, tasks_only);
+
+    // The token was made while the module was enabled.
+    let scopes = "notes:write tasks:write";
+    let token = token(&app.state.db, &app.user_id, scopes).await;
+    let info = result(send(&app, &token, &initialize()).await).await;
+    assert!(info["capabilities"]["resources"].is_null(), "{info}");
+    let instructions = info["instructions"].as_str().unwrap();
+    assert!(instructions.contains("lists_list"), "{info}");
+    assert!(instructions.contains("can be missing"), "{info}");
+    assert!(!instructions.contains("notes_"), "{info}");
+    let ask = async |method, params| {
+        let response = send(&app, &token, &message(LEGACY, method, params)).await;
+        from_str::<Value>(&text(response).await).unwrap()
     };
-    let response = send(&app, &token, &initialize()).await;
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let tools = ask("tools/list", json!({})).await["result"]["tools"].to_string();
+    assert!(tools.contains("tasks_list") && !tools.contains("notes_"));
+    for (method, list) in [
+        ("resources/list", "resources"),
+        ("resources/templates/list", "resourceTemplates"),
+    ] {
+        let listed = ask(method, json!({})).await;
+        assert_eq!(listed["result"][list], json!([]), "{method}");
+    }
+    let called = ask("tools/call", json!({ "name": "notes_list" })).await;
+    assert_eq!(called["error"]["code"], -32602, "{called}");
+    let page = json!({ "uri": "ui://mydrawers/note-view/v1" });
+    let read = ask("resources/read", page).await;
+    assert_eq!(read["error"]["code"], -32002, "{read}");
 }

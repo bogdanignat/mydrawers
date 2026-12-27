@@ -9,7 +9,7 @@ use crate::{
     connection::{CALLBACK, Connection, DCR, ISSUER, VERIFIER, parameter, register},
 };
 
-const ALLOW: &[(&str, &str)] = &[("decision", "allow")];
+const ALLOW: &[(&str, &str)] = &[("notes", "read"), ("decision", "allow")];
 
 #[tokio::test]
 async fn invalid_requests_get_a_page_and_never_a_redirect() {
@@ -81,16 +81,55 @@ async fn page_shows_who_asks_for_what() {
         "not verified",
         ">app.example<",
         "ana@example.com",
-        r#"name="write" value="1" checked"#,
+        r#"value="write" selected"#,
         "Approve only if you started this connection yourself, just now.",
     ] {
         assert!(page.contains(shown), "{shown}: {page}");
     }
     assert!(!page.contains("runs on your computer"));
 
-    for scope in ["", "notes:read", "notes:delete offline_access"] {
-        let page = text(connection.show(&[callback, ("scope", scope)]).await).await;
-        assert!(page.contains(r#"name="write" value="1">"#), "{page}");
+    let reading = connection.show(&[callback, ("scope", "notes:read")]).await;
+    let page = text(reading).await;
+    assert!(page.contains(r#"value="read" selected"#), "{page}");
+    assert!(!page.contains(r#"value="write""#), "{page}");
+}
+
+#[tokio::test]
+async fn without_a_known_scope_the_user_has_to_choose() {
+    let connection = Connection::new().await;
+    let missing = connection.authorize(&[("scope", "")]);
+    for path in [
+        format!("{missing}&scope="),
+        connection.authorize(&[("scope", "notes:delete")]),
+        connection.authorize(&[("scope", "offline_access")]),
+        missing,
+    ] {
+        let before = connection.grants().await;
+        let shown = connection.app.get(&path, &connection.session).await;
+        assert_eq!(shown.status(), StatusCode::OK, "{path}");
+        let mut other_account = form(&path, &[&[("user_id", "other")], ALLOW].concat());
+        let cookie = connection.session.parse().unwrap();
+        other_account.headers_mut().insert(header::COOKIE, cookie);
+        let other_account = connection.app.send(other_account).await;
+        assert_eq!(other_account.status(), StatusCode::CONFLICT, "{path}");
+        // As the page sends it when nothing is changed.
+        let unchanged = [("notes", "none"), ("tasks", "none"), ("decision", "allow")];
+        let unchanged = connection.decide(&path, &unchanged).await;
+        assert_eq!(unchanged.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(connection.grants().await, before, "{path}");
+        for response in [shown, other_account, unchanged] {
+            let page = text(response).await;
+            let selected = page.matches(r#"value="none" selected"#).count();
+            assert_eq!(selected, 2, "{page}");
+            assert_eq!(page.matches(r#"<option value="read">"#).count(), 2);
+            assert!(!page.contains(r#"value="write""#), "{page}");
+        }
+
+        let chosen = [("notes", "none"), ("tasks", "read"), ("decision", "allow")];
+        let approved = connection.decide(&path, &chosen).await;
+        let code = parameter(&approved, "code").unwrap();
+        let (_, tokens) = connection.redeem(&code, &[]).await;
+        assert_eq!(tokens["scope"], "tasks:read", "{path}");
     }
 }
 
@@ -138,7 +177,7 @@ async fn only_the_consent_page_may_lead_to_the_app() {
 async fn denying_tells_the_app_and_gives_nothing() {
     let connection = Connection::new().await;
     let path = connection.authorize(&[]);
-    let fields = [("write", "1"), ("decision", "deny")];
+    let fields = [("notes", "write"), ("decision", "deny")];
     let denied = connection.decide(&path, &fields).await;
     assert_eq!(denied.status(), StatusCode::SEE_OTHER);
     assert!(location(&denied).starts_with(CALLBACK));
@@ -158,10 +197,14 @@ async fn only_the_values_of_the_page_are_accepted() {
         &[("decision", "")],
         &[("decision", "ALLOW")],
         &[("decision", "allow"), ("decision", "deny")],
-        &[("decision", "allow"), ("write", "")],
-        &[("decision", "allow"), ("write", "0")],
-        &[("decision", "allow"), ("write", "on")],
-        &[("decision", "allow"), ("write", "1"), ("write", "1")],
+        &[("decision", "allow"), ("notes", "")],
+        &[("decision", "allow"), ("notes", "admin")],
+        &[("decision", "allow"), ("notes", "read"), ("notes", "write")],
+        // No access at all.
+        &[("decision", "allow")],
+        &[("decision", "allow"), ("notes", "none"), ("tasks", "none")],
+        // Not requested.
+        &[("decision", "allow"), ("notes", "read"), ("tasks", "read")],
     ] {
         let refused = connection.decide(&path, fields).await;
         assert_eq!(
@@ -179,7 +222,7 @@ async fn other_sites_and_other_accounts_cannot_approve() {
     let path = connection.authorize(&[]);
     let user_id = connection.app.user_id.as_str();
     let request = |site: &'static str, user_id: &str| {
-        let mut request = form(&path, &[("user_id", user_id), ("decision", "allow")]);
+        let mut request = form(&path, &[&[("user_id", user_id)], ALLOW].concat());
         let headers = request.headers_mut();
         headers.insert("sec-fetch-site", site.parse().unwrap());
         headers.insert(header::COOKIE, connection.session.parse().unwrap());
@@ -209,6 +252,40 @@ async fn other_sites_and_other_accounts_cannot_approve() {
     let anonymous = connection.app.send(anonymous).await;
     assert_eq!(location(&anonymous), "/login");
     assert_eq!(connection.grants().await, 0);
+}
+
+#[tokio::test]
+async fn app_gets_what_was_both_requested_and_approved() {
+    let connection = Connection::new().await;
+    let everything = "notes:read notes:write tasks:read tasks:write";
+    for (requested, notes, tasks, granted) in [
+        (everything, "write", "write", Some(everything)),
+        (everything, "none", "read", Some("tasks:read")),
+        (
+            "tasks:write",
+            "none",
+            "write",
+            Some("tasks:read tasks:write"),
+        ),
+        ("tasks:write", "read", "write", None),
+        ("notes:read tasks:write", "write", "write", None),
+        // Without a known scope, the app is offered to read.
+        ("", "read", "read", Some("notes:read tasks:read")),
+        ("notes:delete", "write", "none", None),
+    ] {
+        let path = connection.authorize(&[("scope", requested)]);
+        let fields = [("notes", notes), ("tasks", tasks), ("decision", "allow")];
+        let before = connection.grants().await;
+        let answer = connection.decide(&path, &fields).await;
+        let Some(granted) = granted else {
+            assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(connection.grants().await, before, "{requested}");
+            continue;
+        };
+        let code = parameter(&answer, "code").unwrap();
+        let (_, tokens) = connection.redeem(&code, &[]).await;
+        assert_eq!(tokens["scope"], granted, "{requested}");
+    }
 }
 
 #[tokio::test]

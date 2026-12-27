@@ -1,45 +1,5 @@
 use super::cursor::Cursor;
-use crate::repo::users::User;
-
-/// Who makes a change, and through what.
-#[derive(Debug, Clone)]
-pub struct Actor {
-    pub user: User,
-    pub kind: ActorKind,
-    /// The user's name, or the name of the MCP client.
-    pub label: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
-#[sqlx(rename_all = "lowercase")]
-pub enum ActorKind {
-    User,
-    Mcp,
-}
-
-/// An actor as recorded on a note or a revision.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
-pub struct RecordedActor {
-    #[sqlx(rename = "actor_type")]
-    pub kind: ActorKind,
-    #[sqlx(rename = "actor_id")]
-    pub user_id: String,
-    #[sqlx(rename = "actor_label")]
-    pub label: String,
-}
-
-impl PartialEq<Actor> for RecordedActor {
-    fn eq(&self, actor: &Actor) -> bool {
-        self.kind == actor.kind && self.user_id == actor.user.id && self.label == actor.label
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
-#[sqlx(rename_all = "lowercase")]
-pub enum Visibility {
-    Private,
-    Shared,
-}
+pub use crate::actor::{Actor, ActorKind, RecordedActor, Visibility};
 
 /// Everything about a note except its content.
 #[derive(Debug, Clone, sqlx::FromRow)]
