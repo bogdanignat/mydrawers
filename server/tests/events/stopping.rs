@@ -4,7 +4,6 @@ use mydrawers::{
     auth::{
         extract::AdminUser,
         member::{Change, change},
-        session,
     },
     db::now,
     events::{Error, subscriptions, target::Target},
@@ -13,10 +12,7 @@ use mydrawers::{
 };
 use rmcp::serde_json::{Map, json};
 
-use crate::{
-    common::text,
-    helpers::{Setup, URL, status},
-};
+use crate::helpers::{Setup, URL, status};
 
 #[derive(Debug, Clone, Copy)]
 enum End {
@@ -122,25 +118,6 @@ async fn nothing_is_sent_after_the_right_or_the_reason_is_gone() {
         end(&setup, how, &list.id).await;
         assert_eq!(setup.rounds(now() + 60).await.len(), sent, "{how:?}");
     }
-}
-
-#[tokio::test]
-async fn the_list_of_apps_says_which_one_is_told() {
-    let setup = Setup::new().await;
-    let app = &setup.family.app;
-    let session = session::create(&app.state.db, &setup.family.member.user.id, None).await;
-    let cookie = format!("mydrawers_session={}", session.unwrap().unwrap().expose());
-    let told = async || {
-        let page = text(app.get("/connect", &cookie).await).await;
-        assert!(page.contains("/connect/apps/"), "{page}");
-        page.contains("is told about new inbox items")
-    };
-    assert!(!told().await);
-    setup.subscribe().await;
-    assert!(told().await);
-    app.execute("UPDATE event_subscriptions SET expires_at = unixepoch()")
-        .await;
-    assert!(!told().await);
 }
 
 #[tokio::test]

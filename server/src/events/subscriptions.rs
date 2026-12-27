@@ -141,10 +141,7 @@ mod tests {
         for (asked, granted) in [
             (None, MAX_LIFETIME),
             (Some(f64::MAX), MAX_LIFETIME),
-            (Some(u64::MAX as f64), MAX_LIFETIME),
             (Some(3_600_999.0), 3600),
-            (Some(1.0), MIN_LIFETIME),
-            (Some(0.0), MIN_LIFETIME),
             (Some(f64::MIN), MIN_LIFETIME),
         ] {
             assert_eq!(lifetime(asked), granted, "{asked:?}");

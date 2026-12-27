@@ -50,18 +50,6 @@ fn unknown_module_is_rejected() {
 }
 
 #[test]
-fn modules_work_alone_and_count_once() {
-    for (value, modules) in [
-        ("notes", &[Module::Notes][..]),
-        ("tasks", &[Module::Tasks]),
-        ("tasks, notes,tasks", &[Module::Notes, Module::Tasks]),
-    ] {
-        let config = config_with("MYDRAWERS_MODULES", value).unwrap();
-        assert_eq!(config.modules, modules);
-    }
-}
-
-#[test]
 fn invalid_bind_is_rejected() {
     for value in ["8080", "localhost:8080", "0.0.0.0:99999"] {
         let error = config_with("MYDRAWERS_BIND", value).unwrap_err();

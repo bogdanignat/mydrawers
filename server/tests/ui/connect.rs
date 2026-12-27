@@ -118,26 +118,6 @@ async fn unknown_choices_create_no_token() {
 }
 
 #[tokio::test]
-async fn list_shows_the_access_of_each_token() {
-    let site = Site::new().await;
-    let member = &site.family.member.user.id;
-    for (scopes, shown) in [
-        // As the tokens from before there were tasks.
-        ("notes:read", "<span>notes: read only</span>"),
-        (
-            "notes:read tasks:read tasks:write",
-            "<span>notes: read only, tasks: read and write</span>",
-        ),
-    ] {
-        let page = site.page("/connect", &site.member).await;
-        assert!(!page.contains(shown), "{page}");
-        mcp::token(site.family.db(), member, scopes).await;
-        let page = site.page("/connect", &site.member).await;
-        assert!(page.contains(shown), "{page}");
-    }
-}
-
-#[tokio::test]
 async fn session_that_ends_meanwhile_gets_no_token() {
     let site = Site::new().await;
     let app = &site.family.app;

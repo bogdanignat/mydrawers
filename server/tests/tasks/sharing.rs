@@ -3,7 +3,7 @@ use mydrawers::{
     tasks::{
         lists,
         model::{
-            TaskUpdate,
+            Status, TaskFilter, TaskUpdate,
             Visibility::{Private, Shared},
         },
         service,
@@ -21,28 +21,6 @@ fn assigned(title: &str, user_id: &str) -> TaskUpdate {
         assigned_to: Some(user_id.to_owned()),
         ..titled(title)
     }
-}
-
-#[tokio::test]
-async fn two_users_work_on_the_same_shared_list() {
-    let family = Family::new().await;
-    let (db, owner, member) = (family.db(), &family.owner, &family.member);
-    let list = new_list(&family, Shared, &["Milk"]).await.id;
-    let new = vec![assigned("Bread", &owner.user.id)];
-    service::create(db, member, &list, new).await.unwrap();
-
-    let tasks = open(&family, owner, &list).await.unwrap();
-    let bread = tasks.iter().find(|task| task.content.title == "Bread");
-    let bread = bread.unwrap();
-    assert_eq!(bread.last_actor_name, "Ion");
-    assert_eq!(bread.assignee_name.as_deref(), Some("Ana"));
-
-    // Being assigned to someone does not stop the others.
-    let ids = [bread.id.clone()];
-    let done = status::change(db, member, &ids, Change::Complete).await;
-    let done = done.unwrap().remove(0);
-    assert_eq!(done.completed_by_name.as_deref(), Some("Ion"));
-    assert_eq!(open(&family, owner, &list).await.unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -68,8 +46,14 @@ async fn making_a_list_private_takes_it_and_its_tasks_from_the_others() {
     assert_eq!(version.unwrap(), 2);
     for actor in [member, &family.admin] {
         assert!(lists::list(db, actor, true).await.unwrap().is_empty());
-        let all = service::list(db, actor, Default::default(), None, 100).await;
-        assert!(all.unwrap().tasks.is_empty());
+        for status in [Status::All, Status::Trashed] {
+            let filter = TaskFilter {
+                status,
+                ..TaskFilter::default()
+            };
+            let all = service::list(db, actor, filter, None, 100).await;
+            assert!(all.unwrap().tasks.is_empty(), "{status:?}");
+        }
         let change = status::change(db, actor, &ids[..1], Change::Complete).await;
         assert_eq!(outcome(change), "not found");
     }

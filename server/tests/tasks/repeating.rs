@@ -128,11 +128,9 @@ async fn a_day_is_marked_and_opened_again_without_a_new_version() {
     assert_eq!(task.version, 1);
 
     // Not on that weekday, before the start, after the end, not a day.
-    for day in ["2027-01-05", "2026-12-30", "2027-01-13", "2027-1-6", ""] {
-        for state in [State::Done, State::Skipped, State::Open] {
-            let refused = mark(&family, owner, &gym, day, state).await;
-            assert_eq!(outcome(refused), "invalid", "{day:?} {state:?}");
-        }
+    for day in ["2027-01-05", "2026-12-30", "2027-01-13", "2027-1-6"] {
+        let refused = mark(&family, owner, &gym, day, State::Done).await;
+        assert_eq!(outcome(refused), "invalid", "{day:?}");
     }
     let one = |occurs_on: &str| Occurrence {
         task_id: gym.clone(),

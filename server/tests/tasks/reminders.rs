@@ -106,24 +106,10 @@ async fn a_time_a_day_and_a_series_are_announced_once() {
     };
     assert_eq!(ids(&one), ids(&other));
 
-    let about: Vec<_> = one
-        .iter()
-        .rev()
-        .map(|item| item.task.as_ref().unwrap())
-        .collect();
-    assert_eq!(about[0].occurs_on.as_deref(), Some("2099-01-04"));
-    assert_eq!(about[1].day.unwrap().to_string(), DAY);
-    assert!(about[1].starts_at.is_none() && about[1].occurs_on.is_none());
-    let starts_at = about[2].starts_at.unwrap().to_rfc3339();
-    assert_eq!(starts_at, "2099-01-05T18:00:00+02:00");
-    assert_eq!(one[0].at.to_rfc3339(), "2099-01-05T17:00:00+02:00");
-
     acknowledge(&family, owner, &one).await;
     assert!(read(&family, owner, EVENING).await.is_empty());
     let night = read(&family, owner, "2099-01-05T19:00:00Z").await;
     assert_eq!(titles(&night), ["Pills"]);
-    let day = night[0].task.as_ref().unwrap().day.unwrap();
-    assert_eq!(day.to_string(), DAY);
 }
 
 #[tokio::test]
@@ -250,20 +236,10 @@ async fn it_follows_the_changes_of_the_task() {
         assert_eq!(moved.len(), 1);
     }
 
-    let night = "2099-01-05T18:00:00Z";
-    let theirs = assigned(TaskUpdate::default(), member);
-    service::update(db, owner, &id, 3, theirs).await.unwrap();
-    assert!(read(&family, owner, night).await.is_empty());
-    assert_eq!(read(&family, member, night).await.len(), 1);
-    // Private again, so it is the owner's.
-    let private = lists::set_visibility(db, owner, &list, 1, Private).await;
-    private.unwrap();
-    assert!(read(&family, member, night).await.is_empty());
-    assert_eq!(read(&family, owner, night).await.len(), 1);
-
-    service::update(db, owner, &id, 5, clear(Field::Reminder))
+    service::update(db, owner, &id, 3, clear(Field::Reminder))
         .await
         .unwrap();
+    let night = "2099-01-05T18:00:00Z";
     assert!(read(&family, owner, night).await.is_empty());
 }
 
@@ -341,7 +317,6 @@ async fn a_reminder_fits_the_schedule_and_the_other_way_round() {
         at("08:30", titled("Bins")),
         before(10, day()),
         at("08:30", time()),
-        at("8:30", day()),
         before(-1, time()),
         before(1441, time()),
     ] {

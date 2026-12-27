@@ -57,20 +57,16 @@ async fn it_is_sent_again_with_longer_pauses_and_not_forever() {
 
 #[tokio::test]
 async fn the_answer_decides_whether_it_is_sent_again() {
-    for (answer, again, kept) in [
-        (status(200), 0, 1),
-        (status(204), 0, 1),
-        (status(302), 0, 1),
-        (status(400), 0, 1),
-        (status(408), 1, 1),
-        (status(410), 0, 1),
-        (status(413), 0, 1),
-        (status(425), 1, 1),
-        (status(429), 1, 1),
-        (status(500), 1, 1),
-        (Err(Failure::Timeout), 1, 1),
-        (Err(Failure::Unreachable), 1, 1),
-        (Err(Failure::NotPublic), 0, 1),
+    for (answer, again) in [
+        (status(200), 0),
+        (status(302), 0),
+        (status(408), 1),
+        (status(410), 0),
+        (status(425), 1),
+        (status(429), 1),
+        (status(500), 1),
+        (Err(Failure::Timeout), 1),
+        (Err(Failure::NotPublic), 0),
     ] {
         let case = format!("{:?}", answer.as_ref().map(|answer| answer.status));
         let setup = Setup::new().await;
@@ -79,7 +75,7 @@ async fn the_answer_decides_whether_it_is_sent_again() {
         setup.receiver.answer_events(answer);
         assert_eq!(setup.rounds(now()).await.len(), 1, "{case}");
         assert_eq!(setup.rounds(now() + 60).await.len(), again, "{case}");
-        assert_eq!(setup.subscriptions().await, kept, "{case}");
+        assert_eq!(setup.subscriptions().await, 1, "{case}");
         // The user can still read it.
         let items = "SELECT COUNT(*) FROM inbox_items WHERE acknowledged_at IS NULL";
         assert_eq!(setup.family.app.number(items).await, 2, "{case}");

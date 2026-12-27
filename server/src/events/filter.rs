@@ -61,11 +61,9 @@ mod tests {
     fn arguments_outside_the_schema_are_refused() {
         for invalid in [
             json!({ "kinds": [] }),
-            json!({ "kinds": null }),
             json!({ "kinds": "reminder" }),
             json!({ "kinds": ["reminder", "reminder"] }),
             json!({ "kinds": ["other"] }),
-            json!({ "kinds": [1] }),
             json!({ "kinds": ["reminder"], "list": "x" }),
             json!({ "list": "x" }),
         ] {

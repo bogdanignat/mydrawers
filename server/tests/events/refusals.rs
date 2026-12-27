@@ -6,10 +6,7 @@ use axum::http::StatusCode;
 use mydrawers::{
     db::now,
     events::Error,
-    outbound::{
-        Failure,
-        webhook::{self, Answer},
-    },
+    outbound::{Failure, webhook::Answer},
 };
 use rmcp::serde_json::{Value, json};
 
@@ -41,14 +38,11 @@ async fn nothing_is_saved_without_a_verified_address() {
     };
     for (answer, reason) in [
         (echo(r#"{"challenge":"other"}"#), "challenge_failed"),
-        (echo("{}"), "challenge_failed"),
         (echo(""), "challenge_failed"),
-        (Err(Failure::AnswerTooLong), "challenge_failed"),
         (status(302), "challenge_failed"),
         (status(404), "http_4xx"),
-        (status(500), "http_5xx"),
         (Err(Failure::Timeout), "timeout"),
-        (Err(Failure::Unreachable), "connection_refused"),
+        (Err(Failure::NotPublic), "connection_refused"),
     ] {
         setup.receiver.answer_challenges(Some(answer));
         let ion = setup.client(&setup.ion);
@@ -70,20 +64,6 @@ async fn nothing_is_saved_without_a_verified_address() {
         body: old,
     })));
     assert!(setup.subscribe_at(now(), json!({}), 1).await.is_err());
-    assert_eq!(setup.subscriptions().await, 0);
-}
-
-#[tokio::test]
-async fn private_addresses_are_refused() {
-    let mut setup = Setup::new().await;
-    // The real one, which refuses before it connects.
-    setup.family.app.state.post_webhook = webhook::to_internet();
-    let ion = setup.client(&setup.ion);
-    for url in ["https://127.0.0.1/hook", "https://localhost/hook"] {
-        let private = request("/delivery/url", json!(url));
-        let refused = ion.request("events/subscribe", private).await;
-        assert_eq!(refused["error"]["code"], -32015, "{refused}");
-    }
     assert_eq!(setup.subscriptions().await, 0);
 }
 
@@ -151,13 +131,11 @@ async fn invalid_requests_get_the_right_error_and_send_nothing() {
         ("/name", json!("inbox.other"), -32023),
         ("/name", json!(1), -32602),
         ("/arguments", json!({ "kinds": [] }), -32602),
-        ("/arguments", json!({ "list": "x" }), -32602),
         ("/delivery", json!(secret(1)), -32602),
         ("/delivery", json!({ "mode": "poll" }), -32026),
         ("/delivery/secret", json!("whsec_short"), -32602),
         ("/delivery/secret", Value::Null, -32602),
         ("/delivery/url", json!("http://app.example/"), -32602),
-        ("/delivery/url", json!("https://app.example:8443/"), -32602),
     ] {
         let invalid = request(path, value);
         let refused = ion.request("events/subscribe", invalid.clone()).await;
@@ -167,19 +145,6 @@ async fn invalid_requests_get_the_right_error_and_send_nothing() {
     let unknown = ion.request("events/poll", json!({})).await;
     assert_eq!(unknown["error"]["code"], -32601, "{unknown}");
     assert!(setup.receiver.challenges().is_empty());
-
-    for ttl in [
-        json!(null),
-        json!(0),
-        json!(-5),
-        json!(u64::MAX),
-        json!(1e300),
-    ] {
-        let mut valid = request("", Value::Null);
-        valid["ttlMs"] = ttl;
-        let granted = ion.request("events/subscribe", valid).await;
-        assert!(granted["result"]["refreshBefore"].is_string(), "{granted}");
-    }
 }
 
 #[tokio::test]

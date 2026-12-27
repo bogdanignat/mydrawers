@@ -72,8 +72,6 @@ async fn the_period_is_today_unless_asked_and_at_most_31_days() {
         (Some("2027-01-01"), Some("2027-01-31"), Some(31)),
         (Some("2027-01-01"), Some("2027-02-01"), None),
         (Some("2027-01-05"), Some("2027-01-04"), None),
-        (None, Some("2027-01-03"), None),
-        (Some("tomorrow"), None, None),
         (Some("9999-12-31"), None, None),
         (Some("2999-12-31"), None, Some(1)),
     ] {

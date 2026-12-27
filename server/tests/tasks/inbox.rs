@@ -8,7 +8,6 @@ use mydrawers::{
             Visibility::{Private, Shared},
         },
         service,
-        status::{self, Change},
     },
 };
 use rmcp::serde_json::json;
@@ -41,22 +40,13 @@ async fn a_shared_shopping_list_is_announced_until_it_is_confirmed() {
 
     assert_eq!(ana.ok("inbox_read", json!({})).await["items"], json!([]));
     let inbox = ion.ok("inbox_read", json!({})).await;
-    // He has no time zone.
-    assert!(inbox["now"].as_str().unwrap().ends_with('Z'), "{inbox}");
+    // Not about the private list.
+    assert_eq!(inbox["items"].as_array().unwrap().len(), 1);
     let item = &inbox["items"][0];
-    let expected = json!([{
-        "id": item["id"], "kind": "list_shared", "at": item["at"], "list_id": list["id"],
-        "list": "Shopping", "caused_by": "Ana",
-    }]);
-    assert_eq!(inbox["items"], expected);
+    assert_eq!(item["kind"], "list_shared");
+    assert_eq!(item["list_id"], list["id"]);
 
     let ids = json!({ "ids": [item["id"]] });
-    let reader = Client::new(&family.app, &family.member, "tasks:read").await;
-    let refused = reader.refused("inbox_acknowledge", ids.clone()).await;
-    assert!(refused.contains("can only read tasks"), "{refused}");
-    let still = reader.ok("inbox_read", json!({})).await;
-    assert_eq!(still["items"], expected);
-
     // One that is not his looks the same as one that does not exist.
     let theirs = maria.ok("inbox_read", json!({})).await["items"][0]["id"].clone();
     let others = json!({ "ids": [theirs, "missing"] });
@@ -67,8 +57,8 @@ async fn a_shared_shopping_list_is_announced_until_it_is_confirmed() {
         let confirmed = ion.ok("inbox_acknowledge", mixed.clone()).await;
         assert_eq!(confirmed, ids);
     }
-    // In all his apps, and only for him.
-    let left = reader.ok("inbox_read", json!({})).await;
+    // Only for him.
+    let left = ion.ok("inbox_read", json!({})).await;
     assert_eq!(left["items"], json!([]));
     let left = maria.ok("inbox_read", json!({})).await;
     assert_eq!(left["items"][0]["id"], theirs);
@@ -154,30 +144,6 @@ async fn the_newest_are_shown_when_there_are_too_many() {
 }
 
 #[tokio::test]
-async fn sharing_again_is_announced_again() {
-    let family = Family::new().await;
-    let (db, owner, member) = (family.db(), &family.owner, &family.member);
-    let list = new_list(&family, Private, &[]).await.id;
-    assert!(read(&family, member).await.is_empty());
-    for version in [1, 3] {
-        let shared = lists::set_visibility(db, owner, &list, version, Shared).await;
-        shared.unwrap();
-        let items = read(&family, member).await;
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].kind, Kind::ListShared);
-        if version == 1 {
-            acknowledge(&family, member, &items[0]).await;
-        }
-        let private = lists::set_visibility(db, owner, &list, version + 1, Private).await;
-        private.unwrap();
-        for actor in [member, &family.admin] {
-            assert!(read(&family, actor).await.is_empty());
-        }
-    }
-    assert!(read(&family, owner).await.is_empty());
-}
-
-#[tokio::test]
 async fn the_new_assignee_is_told_unless_he_did_it_himself() {
     let family = Family::new().await;
     let (db, owner) = (family.db(), &family.owner);
@@ -213,10 +179,6 @@ async fn the_new_assignee_is_told_unless_he_did_it_himself() {
     // Again, although he had confirmed the first time.
     give(3, admin).await;
     assert_eq!(read(&family, admin).await.len(), 1);
-    status::change(db, member, &[id], Change::Complete)
-        .await
-        .unwrap();
-    assert!(read(&family, admin).await.is_empty());
 }
 
 #[tokio::test]

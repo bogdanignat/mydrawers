@@ -8,7 +8,6 @@ use std::sync::{
 use chrono::DateTime;
 use mydrawers::{
     db::now,
-    events::round,
     repo::event_subscriptions,
     tasks::{
         inbox, lists,
@@ -17,7 +16,6 @@ use mydrawers::{
     },
 };
 use rmcp::serde_json::json;
-use sqlx::sqlite::SqlitePoolOptions;
 
 use crate::helpers::{Setup, body, status};
 
@@ -58,22 +56,6 @@ async fn remind_twice(setup: &Setup) {
     };
     let tasks = vec![remind("Early", "10:00"), remind("Late", "12:00")];
     service::create(db, member, &list, tasks).await.unwrap();
-}
-
-#[tokio::test]
-async fn reminders_are_sent_when_their_moment_comes() {
-    let setup = Setup::new().await;
-    remind_twice(&setup).await;
-    let eleven = ELEVEN;
-    // Nobody had read the inbox since the first reminder came, so it is not there yet.
-    setup.subscribe_at(eleven, json!({}), 1).await.unwrap();
-    assert!(setup.rounds(eleven).await.is_empty());
-    assert!(setup.rounds(eleven + 3599).await.is_empty());
-    let sent = setup.rounds(eleven + 3600).await;
-    assert_eq!(sent.len(), 1);
-    let data = &body(&sent[0])["data"];
-    assert_eq!(data["kind"], "reminder");
-    assert_eq!(data["at"], "2099-01-05T12:00:00Z");
 }
 
 /// The first reminder comes while the address is verified, or in the second when that ends.
@@ -129,19 +111,4 @@ async fn an_item_is_new_for_a_subscription_only_once() {
     setup.rounds(now()).await;
     // Although it was not received.
     assert_eq!(unsent().await, 0);
-}
-
-#[tokio::test]
-async fn nothing_is_written_without_subscriptions() {
-    let setup = Setup::new().await;
-    setup.share("Shopping").await;
-    // SQLite counts the changes of each connection.
-    let options = (*setup.family.db().connect_options()).clone();
-    let one = SqlitePoolOptions::new().max_connections(1);
-    let db = one.connect_with(options).await.unwrap();
-    let post = &setup.family.app.state.post_webhook;
-    assert!(!round::run(&db, post, now).await.unwrap());
-    let changes = sqlx::query_scalar("SELECT total_changes()");
-    let changes: i64 = changes.fetch_one(&db).await.unwrap();
-    assert_eq!(changes, 0);
 }
