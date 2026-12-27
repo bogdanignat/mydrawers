@@ -4,12 +4,13 @@ use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde_json::{Map, Value, json};
 use url::Url;
 
-use super::{Error, ITEM_CREATED, Result, filter::Filter};
+use super::{Error, ITEM_CREATED, Result, filter::Filter, subscriptions::App};
 use crate::secret::token_hash;
 
 const MAX_URL: usize = 2048;
 
-/// With its user it is always the same subscription.
+/// With its app it is always the same subscription, also after the user connects the app again. Another
+/// app of the same user has its own, which this one can neither change nor end.
 pub struct Target<'a> {
     pub event: &'a str,
     pub arguments: &'a Map<String, Value>,
@@ -24,7 +25,7 @@ pub(super) struct Checked {
 }
 
 impl Target<'_> {
-    pub(super) fn check(&self, user_id: &str) -> Result<Checked> {
+    pub(super) fn check(&self, app: &App<'_>) -> Result<Checked> {
         if self.event != ITEM_CREATED {
             return Err(Error::UnknownEvent);
         }
@@ -36,7 +37,8 @@ impl Target<'_> {
              of at most 2048 characters.",
         ))?;
         let arguments = filter.canonical();
-        let identity = json!([user_id, url.as_str(), self.event, arguments]).to_string();
+        let (user, client) = (app.user_id, app.client_id);
+        let identity = json!([user, client, url.as_str(), self.event, arguments]).to_string();
         let id = BASE64_URL_SAFE_NO_PAD.encode(token_hash(&identity));
         Ok(Checked {
             id: format!("sub_{id}"),

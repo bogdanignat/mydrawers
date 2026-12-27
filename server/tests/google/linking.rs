@@ -107,6 +107,24 @@ async fn only_the_own_pages_can_start_linking() {
 }
 
 #[tokio::test]
+async fn linking_needs_a_recent_sign_in() {
+    let google = Google::new().await;
+    let session = google.app.session().await;
+    google
+        .app
+        .execute("UPDATE sessions SET created_at = created_at - 900")
+        .await;
+    let request = Request::get(LINK)
+        .header("sec-fetch-site", "same-origin")
+        .header(header::COOKIE, &session);
+    let refused = google.app.send(request.body(Body::empty()).unwrap()).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert!(text(refused).await.contains("Sign out, sign in again"));
+    let states = "SELECT COUNT(*) FROM oauth_states";
+    assert_eq!(google.app.number(states).await, 0);
+}
+
+#[tokio::test]
 async fn only_the_own_page_of_a_signed_in_user_unlinks() {
     let google = Google::new().await;
     let app = &google.app;

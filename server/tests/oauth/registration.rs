@@ -45,7 +45,7 @@ async fn bad_metadata_is_refused() {
         ),
         (
             json!({ "redirect_uris": [CALLBACK], "client_name": "x".repeat(16 * 1024) }),
-            "invalid_client_metadata",
+            "invalid_request",
         ),
     ] {
         let (status, body) = register(&app, client).await;

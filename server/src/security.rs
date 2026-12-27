@@ -1,10 +1,16 @@
 use axum::{
+    extract::State,
     http::{
         HeaderValue,
-        header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS},
+        header::{
+            CACHE_CONTROL, CONTENT_SECURITY_POLICY, REFERRER_POLICY, STRICT_TRANSPORT_SECURITY,
+            X_CONTENT_TYPE_OPTIONS,
+        },
     },
     response::Response,
 };
+
+use crate::AppState;
 
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
     img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; \
@@ -16,7 +22,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
 pub struct FormTarget(pub String);
 
 /// The only place where security headers are set; `app` applies it to every response.
-pub async fn add_headers(mut response: Response) -> Response {
+pub async fn add_headers(State(state): State<AppState>, mut response: Response) -> Response {
     let target = response.extensions().get::<FormTarget>();
     let csp = target.and_then(|FormTarget(origin)| {
         let form_action = format!("form-action 'self' {origin};");
@@ -29,6 +35,10 @@ pub async fn add_headers(mut response: Response) -> Response {
     );
     headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(REFERRER_POLICY, HeaderValue::from_static("same-origin"));
+    if state.config.is_https() {
+        let year = HeaderValue::from_static("max-age=31536000");
+        headers.insert(STRICT_TRANSPORT_SECURITY, year);
+    }
     response
 }
 

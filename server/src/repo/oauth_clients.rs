@@ -87,13 +87,18 @@ pub async fn delete_unused(db: impl SqliteExecutor<'_>, until: i64) -> sqlx::Res
     Ok(())
 }
 
-/// Of the registered clients that nobody has approved, keeps only the newest `kept`.
-pub async fn trim_unused(db: impl SqliteExecutor<'_>, kept: i64) -> sqlx::Result<()> {
+/// Of the clients of this kind that nobody has approved, keeps only the newest `kept`.
+pub async fn trim_unused(
+    db: impl SqliteExecutor<'_>,
+    kind: ClientKind,
+    kept: i64,
+) -> sqlx::Result<()> {
     sqlx::query(
         "DELETE FROM oauth_clients WHERE client_id IN (
-             SELECT client_id FROM oauth_clients WHERE kind = 'dcr' AND last_used_at IS NULL
+             SELECT client_id FROM oauth_clients WHERE kind = ? AND last_used_at IS NULL
              ORDER BY created_at DESC, client_id DESC LIMIT -1 OFFSET ?)",
     )
+    .bind(kind)
     .bind(kept)
     .execute(db)
     .await?;

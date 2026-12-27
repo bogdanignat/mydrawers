@@ -144,14 +144,15 @@ fn app(caller: &Caller) -> Result<App<'_>, ErrorData> {
         let message = caller.refusal(Module::Tasks);
         return Err(ErrorData::new(FORBIDDEN, message, None));
     }
-    let Some(grant_id) = &caller.grant_id else {
+    let Some(app) = &caller.app else {
         let message = "Personal access tokens cannot subscribe to events. \
             The user has to connect the app by signing in.";
         return Err(ErrorData::new(FORBIDDEN, message, None));
     };
     Ok(App {
         user_id: &caller.actor.user.id,
-        grant_id,
+        grant_id: &app.grant_id,
+        client_id: &app.client_id,
     })
 }
 

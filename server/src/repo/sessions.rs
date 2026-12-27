@@ -41,6 +41,23 @@ pub async fn find_user(
     .await
 }
 
+/// Whether the session was created after `since` and has not ended.
+pub async fn is_newer(
+    db: impl SqliteExecutor<'_>,
+    token_hash: Vec<u8>,
+    since: i64,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sessions
+                        WHERE token_hash = ? AND created_at > ? AND expires_at > ?)",
+    )
+    .bind(token_hash)
+    .bind(since)
+    .bind(now())
+    .fetch_one(db)
+    .await
+}
+
 pub async fn delete(db: impl SqliteExecutor<'_>, token_hash: Vec<u8>) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
         .bind(token_hash)

@@ -67,7 +67,7 @@ pub async fn register(
     };
     let mut tx = db::begin_write(&state.db).await?;
     oauth_clients::delete_unused(&mut *tx, now() - UNUSED_LIFETIME).await?;
-    oauth_clients::trim_unused(&mut *tx, MAX_UNUSED - 1).await?;
+    oauth_clients::trim_unused(&mut *tx, ClientKind::Dcr, MAX_UNUSED - 1).await?;
     oauth_clients::save(&mut *tx, &client).await?;
     tx.commit().await?;
 

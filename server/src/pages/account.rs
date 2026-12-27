@@ -64,7 +64,10 @@ pub async fn show(
     let Query(query) = query?;
     let notice = match query.changed.as_str() {
         "name" => Some("Your name was changed."),
-        "password" => Some("Your password was changed, and your other devices were signed out."),
+        "password" => Some(
+            "Your password was changed. Your other devices were signed out and your AI apps were \
+             disconnected, so connect them again.",
+        ),
         _ => None,
     };
     page(&state, &user, notice, None).await

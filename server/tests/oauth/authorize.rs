@@ -136,7 +136,7 @@ async fn without_a_known_scope_the_user_has_to_choose() {
 #[tokio::test]
 async fn apps_on_the_own_computer_get_a_warning_and_any_port() {
     let app = TestApp::with(DCR).await;
-    let uris = json!(["http://localhost/callback", "http://127.0.0.1/callback"]);
+    let uris = json!(["http://localhost/callback", CALLBACK]);
     let (_, client) = register(&app, json!({ "redirect_uris": uris })).await;
     let connection = Connection::of(app, client["client_id"].as_str().unwrap()).await;
     let callback = ("redirect_uri", "http://localhost:3118/callback");
@@ -151,6 +151,8 @@ async fn apps_on_the_own_computer_get_a_warning_and_any_port() {
             .await
             .contains("Any program there can pretend to be it.")
     );
+    let elsewhere = text(connection.show(&[]).await).await;
+    assert!(!elsewhere.contains("Any program there"), "{elsewhere}");
 
     let approved = connection
         .decide(&connection.authorize(&[callback]), ALLOW)

@@ -57,7 +57,10 @@ pub fn app(state: AppState) -> Router {
         .merge(browser_routes(state.clone()))
         .fallback(async || AppError::NotFound)
         // Last, so it also covers error responses and the 404 fallback.
-        .layer(middleware::map_response(security::add_headers))
+        .layer(middleware::map_response_with_state(
+            state.clone(),
+            security::add_headers,
+        ))
         .with_state(state)
 }
 

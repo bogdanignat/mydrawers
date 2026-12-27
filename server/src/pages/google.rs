@@ -56,7 +56,13 @@ pub async fn start(
     let Query(query) = query?;
     let next = safe_next(&query.next).unwrap_or("/");
     let link_user = match query.link {
-        Some(1) => Some(user_who_links(&state, &headers).await?),
+        Some(1) => match user_who_links(&state, &headers).await? {
+            (user, true) => Some(user),
+            (user, false) => {
+                let (status, error) = (StatusCode::FORBIDDEN, session::SIGN_IN_AGAIN);
+                return account_page::refused(&state, &user, status, error).await;
+            }
+        },
         _ => None,
     };
     let reservation = rate_limit::reserve_google_start(&state.db, &ip).await?;
@@ -93,13 +99,15 @@ pub async fn start(
 }
 
 /// Another site must not be able to start this: with its own account signed in at Google, it would
-/// get into the user's account here.
-async fn user_who_links(state: &AppState, headers: &HeaderMap) -> Result<User, AppError> {
+/// get into the user's account here. Also returns whether the user signed in recently enough.
+async fn user_who_links(state: &AppState, headers: &HeaderMap) -> Result<(User, bool), AppError> {
     if !csrf::is_same_origin(headers, &state.config.public_url) {
         return Err(AppError::Forbidden);
     }
     let user = signed_in(state, headers).await?;
-    user.ok_or_else(|| AppError::SignIn("/login".to_owned()))
+    let user = user.ok_or_else(|| AppError::SignIn("/login".to_owned()))?;
+    let session = session::token_from_cookie(&state.config, headers).unwrap_or_default();
+    Ok((user, session::is_recent(&state.db, session).await?))
 }
 
 async fn signed_in(state: &AppState, headers: &HeaderMap) -> sqlx::Result<Option<User>> {

@@ -11,6 +11,7 @@ use super::{
     verification,
 };
 use crate::{
+    auth::rate_limit::{self, Reservation},
     db::begin_write,
     outbound::webhook::Post,
     repo::event_subscriptions::{self, NewSubscription},
@@ -30,6 +31,7 @@ const ROTATION: i64 = 10 * 60;
 pub struct App<'a> {
     pub user_id: &'a str,
     pub grant_id: &'a str,
+    pub client_id: &'a str,
 }
 
 pub struct Granted {
@@ -53,7 +55,7 @@ pub async fn subscribe(
     ttl_ms: Option<f64>,
     clock: impl Fn() -> i64,
 ) -> Result<Granted> {
-    let Checked { id, url, arguments } = target.check(app.user_id)?;
+    let Checked { id, url, arguments } = target.check(app)?;
     let key = SigningKey::parse(secret).ok_or(Error::Invalid(
         "delivery.secret must be whsec_ followed by 24 to 64 bytes in base64.",
     ))?;
@@ -66,6 +68,10 @@ pub async fn subscribe(
 
     let verified = verified.filter(|at| now - at < VERIFIED_FOR);
     if verified.is_none() {
+        let reservation = rate_limit::reserve_verification(db, app.user_id).await?;
+        if let Reservation::Limited { .. } = reservation {
+            return Err(Error::Callback("rate_limited"));
+        }
         let recipient = Recipient {
             subscription_id: id.clone(),
             url: url.clone(),
@@ -116,14 +122,14 @@ async fn make_room(tx: &mut SqliteConnection, user_id: &str, id: &str, now: i64)
     }
 }
 
-/// Does nothing if the user has no such subscription.
+/// Does nothing if the app has no such subscription.
 pub async fn unsubscribe(
     db: &SqlitePool,
     app: &App<'_>,
     target: &Target<'_>,
     clock: impl Fn() -> i64,
 ) -> Result<()> {
-    let Checked { id, .. } = target.check(app.user_id)?;
+    let Checked { id, .. } = target.check(app)?;
     let mut tx = begin_write(db).await?;
     if !access::may_receive(&mut *tx, app.grant_id, clock()).await? {
         return Err(Error::Forbidden);

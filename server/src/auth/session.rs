@@ -4,13 +4,18 @@ use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 use super::cookie;
 use crate::{
     config::Config,
-    db,
+    db::{self, now},
     repo::{sessions, users::User},
     secret::{Secret, token_hash},
 };
 
 const COOKIE: &str = "mydrawers_session";
 const LIFETIME: i64 = 30 * 24 * 60 * 60;
+const RECENT: i64 = 15 * 60;
+
+/// For the user, when `is_recent` refuses.
+pub const SIGN_IN_AGAIN: &str = "For your safety, this needs a recent sign-in. Sign out, sign in again \
+    and make this change within 15 minutes.";
 
 /// Returns `None` if the user was disabled, or `verified_password_hash` was replaced, in the meantime.
 /// Pass `None` as the hash only when the user proved their identity without a password.
@@ -54,6 +59,12 @@ pub async fn is_still(
         None => None,
     };
     Ok(user.is_some_and(|user| user.id == user_id))
+}
+
+/// Whether the user signed in shortly before. A new way of signing in needs it, so that an old session
+/// in the wrong hands cannot become lasting access.
+pub async fn is_recent(db: impl SqliteExecutor<'_>, token: &str) -> sqlx::Result<bool> {
+    sessions::is_newer(db, token_hash(token), now() - RECENT).await
 }
 
 pub async fn delete(db: &SqlitePool, token: &str) -> sqlx::Result<()> {
