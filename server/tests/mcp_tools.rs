@@ -78,12 +78,12 @@ async fn each_token_reaches_only_its_modules() {
     let uri = format!("note://{id}");
     for (scopes, tools, reads, writes) in [
         ("", 0, false, false),
-        ("tasks:read", 0, false, false),
-        ("tasks:write", 0, false, false),
+        ("tasks:read", 4, false, false),
+        ("tasks:write", 13, false, false),
         ("notes:read", 4, true, false),
-        ("notes:read tasks:write", 4, true, false),
+        ("notes:read tasks:write", 17, true, false),
         ("notes:write", 9, true, true),
-        ("notes:write tasks:read", 9, true, true),
+        ("notes:write tasks:read", 13, true, true),
     ] {
         let legacy = Client::new(&family.app, &family.owner, scopes).await;
         let modern = Client::new(&family.app, &family.owner, scopes).await;

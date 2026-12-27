@@ -38,6 +38,32 @@ async fn migrates_an_empty_database_and_reopens_it_with_its_data() {
 }
 
 #[tokio::test]
+async fn tasks_are_added_to_a_database_that_has_notes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("test.db");
+    let options = SqliteConnectOptions::new().filename(&path);
+    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
+    let old = old.unwrap();
+    sqlx::migrate!().run_to(3, &old).await.unwrap();
+    let data = "INSERT INTO users (id, email, name, role, created_at)
+            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
+        INSERT INTO notes (id, owner_id, title, content_md, visibility, version, last_actor_type,
+                           last_actor_id, last_actor_label, created_at, updated_at)
+            VALUES ('note', 'ana', 'Plan', 'text', 'private', 1, 'user', 'ana', 'Ana', 0, 0)";
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    old.close().await;
+
+    let new = db::open(&path).await.unwrap();
+    let kept = "SELECT notes.title || users.name || coalesce(users.timezone, '-')
+        FROM notes JOIN users ON users.id = notes.owner_id";
+    assert_eq!(pragma(&new, kept).await, "PlanAna-");
+    let list = "INSERT INTO task_lists (id, owner_id, name, visibility, version, last_actor_type,
+                                        last_actor_id, last_actor_label, created_at, updated_at)
+        VALUES ('list', 'ana', 'Shopping', 'private', 1, 'mcp', 'ana', 'Assistant', 0, 0)";
+    sqlx::query(list).execute(&new).await.unwrap();
+}
+
+#[tokio::test]
 async fn connections_use_the_expected_settings() {
     let app = TestApp::without_users(&[]).await;
     assert_eq!(pragma(&app.state.db, "PRAGMA journal_mode").await, "wal");

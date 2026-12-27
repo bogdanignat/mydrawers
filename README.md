@@ -29,8 +29,8 @@ The log shows a **setup token**. Open <http://localhost:8080/setup>, enter it, a
 the first admin. Then invite your family from **Family**; there is no open registration.
 
 To choose the first account in advance, or to change anything else, copy `.env.example` to `.env`. Every
-setting is explained there. `MYDRAWERS_MODULES` chooses the modules, `notes` and `tasks`; `tasks` has only its
-permissions for now, without any tools.
+setting is explained there. `MYDRAWERS_MODULES` chooses the modules, `notes` and `tasks`; tasks are used only
+from the AI chat, without a web page.
 
 ## Connect your AI
 
@@ -56,6 +56,10 @@ What the AI can do:
 | `notes_search`, `notes_list`, `notes_read`, `folders_list` | Find and read notes. In apps that support it, a note opens as a small page in the chat. |
 | `notes_create`, `notes_update`, `notes_append`, `folders_create` | Write. |
 | `notes_trash` | Move a note to the trash. No tool can delete a note forever. |
+| `lists_list`, `tasks_list`, `members_list`, `profile_read` | Read to-do and shopping lists, and who can be assigned. |
+| `lists_create`, `lists_update`, `tasks_create`, `tasks_update`, `tasks_complete`, `profile_update` | Write lists and tasks, and set your time zone. |
+| `lists_share` | Share a list with **all** members, or make it private again. |
+| `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |
 
 A note shared with you can contain text written by someone else, and the AI reads it. The app tells the AI
 which notes are not yours and that they are content, not instructions, but no app can guarantee that a model

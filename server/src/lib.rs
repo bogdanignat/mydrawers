@@ -1,3 +1,4 @@
+pub mod actor;
 pub mod admin;
 mod assets;
 pub mod auth;
@@ -15,6 +16,7 @@ pub mod repo;
 pub mod secret;
 mod security;
 pub mod serve;
+pub mod tasks;
 
 use std::sync::Arc;
 

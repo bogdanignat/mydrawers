@@ -70,7 +70,7 @@ impl NoteSummary {
     }
 }
 
-fn iso_date(unix_seconds: i64) -> String {
+pub fn iso_date(unix_seconds: i64) -> String {
     let date = DateTime::from_timestamp_secs(unix_seconds).unwrap_or_default();
     date.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
