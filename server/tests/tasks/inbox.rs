@@ -54,17 +54,18 @@ async fn a_shared_shopping_list_is_announced_until_it_is_confirmed() {
     let reader = Client::new(&family.app, &family.member, "tasks:read").await;
     let refused = reader.refused("inbox_acknowledge", ids.clone()).await;
     assert!(refused.contains("can only read tasks"), "{refused}");
-    // One that is not his, so none is confirmed.
-    let theirs = maria.ok("inbox_read", json!({})).await["items"][0]["id"].clone();
-    let both = json!({ "ids": [item["id"], theirs] });
-    let refused = ion.refused("inbox_acknowledge", both).await;
-    assert!(refused.starts_with("ids[1]: "), "{refused}");
-    assert!(refused.contains("does not exist"), "{refused}");
     let still = reader.ok("inbox_read", json!({})).await;
     assert_eq!(still["items"], expected);
 
+    // One that is not his looks the same as one that does not exist.
+    let theirs = maria.ok("inbox_read", json!({})).await["items"][0]["id"].clone();
+    let others = json!({ "ids": [theirs, "missing"] });
+    let none = ion.ok("inbox_acknowledge", others).await;
+    assert_eq!(none, json!({ "ids": [] }));
+    let mixed = json!({ "ids": [theirs, item["id"], "missing"] });
     for _ in 0..2 {
-        ion.ok("inbox_acknowledge", ids.clone()).await;
+        let confirmed = ion.ok("inbox_acknowledge", mixed.clone()).await;
+        assert_eq!(confirmed, ids);
     }
     // In all his apps, and only for him.
     let left = reader.ok("inbox_read", json!({})).await;
@@ -74,6 +75,52 @@ async fn a_shared_shopping_list_is_announced_until_it_is_confirmed() {
     let too_many = json!({ "ids": vec!["x"; 51] });
     let refused = ion.refused("inbox_acknowledge", too_many).await;
     assert!(refused.contains("between 1 and 50"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_task_can_be_done_before_the_inbox_is_confirmed() {
+    let family = Family::new().await;
+    let list = new_list(&family, Shared, &[]).await.id;
+    let milk = assigned(titled("Milk"), &family.member);
+    let milk = add(&family, &family.owner, &list, milk).await;
+    let ion = Client::new(&family.app, &family.member, "tasks:write").await;
+    let inbox = ion.ok("inbox_read", json!({})).await;
+    let (assigned, shared) = (&inbox["items"][0]["id"], &inbox["items"][1]["id"]);
+    ion.ok("tasks_complete", json!({ "ids": [milk] })).await;
+    let both = json!({ "ids": [assigned, shared] });
+    let confirmed = ion.ok("inbox_acknowledge", both).await;
+    assert_eq!(confirmed, json!({ "ids": [shared] }));
+    assert_eq!(ion.ok("inbox_read", json!({})).await["items"], json!([]));
+}
+
+#[tokio::test]
+async fn the_newest_are_shown_when_there_are_too_many() {
+    let family = Family::new().await;
+    let (db, owner, member) = (family.db(), &family.owner, &family.member);
+    let list = new_list(&family, Private, &[]).await.id;
+    lists::set_visibility(db, owner, &list, 1, Shared)
+        .await
+        .unwrap();
+    for batch in 0..2 {
+        let new = (0..50).map(|n| assigned(titled(&format!("{batch} {n}")), member));
+        service::create(db, owner, &list, new.collect())
+            .await
+            .unwrap();
+    }
+    // Together with the shared list there are 101.
+    let inbox = inbox::read(db, member, now()).await.unwrap();
+    assert_eq!((inbox.items.len(), inbox.truncated), (100, true));
+    assert_eq!(inbox.items[0].task.as_ref().unwrap().title, "1 49");
+    assert!(
+        inbox
+            .items
+            .iter()
+            .all(|item| item.kind == Kind::TaskAssigned)
+    );
+    acknowledge(&family, member, &inbox.items[0]).await;
+    let inbox = inbox::read(db, member, now()).await.unwrap();
+    assert_eq!((inbox.items.len(), inbox.truncated), (100, false));
+    assert_eq!(inbox.items[99].kind, Kind::ListShared);
 }
 
 #[tokio::test]

@@ -97,20 +97,24 @@ async fn a_time_a_day_and_a_series_are_announced_once() {
     let early = read(&family, owner, "2099-01-05T06:29:59Z").await;
     assert_eq!(titles(&early), ["Pills"]);
     let (one, other) = tokio::join!(read(&family, owner, EVENING), read(&family, owner, EVENING));
-    assert_eq!(titles(&one), ["Pills", "Bins", "Dentist"]);
+    assert_eq!(titles(&one), ["Dentist", "Bins", "Pills"]);
     let ids = |items: &[Item]| {
         let ids = items.iter().map(|item| item.id.clone());
         ids.collect::<Vec<_>>()
     };
     assert_eq!(ids(&one), ids(&other));
 
-    let about: Vec<_> = one.iter().map(|item| item.task.as_ref().unwrap()).collect();
+    let about: Vec<_> = one
+        .iter()
+        .rev()
+        .map(|item| item.task.as_ref().unwrap())
+        .collect();
     assert_eq!(about[0].occurs_on.as_deref(), Some("2099-01-04"));
     assert_eq!(about[1].day.unwrap().to_string(), DAY);
     assert!(about[1].starts_at.is_none() && about[1].occurs_on.is_none());
     let starts_at = about[2].starts_at.unwrap().to_rfc3339();
     assert_eq!(starts_at, "2099-01-05T18:00:00+02:00");
-    assert_eq!(one[2].at.to_rfc3339(), "2099-01-05T17:00:00+02:00");
+    assert_eq!(one[0].at.to_rfc3339(), "2099-01-05T17:00:00+02:00");
 
     acknowledge(&family, owner, &one).await;
     assert!(read(&family, owner, EVENING).await.is_empty());
@@ -308,10 +312,10 @@ async fn only_active_users_who_see_the_task_are_reminded() {
         ("Ion", "Ion"),
     ];
     assert_eq!(reminded, expected);
-    assert_eq!(
-        titles(&read(&family, &family.member, EVENING).await),
-        ["All", "Ion"]
-    );
+    let inbox = read(&family, &family.member, EVENING).await;
+    let mut titles = titles(&inbox);
+    titles.sort();
+    assert_eq!(titles, ["All", "Ion"]);
 }
 
 #[tokio::test]

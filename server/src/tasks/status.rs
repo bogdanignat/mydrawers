@@ -11,7 +11,7 @@ use super::{
     repository::changes,
     service::{DELETED, check_limit},
 };
-use crate::db::begin_write;
+use crate::actor::begin_write;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Change {
@@ -29,10 +29,10 @@ pub async fn change(
     change: Change,
 ) -> Result<Vec<Task>> {
     input::check_batch(ids.len())?;
-    let mut tx = begin_write(db).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
     let mut tasks = Vec::with_capacity(ids.len());
     for (index, id) in ids.iter().enumerate() {
-        let task = change_one(&mut tx, actor, id, change).await;
+        let task = change_one(&mut tx, &actor, id, change).await;
         tasks.push(task.map_err(|error| error.at("ids", index))?);
     }
     tx.commit().await?;
@@ -61,9 +61,14 @@ async fn change_one(
         _ => return Ok(task),
     }
     changes::bump_version(&mut *tx, id, actor).await?;
+    let task = access::find_task(&mut *tx, actor, id).await?;
     match change {
-        Change::Reopen | Change::Restore => check_limit(&mut *tx, &task.list_id).await?,
-        Change::Complete | Change::Trash => events::task_closed(&mut *tx, id).await?,
+        Change::Reopen | Change::Restore => {
+            check_limit(&mut *tx, &task.list_id).await?;
+            // Closing it took the announcement away.
+            events::task_assigned(tx, actor, &task).await?;
+        }
+        Change::Complete | Change::Trash => events::task_closed(tx, id).await?,
     }
-    access::find_task(tx, actor, id).await
+    Ok(task)
 }

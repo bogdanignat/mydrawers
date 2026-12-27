@@ -13,7 +13,10 @@ use super::{
     repository::{changes, occurrences, tasks},
     schedule,
 };
-use crate::{actor::fold, db::begin_write, notes::cursor::Cursor};
+use crate::{
+    actor::{begin_write, fold},
+    notes::cursor::Cursor,
+};
 
 const MAX_PAGE: u32 = 100;
 const MAX_OPEN: i64 = 500;
@@ -27,9 +30,9 @@ pub async fn create(
     list_id: &str,
     new: Vec<TaskUpdate>,
 ) -> Result<Vec<Created>> {
-    let mut tx = begin_write(db).await?;
-    let list = access::find_active_list(&mut *tx, actor, list_id).await?;
-    let created = add(&mut tx, actor, &list, new, "tasks").await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let list = access::find_active_list(&mut *tx, &actor, list_id).await?;
+    let created = add(&mut tx, &actor, &list, new, "tasks").await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -106,14 +109,14 @@ pub async fn update(
     expected_version: i64,
     update: TaskUpdate,
 ) -> Result<Task> {
-    let mut tx = begin_write(db).await?;
-    let task = access::find_task(&mut *tx, actor, id).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let task = access::find_task(&mut *tx, &actor, id).await?;
     if task.deleted_at.is_some() {
         return Err(DELETED);
     }
     access::check_version("task", task.version, expected_version)?;
-    let list = access::find_list(&mut *tx, actor, &task.list_id).await?;
-    let content = apply(&mut tx, actor, &list, &task.content, &update).await?;
+    let list = access::find_list(&mut *tx, &actor, &task.list_id).await?;
+    let content = apply(&mut tx, &actor, &list, &task.content, &update).await?;
     if content == task.content {
         return Ok(task);
     }
@@ -128,9 +131,9 @@ pub async fn update(
     if !repeats {
         occurrences::delete_all(&mut *tx, id).await?;
     }
-    changes::bump_version(&mut *tx, id, actor).await?;
-    let new = access::find_task(&mut *tx, actor, id).await?;
-    events::task_updated(&mut tx, actor, &task, &new, rescheduled).await?;
+    changes::bump_version(&mut *tx, id, &actor).await?;
+    let new = access::find_task(&mut *tx, &actor, id).await?;
+    events::task_updated(&mut tx, &actor, &task, &new, rescheduled).await?;
     tx.commit().await?;
     Ok(new)
 }

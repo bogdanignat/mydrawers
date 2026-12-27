@@ -9,18 +9,15 @@ use chrono_tz::Tz;
 use sqlx::SqlitePool;
 
 use super::{
-    Error, Result, input,
+    Result, input,
     model::Actor,
     repository::inbox::{self, Row},
     schedule::parse_date,
 };
-use crate::{
-    db::{begin_write, now},
-    repo::members,
-};
+use crate::{actor::begin_write, db::now, repo::members};
 pub use reminders::collect;
 
-const MAX_ITEMS: u32 = 100;
+const MAX_ITEMS: usize = 100;
 const KEPT_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
@@ -35,8 +32,10 @@ pub enum Kind {
 pub struct Inbox {
     /// In the time zone of the user, or in UTC if he has not set one, like all moments here.
     pub now: DateTime<Tz>,
-    /// The oldest first.
+    /// The newest first.
     pub items: Vec<Item>,
+    /// There were too many, and the oldest ones are missing.
+    pub truncated: bool,
 }
 
 #[derive(Debug)]
@@ -64,15 +63,22 @@ pub struct About {
 
 /// Confirms nothing. `now` is in Unix seconds.
 pub async fn read(db: &SqlitePool, actor: &Actor, now: i64) -> Result<Inbox> {
+    let (mut tx, actor) = begin_write(db, actor).await?;
     let user_id = &actor.user.id;
-    collect(db, Some(user_id), now).await?;
-    let timezone = members::timezone(db, user_id).await?;
+    reminders::add(&mut tx, Some(user_id), now).await?;
+    let timezone = members::timezone(&mut *tx, user_id).await?;
     let timezone = timezone.and_then(|name| name.parse().ok());
     let timezone: Tz = timezone.unwrap_or(Tz::UTC);
-    let rows = inbox::unacknowledged(db, user_id, now, MAX_ITEMS).await?;
+    // One more than shown, to know if there are others.
+    let limit = MAX_ITEMS as u32 + 1;
+    let mut rows = inbox::unacknowledged(&mut *tx, user_id, now, limit).await?;
+    tx.commit().await?;
+    let truncated = rows.len() > MAX_ITEMS;
+    rows.truncate(MAX_ITEMS);
     Ok(Inbox {
         now: local(now, timezone),
         items: rows.into_iter().map(|row| item(row, timezone)).collect(),
+        truncated,
     })
 }
 
@@ -109,15 +115,17 @@ fn item(row: Row, timezone: Tz) -> Item {
     }
 }
 
-/// All or none. The tasks stay as they are.
-pub async fn acknowledge(db: &SqlitePool, actor: &Actor, ids: &[String]) -> Result<()> {
+/// Returns the ids that are confirmed now. The others are left out without an error, because an item
+/// also goes when its task is done. The tasks stay as they are.
+pub async fn acknowledge(db: &SqlitePool, actor: &Actor, ids: &[String]) -> Result<Vec<String>> {
     input::check_batch(ids.len())?;
-    let mut tx = begin_write(db).await?;
-    for (index, id) in ids.iter().enumerate() {
-        if !inbox::acknowledge(&mut *tx, &actor.user.id, id, now()).await? {
-            return Err(Error::InboxItemNotFound.at("ids", index));
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let mut confirmed = Vec::with_capacity(ids.len());
+    for id in ids {
+        if inbox::acknowledge(&mut *tx, &actor.user.id, id, now()).await? {
+            confirmed.push(id.clone());
         }
     }
     tx.commit().await?;
-    Ok(())
+    Ok(confirmed)
 }

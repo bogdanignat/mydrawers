@@ -18,6 +18,8 @@ mod schedule;
 pub mod service;
 pub mod status;
 
+use crate::actor::BeginError;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// The messages can be shown to the actor; they never contain internal details.
@@ -28,8 +30,6 @@ pub enum Error {
     ListNotFound,
     #[error("This task does not exist.")]
     TaskNotFound,
-    #[error("This item of the inbox does not exist.")]
-    InboxItemNotFound,
     #[error("You are not allowed to do this.")]
     Forbidden,
     #[error("The {what} was changed in the meantime; its current version is {current_version}.")]
@@ -64,6 +64,15 @@ impl Error {
             place,
             index,
             error,
+        }
+    }
+}
+
+impl From<BeginError> for Error {
+    fn from(error: BeginError) -> Self {
+        match error {
+            BeginError::Disabled => Self::Forbidden,
+            BeginError::Database(error) => error.into(),
         }
     }
 }

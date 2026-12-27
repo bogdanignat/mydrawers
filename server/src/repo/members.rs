@@ -37,6 +37,13 @@ pub async fn active_people(db: impl SqliteExecutor<'_>) -> sqlx::Result<Vec<Pers
         .await
 }
 
+pub async fn find_active(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<Option<User>> {
+    sqlx::query_as("SELECT id, email, name, role FROM users WHERE id = ? AND disabled_at IS NULL")
+        .bind(id)
+        .fetch_optional(db)
+        .await
+}
+
 pub async fn is_active(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<bool> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND disabled_at IS NULL)")
         .bind(id)

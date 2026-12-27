@@ -62,8 +62,9 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
 - No important state in memory: the container can be stopped at any time and scaled to zero.
 - SQL lives only in repositories (`server/src/repo/`, `server/src/notes/repository/`,
   `server/src/tasks/repository/`) and migrations.
-  Transactions that write start with `db::begin_write`. A released migration is never edited; add a
-  new one.
+  Transactions that write start with `db::begin_write`; in `notes` and `tasks`, those of a user start with
+  `actor::begin_write`, which reads his rights again: use the actor it returns. A released migration is
+  never edited; add a new one.
 - Routes that use the session cookie go in `browser_routes`, behind the CSRF check; the others go
   directly in `app`.
 - MCP (`server/src/mcp/`) only translates between clients and the services. Tokens become an

@@ -1,6 +1,7 @@
 //! When a user is reminded of a task. Nothing here reads the database or the clock.
 
-use chrono::{DateTime, Days, NaiveDate};
+use chrono::{DateTime, Days, NaiveDate, TimeDelta};
+use chrono_tz::Tz;
 use sqlx::{Row, sqlite::SqliteRow};
 
 use super::{
@@ -79,24 +80,21 @@ impl Schedule {
         }
     }
 
+    /// The exact moment of the reminder for one of the task's days.
+    pub fn reminder_on(&self, day: NaiveDate) -> Option<DateTime<Tz>> {
+        match self.reminder.as_ref()? {
+            Reminder::Before(minutes) => Some(self.starts_on(day)? - TimeDelta::minutes(*minutes)),
+            Reminder::At(time) => self.moment(day, time),
+        }
+    }
+
     /// The reminders in the window: the day of the task and the moment. What had already started at
     /// `since` has none; for a task without a time, what counts is the reminder's own moment.
     pub fn reminders(&self, since: i64, window: Window) -> Vec<(NaiveDate, i64)> {
-        let Some(reminder) = &self.reminder else {
-            return Vec::new();
-        };
         let (first, last) = days_of(window);
         let reminders = self.days(first, last).filter_map(|day| {
-            let (at, starts) = match reminder {
-                Reminder::Before(minutes) => {
-                    let starts = self.starts_on(day)?.timestamp();
-                    (starts - minutes * 60, starts)
-                }
-                Reminder::At(time) => {
-                    let at = self.moment(day, time)?.timestamp();
-                    (at, at)
-                }
-            };
+            let at = self.reminder_on(day)?.timestamp();
+            let starts = self.starts_on(day).map_or(at, |start| start.timestamp());
             let comes = starts > since && (window.0..=window.1).contains(&at);
             comes.then_some((day, at))
         });

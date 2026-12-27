@@ -93,7 +93,7 @@ pub fn outcome<T>(result: Result<T>) -> &'static str {
 
 fn kind(error: &Error) -> &'static str {
     match error {
-        Error::ListNotFound | Error::TaskNotFound | Error::InboxItemNotFound => "not found",
+        Error::ListNotFound | Error::TaskNotFound => "not found",
         Error::Forbidden => "forbidden",
         Error::Conflict { .. } => "conflict",
         Error::NoTimezone => "no time zone",

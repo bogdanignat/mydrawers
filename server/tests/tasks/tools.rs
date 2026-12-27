@@ -311,8 +311,9 @@ async fn a_weekly_schedule_is_saved_once_and_read_for_a_week() {
     let whole = whole.await;
     assert!(whole.contains("occurrences_update"), "{whole}");
     // The agenda is enough to change a task.
-    assert_eq!(entries[1]["reminder"], json!({ "minutes_before": 60 }));
-    assert!(entries[0].get("reminder").is_none(), "{}", entries[0]);
+    assert_eq!(entries[1]["reminder_at"], "2027-01-04T17:00:00+02:00");
+    assert_eq!(entries[2]["reminder_at"], "2027-01-05T19:30:00+02:00");
+    assert!(entries[0].get("reminder_at").is_none(), "{}", entries[0]);
     let version = &entries[1]["version"];
     let clear = json!({ "id": gym["id"], "expected_version": version,
                         "clear": ["repeat", "reminder"] });

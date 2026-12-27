@@ -8,7 +8,6 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    reminder::Reminder,
     repeat::Weekday,
     summary::{Person, State, iso_moment},
 };
@@ -55,9 +54,9 @@ struct Entry {
     /// Missing if the task has no duration.
     #[serde(skip_serializing_if = "Option::is_none")]
     ends_at: Option<String>,
-    /// Missing if the task has no reminder.
+    /// When the user is reminded of it. Missing if the task has no reminder. tasks_list has the rule.
     #[serde(skip_serializing_if = "Option::is_none")]
-    reminder: Option<Reminder>,
+    reminder_at: Option<String>,
     /// Who takes care of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     assigned_to: Option<Person>,
@@ -89,7 +88,7 @@ impl From<agenda::Entry> for Entry {
             weekday: entry.day.weekday().into(),
             starts_at: entry.starts_at.map(iso_moment),
             ends_at: entry.ends_at.map(iso_moment),
-            reminder: content.schedule.reminder.map(Reminder::from),
+            reminder_at: entry.reminder_at.map(iso_moment),
             assigned_to: assignee.map(Person::from),
             state: entry.state.into(),
             repeats,

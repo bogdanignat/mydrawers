@@ -58,7 +58,7 @@ pub struct Row {
     pub schedule: Schedule,
 }
 
-/// What the user has not confirmed yet, the oldest first. Only about what he can still see.
+/// What the user has not confirmed yet, the newest first. Only about what he can still see.
 pub async fn unacknowledged(
     db: impl SqliteExecutor<'_>,
     user_id: &str,
@@ -79,7 +79,7 @@ pub async fn unacknowledged(
                AND inbox_items.visible_at <= ?2 AND task_lists.archived_at IS NULL
                AND tasks.deleted_at IS NULL AND ",
         visible!(),
-        " ORDER BY inbox_items.visible_at, inbox_items.id LIMIT ?3"
+        " ORDER BY inbox_items.visible_at DESC, inbox_items.id DESC LIMIT ?3"
     ))
     .bind(user_id)
     .bind(now)
@@ -121,6 +121,23 @@ pub async fn withdraw(
     .bind(task_id)
     .bind(kind)
     .bind(occurs_on)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Leaves the reminders of a task only to its assignee, except for those already confirmed.
+pub async fn withdraw_reminders_of_others(
+    db: impl SqliteExecutor<'_>,
+    task_id: &str,
+    assignee: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "DELETE FROM inbox_items WHERE task_id = ? AND kind = 'reminder' AND user_id <> ?
+             AND acknowledged_at IS NULL",
+    )
+    .bind(task_id)
+    .bind(assignee)
     .execute(db)
     .await?;
     Ok(())

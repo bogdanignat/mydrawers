@@ -1,5 +1,5 @@
-//! Marking single days of repeating tasks, many at once. Like completing a task, it overwrites
-//! nothing, so there is no expected version, and the task's own version stays as it is.
+//! Marking single days of repeating tasks, many at once. There is no expected version: of two marks
+//! of the same day the last one wins, on purpose. The task's own version stays as it is.
 
 use sqlx::{SqliteConnection, SqlitePool};
 
@@ -12,7 +12,7 @@ use super::{
     schedule::{date, parse_date},
     service::DELETED,
 };
-use crate::db::begin_write;
+use crate::actor::begin_write;
 
 /// All or none. Returns the task of each occurrence.
 pub async fn mark(
@@ -22,10 +22,10 @@ pub async fn mark(
     state: State,
 ) -> Result<Vec<Task>> {
     input::check_batch(all.len())?;
-    let mut tx = begin_write(db).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
     let mut tasks = Vec::with_capacity(all.len());
     for (index, one) in all.iter().enumerate() {
-        let task = mark_one(&mut tx, actor, one, state).await;
+        let task = mark_one(&mut tx, &actor, one, state).await;
         tasks.push(task.map_err(|error| error.at("occurrences", index))?);
     }
     tx.commit().await?;

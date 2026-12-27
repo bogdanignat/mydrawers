@@ -1,7 +1,7 @@
 //! When a task is due: a date, or a date and a time in the time zone of the user who set the time.
 //! It can repeat from that date on, and have a reminder.
 
-use chrono::{NaiveDate, NaiveTime};
+use chrono::{Datelike, NaiveDate, NaiveTime};
 use chrono_tz::Tz;
 use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
@@ -151,10 +151,13 @@ pub fn parse_date(date: &str) -> Option<NaiveDate> {
 // chrono also reads other forms, like `2026-1-5`, which would not compare correctly as text.
 
 pub fn date(raw: &str) -> Result<String> {
-    let date = NaiveDate::parse_from_str(raw, DATE).ok();
+    // Days near the ends of the calendar would leave the form when others are counted from them.
+    let date = parse_date(raw).filter(|date| (1970..=2999).contains(&date.year()));
     date.map(|date| date.format(DATE).to_string())
-        .filter(|date| date == raw && date.len() == 10)
-        .ok_or(Error::Invalid("A date must be a real day, as YYYY-MM-DD."))
+        .filter(|date| date == raw)
+        .ok_or(Error::Invalid(
+            "A date must be a real day between 1970 and 2999, as YYYY-MM-DD.",
+        ))
 }
 
 pub fn time(raw: &str) -> Result<String> {
@@ -179,7 +182,9 @@ mod tests {
 
     #[test]
     fn only_one_form_of_dates_and_times_is_accepted() {
-        assert_eq!(date("2028-02-29").unwrap(), "2028-02-29");
+        for valid in ["2028-02-29", "1970-01-01", "2999-12-31"] {
+            assert_eq!(date(valid).unwrap(), valid);
+        }
         for invalid in [
             "",
             "2026-02-29",
@@ -190,6 +195,9 @@ mod tests {
             "+2026-01-05",
             "-0001-01-01",
             "12026-01-01",
+            "1969-12-31",
+            "3000-01-01",
+            "9999-12-31",
             "05.01.2026",
             "2026-01-05T10:00",
         ] {

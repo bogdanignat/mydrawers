@@ -10,7 +10,8 @@ use crate::tasks::model;
 pub enum Reminder {
     /// Only for a task with due_time: how many minutes before it.
     MinutesBefore(#[schemars(range(min = 0, max = 1440))] i64),
-    /// Only for a task without due_time: a time on its day, as HH:MM in the user's time zone.
+    /// Only for a task without due_time: a time on its day, as HH:MM. Send it in the time zone of the
+    /// user who is asking; in a task that you read, it is in the task's `timezone`.
     Time(String),
 }
 

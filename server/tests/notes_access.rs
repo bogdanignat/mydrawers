@@ -1,13 +1,16 @@
 mod common;
 
 use common::family::{Family, new_note, outcome};
-use mydrawers::notes::{
-    Error, Result, export, folders,
-    model::{
-        Actor, ContentUpdate, NewNote, NoteFilter, NoteInfo, NoteUpdate,
-        Visibility::{self, Private, Shared},
+use mydrawers::{
+    notes::{
+        Error, Result, export, folders,
+        model::{
+            Actor, ContentUpdate, NewNote, NoteFilter, NoteInfo, NoteUpdate,
+            Visibility::{self, Private, Shared},
+        },
+        revisions, search, service, trash,
     },
-    revisions, search, service, trash,
+    repo::{members, users::Role},
 };
 
 const OK: &str = "ok";
@@ -303,4 +306,61 @@ async fn a_version_conflict_is_not_revealed_for_an_invisible_note() {
         let restored = revisions::restore(family.db(), actor, &id, 1, 99).await;
         assert_eq!(outcome(restored), NONE);
     }
+}
+
+#[tokio::test]
+async fn rights_are_those_of_the_moment_of_the_change() {
+    let family = Family::new().await;
+    let (db, owner, admin) = (family.db(), &family.owner, &family.admin);
+    let id = family.note("Note", "old", Shared).await.info.id;
+    family.write(owner, &id, "current").await.unwrap();
+    let deleted = family.note("Deleted", "text", Shared).await.info.id;
+    trash::put(db, owner, &deleted).await.unwrap();
+    let folder = folders::create(db, owner, None, "Work").await.unwrap().id;
+    let before = (state(&family, &id).await, state(&family, &deleted).await);
+
+    // Both of them were let in before this.
+    let demoted = members::set_role(db, &admin.user.id, Role::Member).await;
+    assert!(demoted.unwrap());
+    assert!(members::disable(db, &owner.user.id).await.unwrap());
+    for operation in ["unshare", "trash"] {
+        let refused = attempt(&family, admin, operation, &id).await;
+        assert_eq!(outcome(refused), NO, "{operation}");
+    }
+    assert_eq!(outcome(trash::restore(db, admin, &deleted).await), NONE);
+
+    for operation in [
+        "title",
+        "content",
+        "tags",
+        "append",
+        "move",
+        "share",
+        "unshare",
+        "trash",
+        "restore revision",
+    ] {
+        let refused = attempt(&family, owner, operation, &id).await;
+        assert_eq!(outcome(refused), NO, "{operation}");
+    }
+    for operation in ["restore", "purge"] {
+        let refused = attempt(&family, owner, operation, &deleted).await;
+        assert_eq!(outcome(refused), NO, "{operation}");
+    }
+    assert_eq!(outcome(trash::empty(db, owner).await), NO);
+    let new = new_note("New", "text", Private);
+    assert_eq!(outcome(service::create(db, owner, new).await), NO);
+    for refused in [
+        folders::create(db, owner, None, "New").await.map(drop),
+        folders::rename(db, owner, &folder, "New").await.map(drop),
+        folders::move_to(db, owner, &folder, None).await.map(drop),
+        folders::delete(db, owner, &folder).await,
+    ] {
+        assert_eq!(outcome(refused), NO);
+    }
+    let after = (state(&family, &id).await, state(&family, &deleted).await);
+    assert_eq!(after, before);
+    let folders = folders::list(db, owner).await.unwrap();
+    assert_eq!(folders.len(), 1);
+    assert_eq!(folders[0].name, "Work");
 }

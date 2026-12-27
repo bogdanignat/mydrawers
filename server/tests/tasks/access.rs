@@ -36,7 +36,7 @@ const RULES: &[(&str, [&str; 6])] = &[
 ];
 
 /// `stale` sends wrong versions.
-async fn attempt(
+pub async fn attempt(
     family: &Family,
     actor: &Actor,
     operation: &str,
@@ -97,7 +97,7 @@ async fn versions(family: &Family, list: &str, task: &str) -> (i64, i64) {
 }
 
 /// Everything that an operation could change.
-async fn state(family: &Family) -> String {
+pub async fn state(family: &Family) -> String {
     let sql = "SELECT concat(
         (SELECT group_concat(concat_ws('|', id, name, visibility, version, archived_at))
          FROM task_lists),

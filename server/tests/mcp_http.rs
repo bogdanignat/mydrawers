@@ -268,6 +268,7 @@ async fn without_the_notes_module_mcp_has_no_notes() {
     assert!(info["capabilities"]["resources"].is_null(), "{info}");
     let instructions = info["instructions"].as_str().unwrap();
     assert!(instructions.contains("lists_list"), "{info}");
+    assert!(instructions.contains("can be missing"), "{info}");
     assert!(!instructions.contains("notes_"), "{info}");
     let ask = async |method, params| {
         let response = send(&app, &token, &message(LEGACY, method, params)).await;

@@ -11,7 +11,7 @@ use super::{
     repository::{changes, lists},
     service,
 };
-use crate::db::{begin_write, now};
+use crate::{actor::begin_write, db::now};
 
 const MAX_ACTIVE: i64 = 100;
 
@@ -24,20 +24,20 @@ pub async fn create(
     items: Vec<String>,
 ) -> Result<List> {
     let name = input::list_name(name)?;
-    let mut tx = begin_write(db).await?;
-    let id = lists::insert(&mut *tx, actor, &name, visibility).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let id = lists::insert(&mut *tx, &actor, &name, visibility).await?;
     check_limit(&mut tx, &actor.user.id).await?;
     if !items.is_empty() {
-        let list = access::find_list(&mut *tx, actor, &id).await?;
+        let list = access::find_list(&mut *tx, &actor, &id).await?;
         let items = items.into_iter().map(|title| TaskUpdate {
             title: Some(title),
             ..TaskUpdate::default()
         });
-        service::add(&mut tx, actor, &list, items.collect(), "items").await?;
+        service::add(&mut tx, &actor, &list, items.collect(), "items").await?;
     }
-    let created = access::find_list(&mut *tx, actor, &id).await?;
+    let created = access::find_list(&mut *tx, &actor, &id).await?;
     if visibility == Visibility::Shared {
-        events::list_shared(&mut tx, actor, &created).await?;
+        events::list_shared(&mut tx, &actor, &created).await?;
     }
     tx.commit().await?;
     Ok(created)
@@ -55,26 +55,28 @@ pub async fn update(
     expected_version: i64,
     update: ListUpdate,
 ) -> Result<List> {
-    let mut tx = begin_write(db).await?;
-    let old = access::find_list(&mut *tx, actor, id).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let old = access::find_list(&mut *tx, &actor, id).await?;
     let mut new = old.clone();
     if let Some(name) = update.name {
-        access::check(actor, &old, Operation::Rename)?;
+        access::check(&actor, &old, Operation::Rename)?;
         new.name = input::list_name(&name)?;
     }
     if let Some(archived) = update.archived {
-        access::check(actor, &old, Operation::Archive)?;
+        access::check(&actor, &old, Operation::Archive)?;
         new.archived_at = archived.then(|| old.archived_at.unwrap_or_else(now));
     }
     access::check_version("list", old.version, expected_version)?;
     if new.name == old.name && new.archived_at == old.archived_at {
         return Ok(old);
     }
-    lists::save(&mut *tx, actor, &new).await?;
-    if old.archived_at.is_some() && new.archived_at.is_none() {
+    lists::save(&mut *tx, &actor, &new).await?;
+    let unarchived = old.archived_at.is_some() && new.archived_at.is_none();
+    // Not for an admin, who would learn how many private lists the owner has.
+    if unarchived && old.owner_id == actor.user.id {
         check_limit(&mut tx, &old.owner_id).await?;
     }
-    let list = access::find_list(&mut *tx, actor, id).await?;
+    let list = access::find_list(&mut *tx, &actor, id).await?;
     tx.commit().await?;
     Ok(list)
 }
@@ -91,19 +93,19 @@ pub async fn set_visibility(
         Visibility::Private => Operation::Unshare,
         Visibility::Shared => Operation::Share,
     };
-    let mut tx = begin_write(db).await?;
-    let list = access::find_list(&mut *tx, actor, id).await?;
-    access::check(actor, &list, operation)?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let list = access::find_list(&mut *tx, &actor, id).await?;
+    access::check(&actor, &list, operation)?;
     access::check_version("list", list.version, expected_version)?;
     if list.visibility == visibility {
         return Ok(list.version);
     }
     let list = List { visibility, ..list };
-    let version = lists::save(&mut *tx, actor, &list).await?;
+    let version = lists::save(&mut *tx, &actor, &list).await?;
     match visibility {
-        Visibility::Shared => events::list_shared(&mut tx, actor, &list).await?,
+        Visibility::Shared => events::list_shared(&mut tx, &actor, &list).await?,
         Visibility::Private => {
-            changes::unassign_others(&mut *tx, actor, &list).await?;
+            changes::unassign_others(&mut *tx, &actor, &list).await?;
             events::list_unshared(&mut tx, &list).await?;
         }
     }

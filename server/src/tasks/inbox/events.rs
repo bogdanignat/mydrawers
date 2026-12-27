@@ -65,7 +65,8 @@ pub async fn task_assigned(tx: &mut SqliteConnection, actor: &Actor, task: &Task
     Ok(inbox::insert(tx, &item, now).await?)
 }
 
-/// Reminders that are still valid come back when the inbox is read.
+/// Reminders that are still valid come back when the inbox is read. Those of a task that only got
+/// another assignee stay as they are for whoever is still reminded.
 pub async fn task_updated(
     tx: &mut SqliteConnection,
     actor: &Actor,
@@ -74,10 +75,13 @@ pub async fn task_updated(
     rescheduled: bool,
 ) -> Result<()> {
     let reassigned = old.content.assigned_to != new.content.assigned_to;
-    if rescheduled || reassigned {
+    if rescheduled {
         inbox::withdraw(&mut *tx, &new.id, Some(Kind::Reminder), None).await?;
     }
     if reassigned {
+        if let Some(assignee) = &new.content.assigned_to {
+            inbox::withdraw_reminders_of_others(&mut *tx, &new.id, assignee).await?;
+        }
         inbox::withdraw(&mut *tx, &new.id, Some(Kind::TaskAssigned), None).await?;
         task_assigned(tx, actor, new).await?;
     }

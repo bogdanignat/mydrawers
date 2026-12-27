@@ -5,6 +5,7 @@ mod common;
 
 mod access;
 mod agenda;
+mod assigning;
 mod changes;
 mod helpers;
 mod inbox;
@@ -12,4 +13,5 @@ mod reminders;
 mod repeating;
 mod schedule;
 mod sharing;
+mod stale;
 mod tools;

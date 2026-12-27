@@ -1,4 +1,4 @@
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{KEPT_SECONDS, Kind};
 use crate::{
@@ -19,10 +19,16 @@ const WINDOW_SECONDS: i64 = 24 * 60 * 60;
 /// Puts the reminders that came until `now` in the inbox of one user, or of all. It can be repeated:
 /// nobody gets the same one twice.
 pub async fn collect(db: &SqlitePool, user_id: Option<&str>, now: i64) -> Result<()> {
+    let mut tx = begin_write(db).await?;
+    add(&mut tx, user_id, now).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) async fn add(tx: &mut SqliteConnection, user_id: Option<&str>, now: i64) -> Result<()> {
     let window = (now - WINDOW_SECONDS, now);
     let (first, last) = days_of(window);
     let days = (&*first.to_string(), &*last.to_string());
-    let mut tx = begin_write(db).await?;
     inbox::delete_before(&mut *tx, now - KEPT_SECONDS).await?;
     for task in reminders::candidates(&mut *tx, user_id, days).await? {
         for (day, at) in task.schedule.reminders(task.reminder_since, window) {
@@ -40,6 +46,5 @@ pub async fn collect(db: &SqlitePool, user_id: Option<&str>, now: i64) -> Result
             inbox::insert(&mut *tx, &item, now).await?;
         }
     }
-    tx.commit().await?;
     Ok(())
 }
