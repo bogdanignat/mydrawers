@@ -1,3 +1,4 @@
+pub use super::repeat::{Every, Repeat};
 use super::schedule::Schedule;
 use crate::notes::cursor::Cursor;
 pub use crate::{
@@ -68,17 +69,21 @@ pub struct TaskUpdate {
     pub due_on: Option<String>,
     pub due_time: Option<String>,
     pub duration_minutes: Option<i64>,
+    /// Replaces the whole rule.
+    pub repeat: Option<Repeat>,
     pub assigned_to: Option<String>,
     pub clear: Vec<Field>,
 }
 
-/// What can be emptied. Without a date there is no time, and without a time no duration.
+/// What can be emptied. Without a date there is no time and no repetition, and without a time no
+/// duration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Details,
     Due,
     Time,
     Duration,
+    Repeat,
     Assignee,
 }
 
@@ -118,8 +123,25 @@ pub struct TaskPage {
     pub next: Option<Cursor>,
 }
 
+/// A task that does not repeat is open or done; one day of a repeating task can also be skipped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "lowercase")]
+pub enum State {
+    Open,
+    Done,
+    Skipped,
+}
+
+/// One day of a repeating task.
+#[derive(Debug, Clone)]
+pub struct Occurrence {
+    pub task_id: String,
+    pub occurs_on: String,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Profile {
+    pub id: String,
     pub name: String,
     pub timezone: Option<String>,
 }

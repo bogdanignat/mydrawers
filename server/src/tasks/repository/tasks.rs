@@ -5,7 +5,10 @@ use sqlx::SqliteExecutor;
 use super::visible;
 use crate::{
     notes::cursor::Cursor,
-    tasks::model::{Task, TaskFilter},
+    tasks::{
+        model::{Task, TaskFilter},
+        schedule::Schedule,
+    },
 };
 
 /// The columns of `Task`, and where they come from.
@@ -15,6 +18,7 @@ macro_rules! select {
                 task_lists.visibility AS list_visibility,
                 task_lists.archived_at IS NOT NULL AS list_archived, tasks.title, tasks.details,
                 tasks.due_on, tasks.due_time, tasks.timezone, tasks.duration_minutes,
+                tasks.repeat_every, tasks.repeat_weekdays, tasks.repeat_until,
                 tasks.assigned_to,
                 (SELECT name FROM users WHERE users.id = tasks.assigned_to) AS assignee_name,
                 tasks.completed_at,
@@ -27,6 +31,8 @@ macro_rules! select {
          FROM tasks JOIN task_lists ON task_lists.id = tasks.list_id"
     };
 }
+
+pub(super) use select;
 
 pub async fn find(
     db: impl SqliteExecutor<'_>,
@@ -76,18 +82,27 @@ pub async fn page(
     .await
 }
 
-/// The ids and titles of the open tasks without a date.
-pub async fn open_undated(
+/// The ids, titles and schedules of the open tasks.
+pub async fn open_schedules(
     db: impl SqliteExecutor<'_>,
     list_id: &str,
-) -> sqlx::Result<Vec<(String, String)>> {
+) -> sqlx::Result<Vec<Scheduled>> {
     sqlx::query_as(
-        "SELECT id, title FROM tasks
-         WHERE list_id = ? AND completed_at IS NULL AND deleted_at IS NULL AND due_on IS NULL",
+        "SELECT id, title, due_on, due_time, timezone, duration_minutes, repeat_every,
+                repeat_weekdays, repeat_until
+         FROM tasks WHERE list_id = ? AND completed_at IS NULL AND deleted_at IS NULL",
     )
     .bind(list_id)
     .fetch_all(db)
     .await
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Scheduled {
+    pub id: String,
+    pub title: String,
+    #[sqlx(flatten)]
+    pub schedule: Schedule,
 }
 
 pub async fn count_open(db: impl SqliteExecutor<'_>, list_id: &str) -> sqlx::Result<i64> {

@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::{
     db::now,
-    tasks::model::{Actor, Content, List},
+    tasks::model::{Actor, Content, List, Repeat},
 };
 
 /// Version 1 of a task. Returns its id.
@@ -16,12 +16,13 @@ pub async fn insert(
     content: &Content,
 ) -> sqlx::Result<String> {
     let id = Uuid::now_v7().to_string();
+    let repeat = content.schedule.repeat.as_ref();
     sqlx::query(
         "INSERT INTO tasks
              (id, list_id, title, details, due_on, due_time, timezone, duration_minutes,
-              assigned_to, version, last_actor_type, last_actor_id, last_actor_label, created_at,
-              updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10, ?11, ?12, ?13, ?13)",
+              repeat_every, repeat_weekdays, repeat_until, assigned_to, version,
+              last_actor_type, last_actor_id, last_actor_label, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1, ?13, ?14, ?15, ?16, ?16)",
     )
     .bind(&id)
     .bind(list_id)
@@ -31,6 +32,9 @@ pub async fn insert(
     .bind(&content.schedule.due_time)
     .bind(&content.schedule.timezone)
     .bind(content.schedule.duration_minutes)
+    .bind(repeat.map(|repeat| repeat.every))
+    .bind(repeat.and_then(Repeat::weekdays_text))
+    .bind(repeat.and_then(|repeat| repeat.until.as_ref()))
     .bind(&content.assigned_to)
     .bind(actor.kind)
     .bind(&actor.user.id)
@@ -67,9 +71,11 @@ pub async fn set_content(
     id: &str,
     content: &Content,
 ) -> sqlx::Result<()> {
+    let repeat = content.schedule.repeat.as_ref();
     sqlx::query(
         "UPDATE tasks SET title = ?, details = ?, due_on = ?, due_time = ?, timezone = ?,
-             duration_minutes = ?, assigned_to = ?
+             duration_minutes = ?, repeat_every = ?, repeat_weekdays = ?, repeat_until = ?,
+             assigned_to = ?
          WHERE id = ?",
     )
     .bind(&content.title)
@@ -78,6 +84,9 @@ pub async fn set_content(
     .bind(&content.schedule.due_time)
     .bind(&content.schedule.timezone)
     .bind(content.schedule.duration_minutes)
+    .bind(repeat.map(|repeat| repeat.every))
+    .bind(repeat.and_then(Repeat::weekdays_text))
+    .bind(repeat.and_then(|repeat| repeat.until.as_ref()))
     .bind(&content.assigned_to)
     .bind(id)
     .execute(db)

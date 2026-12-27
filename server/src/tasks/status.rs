@@ -4,7 +4,7 @@
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{
-    Result, access, input,
+    Error, Result, access, input,
     model::{Actor, Task},
     repository::changes,
     service::{DELETED, check_limit},
@@ -47,6 +47,9 @@ async fn change_one(
     let (done, deleted) = (task.completed_at.is_some(), task.deleted_at.is_some());
     match change {
         Change::Complete | Change::Reopen if deleted => return Err(DELETED),
+        Change::Complete | Change::Reopen if task.content.schedule.repeat.is_some() => {
+            return Err(Error::Repeats);
+        }
         Change::Complete if !done => {
             changes::set_completed_by(&mut *tx, id, Some(&actor.user.id)).await?;
         }

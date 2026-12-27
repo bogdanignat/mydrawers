@@ -9,7 +9,7 @@ use super::{
     content::apply,
     input,
     model::{Actor, Content, Created, List, Task, TaskFilter, TaskPage, TaskUpdate},
-    repository::{changes, tasks},
+    repository::{changes, occurrences, tasks},
     schedule,
 };
 use crate::{actor::fold, db::begin_write, notes::cursor::Cursor};
@@ -17,8 +17,8 @@ use crate::{actor::fold, db::begin_write, notes::cursor::Cursor};
 const MAX_PAGE: u32 = 100;
 const MAX_OPEN: i64 = 500;
 
-/// All or none. A task without a date that is already open in the list is not added again, so
-/// repeating a call does not double a shopping list.
+/// All or none. A task that is already open in the list, with the same title and schedule, is not
+/// added again, so repeating a call does not double a shopping list or a weekly plan.
 pub async fn create(
     db: &SqlitePool,
     actor: &Actor,
@@ -41,21 +41,17 @@ pub(super) async fn add(
     place: &'static str,
 ) -> Result<Vec<Created>> {
     input::check_batch(new.len())?;
-    let undated = tasks::open_undated(&mut *tx, &list.id).await?;
-    let mut undated: HashMap<_, _> = undated
+    let open = tasks::open_schedules(&mut *tx, &list.id).await?;
+    let mut open: HashMap<_, _> = open
         .into_iter()
-        .map(|(id, title)| (fold(&title), id))
+        .map(|task| ((fold(&task.title), task.schedule.explicit()), task.id))
         .collect();
     let mut created = Vec::with_capacity(new.len());
     for (index, new) in new.iter().enumerate() {
         let content = apply(&mut *tx, actor, list, &Content::default(), new).await;
         let content = content.map_err(|error| error.at(place, index))?;
-        let key = content
-            .schedule
-            .due_on
-            .is_none()
-            .then(|| fold(&content.title));
-        let existing = key.as_ref().and_then(|key| undated.get(key).cloned());
+        let key = (fold(&content.title), content.schedule.explicit());
+        let existing = open.get(&key).cloned();
         let existed = existing.is_some();
         let id = match existing {
             Some(id) => id,
@@ -63,9 +59,7 @@ pub(super) async fn add(
         };
         let task = access::find_task(&mut *tx, actor, &id).await?;
         created.push(Created { task, existed });
-        if let Some(key) = key {
-            undated.insert(key, id);
-        }
+        open.insert(key, id);
     }
     check_limit(tx, &list.id).await?;
     Ok(created)
@@ -118,7 +112,16 @@ pub async fn update(
     if content == task.content {
         return Ok(task);
     }
+    let repeats = content.schedule.repeat.is_some();
+    if repeats && task.completed_at.is_some() {
+        return Err(Error::Invalid(
+            "This task is done. It can repeat only after it is marked as not done.",
+        ));
+    }
     changes::set_content(&mut *tx, id, &content).await?;
+    if !repeats {
+        occurrences::delete_all(&mut *tx, id).await?;
+    }
     changes::bump_version(&mut *tx, id, actor).await?;
     let task = access::find_task(&mut *tx, actor, id).await?;
     tx.commit().await?;

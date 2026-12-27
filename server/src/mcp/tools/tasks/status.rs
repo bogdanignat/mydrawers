@@ -53,7 +53,8 @@ impl Server {
 
 #[tool_router(router = task_status_tools, vis = "pub(super)")]
 impl Server {
-    /// Mark tasks as done, or as not done with done = false. Either all are changed or none.
+    /// Mark tasks as done, or as not done with done = false. Either all are changed or none. For a
+    /// day of a repeating task, use occurrences_update.
     #[tool(
         title = "Complete tasks",
         annotations(
