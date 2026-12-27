@@ -8,7 +8,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use super::{Segments, render, shell::Shell};
+use super::{Segments, access, render, shell::Shell};
 use crate::{
     AppState,
     auth::{
@@ -16,7 +16,6 @@ use crate::{
         invite,
         member::{self, Change, Refusal},
     },
-    config::Module,
     error::AppError,
     repo::{
         invites::InviteInfo,
@@ -162,9 +161,7 @@ async fn page(
 ) -> Result<Response, AppError> {
     let mut invites = invite::list(&state.db).await?;
     invites.retain(|invite| invite.accepted_at.is_none() && invite.revoked_at.is_none());
-    let modules = state.config.modules.iter().map(|module| match module {
-        Module::Notes => "Notes",
-    });
+    let modules = state.config.modules.iter().copied().map(access::label);
     render(&FamilyPage {
         shell: Shell::open(state, admin, PATH).await?,
         members: members::list(&state.db).await?,

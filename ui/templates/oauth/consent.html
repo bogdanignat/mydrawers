@@ -5,9 +5,7 @@
 
 {% block content %}
 <h1 class="text-2xl font-semibold tracking-tight break-words">Connect “{{ app_name }}”?</h1>
-{% if account_changed %}
-{{ ui::failure(Some("You are now signed in with another account. Check it and decide again.")) }}
-{% endif %}
+{{ ui::failure(error) }}
 <p class="text-sm text-muted">The app chose this name itself; it is <strong>not verified</strong>.</p>
 <dl class="space-y-2 rounded-md bg-canvas px-3 py-2 text-sm break-words">
   {% if let Some(host) = app_host %}
@@ -27,13 +25,14 @@
 </dl>
 <form class="space-y-5" method="post">
   <input type="hidden" name="user_id" value="{{ user.id }}">
-  <fieldset>
-    <legend class="font-medium">It will be able to</legend>
-    <p class="mt-2">Read your notes and the notes shared with you</p>
-    <label class="flex min-h-11 items-center gap-3">
-      <input class="size-5 shrink-0 accent-accent" type="checkbox" name="write" value="1"{% if wants_write %} checked{% endif %}>
-      <span>Create, share and change notes, and move them to the trash</span>
-    </label>
+  <fieldset class="space-y-4">
+    <legend class="mb-2 font-medium">What it will have access to</legend>
+    {% for field in access %}
+    <div class="space-y-1">
+      {{ ui::select(field.label, field.name, field.choices, field.chosen) }}
+      <p class="text-sm text-muted">{{ field.explanation }}</p>
+    </div>
+    {% endfor %}
   </fieldset>
   {% if local_only %}
   <p class="rounded-md bg-selected px-3 py-2 text-sm">This app runs on your computer. Any program there can pretend to be it.</p>

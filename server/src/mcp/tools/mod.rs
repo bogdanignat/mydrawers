@@ -13,10 +13,15 @@ use rmcp::{
 };
 
 use super::server::Server;
-use crate::notes::Error;
+use crate::{config::Module, notes::Error};
 
-pub fn router() -> ToolRouter<Server> {
-    Server::folder_tools() + Server::find_tools() + Server::read_tools() + Server::change_tools()
+/// Every tool is here under its module, whose scopes it needs.
+pub fn by_module() -> [(Module, ToolRouter<Server>); 1] {
+    let notes = Server::folder_tools()
+        + Server::find_tools()
+        + Server::read_tools()
+        + Server::change_tools();
+    [(Module::Notes, notes)]
 }
 
 /// An error that the model sees and can act on.

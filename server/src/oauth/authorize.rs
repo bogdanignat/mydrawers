@@ -4,7 +4,13 @@ use serde::{Deserialize, Deserializer};
 use url::Url;
 
 use super::{client, redirect_uri};
-use crate::{AppState, auth::scopes::Scope, repo::oauth_clients::Client, secret::Secret};
+use crate::{
+    AppState,
+    auth::scopes::{Access, Scopes},
+    config::Module,
+    repo::oauth_clients::Client,
+    secret::Secret,
+};
 
 /// Why the user sees an error page. Never a redirect: the request may come from anyone.
 #[derive(Debug)]
@@ -52,7 +58,10 @@ pub struct Authorization {
     pub redirect_uri: String,
     pub redirect: Url,
     pub code_challenge: String,
-    pub wants_write: bool,
+    /// The most that the user can approve, only for enabled modules. Never empty.
+    pub wanted: Scopes,
+    /// Nothing if the app did not name any known scope: then the user has to choose.
+    pub preselected: Scopes,
     state: Option<String>,
 }
 
@@ -85,16 +94,28 @@ pub async fn validate(state: &AppState, parameters: Parameters) -> Result<Author
     let Some(redirect) = redirect_uri::parse(&redirect_uri).filter(|_| known) else {
         return refuse("The app asked to return to an address that does not belong to it.");
     };
-    let scope = parameters.scope.unwrap_or_default();
+    let known = Scopes::parse_known(&parameters.scope.unwrap_or_default());
+    let wanted = wanted(&known, &state.config.modules);
+    if wanted.is_empty() {
+        return refuse("The app asked for access to something that this server does not have.");
+    }
     Ok(Authorization {
         client,
         redirect_uri,
         redirect,
         code_challenge,
-        // Unknown scopes are ignored, and reading is always included.
-        wants_write: Scope::NotesWrite.is_in(&scope),
+        wanted,
+        preselected: known.common(&wanted),
         state: parameters.state,
     })
+}
+
+/// An app that names no scope of this server is offered to read.
+fn wanted(known: &Scopes, enabled: &[Module]) -> Scopes {
+    match known.is_empty() {
+        true => Scopes::to(enabled, Access::Read),
+        false => known.common(&Scopes::to(enabled, Access::Write)),
+    }
 }
 
 impl Authorization {

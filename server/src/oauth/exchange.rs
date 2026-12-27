@@ -11,7 +11,7 @@ use super::{
     grants,
 };
 use crate::{
-    auth::scopes::{Scope, Scopes},
+    auth::scopes::Scopes,
     db::{self, now},
     repo::{
         oauth_clients, oauth_codes, oauth_grants,
@@ -147,13 +147,12 @@ async fn issue(
     Ok(tokens)
 }
 
-/// Reading is the only smaller choice. Anything else that a client asks for is ignored: the response
-/// says what it got.
+/// Whatever a client asks for outside the grant is ignored: the response says what it got.
 fn narrow(granted: &str, wanted: Option<&str>) -> Option<Scopes> {
-    match wanted {
-        Some(list) if Scope::NotesRead.is_in(list) && !Scope::NotesWrite.is_in(list) => {
-            Some(Scopes::default())
-        }
-        _ => Scopes::parse(granted),
-    }
+    let granted = Scopes::parse(granted)?;
+    let narrowed = granted.common(&Scopes::parse_known(wanted.unwrap_or_default()));
+    Some(match narrowed.is_empty() {
+        true => granted,
+        false => narrowed,
+    })
 }

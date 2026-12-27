@@ -90,7 +90,9 @@ async fn verifier_has_the_length_and_the_alphabet_of_the_standard() {
         // The right challenge, so only the form of the verifier can be the reason.
         let challenge = BASE64_URL_SAFE_NO_PAD.encode(token_hash(&verifier));
         let path = connection.authorize(&[("code_challenge", &challenge)]);
-        let approved = connection.decide(&path, &[("decision", "allow")]).await;
+        let approved = connection
+            .decide(&path, &[("notes", "read"), ("decision", "allow")])
+            .await;
         let code = parameter(&approved, "code").unwrap();
         let answer = connection
             .redeem(&code, &[("code_verifier", &verifier)])
@@ -204,6 +206,9 @@ async fn scope_only_narrows_the_access_token() {
         ("", both),
         ("notes:write notes:delete", both),
         ("offline_access", both),
+        // An old grant has only the notes.
+        ("tasks:read tasks:write", both),
+        ("notes:read tasks:write", "notes:read"),
     ] {
         let fields = [
             ("grant_type", "refresh_token"),
@@ -218,17 +223,29 @@ async fn scope_only_narrows_the_access_token() {
         assert_eq!(identity.unwrap().unwrap().scopes.to_string(), got);
     }
 
-    connection
-        .app
-        .execute("UPDATE oauth_grants SET scopes = 'notes:read'")
-        .await;
-    let fields = [
-        ("grant_type", "refresh_token"),
-        ("refresh_token", &refresh),
-        ("scope", both),
-    ];
-    let (_, tokens) = connection.token(&fields).await;
-    assert_eq!(tokens["scope"], "notes:read");
+    for (change, wanted, got) in [
+        (
+            "UPDATE oauth_grants SET scopes = 'notes:read'",
+            both,
+            "notes:read",
+        ),
+        (
+            "UPDATE oauth_grants SET scopes = 'tasks:read'",
+            "notes:read",
+            "tasks:read",
+        ),
+        ("UPDATE oauth_grants SET scopes = ''", "notes:read", ""),
+    ] {
+        connection.app.execute(change).await;
+        let fields = [
+            ("grant_type", "refresh_token"),
+            ("refresh_token", &refresh),
+            ("scope", wanted),
+        ];
+        let (_, tokens) = connection.token(&fields).await;
+        assert_eq!(tokens["scope"], got);
+        refresh = pair(&tokens).1;
+    }
 }
 
 #[tokio::test]

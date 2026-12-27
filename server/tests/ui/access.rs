@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use axum::http::{StatusCode, header};
-use mydrawers::notes::{folders, service};
+use mydrawers::{
+    config::Module,
+    notes::{folders, service},
+};
 
 use crate::{
     common::{TestApp, form, location, text},
@@ -147,7 +150,7 @@ async fn forms_of_other_sites_change_nothing() {
 #[tokio::test]
 async fn without_the_module_there_are_no_notes_pages() {
     let mut app = TestApp::new().await;
-    Arc::get_mut(&mut app.state.config).unwrap().modules.clear();
+    Arc::get_mut(&mut app.state.config).unwrap().modules = vec![Module::Tasks];
     let cookie = app.session().await;
     for path in ["/search?q=x", "/notes/new", "/folders", "/trash", "/export"] {
         let response = app.get(path, &cookie).await;

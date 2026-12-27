@@ -11,7 +11,10 @@ use axum::{
 };
 use sqlx::SqlitePool;
 
-use super::{mcp_token, scopes::Scopes};
+use super::{
+    mcp_token,
+    scopes::{Access, Scopes},
+};
 use crate::{AppState, config::Config, error::PlainError, oauth::access, repo::users::User};
 
 /// Who is behind a token, and what the token allows.
@@ -64,7 +67,7 @@ fn unauthorized(config: &Config, error: &str) -> Response {
     let challenge = format!(
         r#"Bearer {error}resource_metadata="{}/.well-known/oauth-protected-resource/mcp", scope="{}""#,
         config.public_url,
-        Scopes::all(),
+        Scopes::to(&config.modules, Access::Write),
     );
     let headers = [(WWW_AUTHENTICATE, challenge)];
     let body = "A valid access token is required.";

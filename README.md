@@ -29,7 +29,8 @@ The log shows a **setup token**. Open <http://localhost:8080/setup>, enter it, a
 the first admin. Then invite your family from **Family**; there is no open registration.
 
 To choose the first account in advance, or to change anything else, copy `.env.example` to `.env`. Every
-setting is explained there.
+setting is explained there. `MYDRAWERS_MODULES` chooses the modules, `notes` and `tasks`; `tasks` has only its
+permissions for now, without any tools.
 
 ## Connect your AI
 
@@ -44,8 +45,9 @@ Open **Connect AI** in the app: it has the address and the steps for each applic
 Claude and ChatGPT run in the cloud, so they need a **public `https` address**. Apps on the computer where
 mydrawers runs can use `http://localhost:8080/mcp`.
 
-When an app connects, you see its name and where it comes from, and you decide if it may only read, or also
-write. You can disconnect it at any time.
+When an app connects, you see its name and where it comes from, and you decide for each module (notes, tasks)
+if it gets no access, may only read, or may also write. It never gets more than it asked for. You can
+disconnect it at any time.
 
 What the AI can do:
 

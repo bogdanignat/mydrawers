@@ -1,4 +1,4 @@
-//! The notes as an MCP server, over HTTP and over stdio.
+//! The modules as an MCP server, over HTTP and over stdio.
 
 mod caller;
 pub mod http;

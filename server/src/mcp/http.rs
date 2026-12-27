@@ -58,7 +58,11 @@ fn service(state: &AppState) -> StreamableHttpService<Server, NeverSessionManage
         .with_json_response(true)
         .with_allowed_origins(origins)
         .with_allowed_hosts(hosts);
-    let server = Server::new(state.db.clone(), CallerSource::HttpRequest);
+    let server = Server::new(
+        state.db.clone(),
+        &state.config.modules,
+        CallerSource::HttpRequest,
+    );
     StreamableHttpService::new(move || Ok(server.clone()), Arc::default(), config)
 }
 

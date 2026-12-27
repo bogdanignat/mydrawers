@@ -26,7 +26,7 @@ fn public_url(value: &str) -> Result<String, ConfigError> {
 fn defaults_apply_when_nothing_is_set() {
     let config = Config::from_env(|_| Err(VarError::NotPresent)).unwrap();
 
-    assert_eq!(config.modules, [Module::Notes]);
+    assert_eq!(config.modules, [Module::Notes, Module::Tasks]);
     assert_eq!(config.bind.to_string(), "0.0.0.0:8080");
     assert_eq!(config.database_path, Path::new("/data/mydrawers.db"));
     assert_eq!(config.public_url, "http://localhost:8080");
@@ -43,9 +43,21 @@ fn blank_value_means_default() {
 
 #[test]
 fn unknown_module_is_rejected() {
-    for (value, unknown) in [("notes,tasks", "tasks"), ("Notes", "Notes"), ("notes,", "")] {
+    for (value, unknown) in [("notes,lists", "lists"), ("Notes", "Notes"), ("notes,", "")] {
         let error = config_with("MYDRAWERS_MODULES", value).unwrap_err();
         assert_eq!(error, ConfigError::UnknownModule(unknown.to_owned()));
+    }
+}
+
+#[test]
+fn modules_work_alone_and_count_once() {
+    for (value, modules) in [
+        ("notes", &[Module::Notes][..]),
+        ("tasks", &[Module::Tasks]),
+        ("tasks, notes,tasks", &[Module::Notes, Module::Tasks]),
+    ] {
+        let config = config_with("MYDRAWERS_MODULES", value).unwrap();
+        assert_eq!(config.modules, modules);
     }
 }
 
