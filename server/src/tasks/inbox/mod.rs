@@ -8,6 +8,7 @@ use chrono::{DateTime, NaiveDate};
 use chrono_tz::Tz;
 use sqlx::SqlitePool;
 
+pub use super::repository::inbox::{Notice, find_open, open_after};
 use super::{
     Result, input,
     model::Actor,
@@ -26,6 +27,18 @@ pub enum Kind {
     Reminder,
     ListShared,
     TaskAssigned,
+}
+
+impl Kind {
+    pub const ALL: [Self; 3] = [Self::Reminder, Self::ListShared, Self::TaskAssigned];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Reminder => "reminder",
+            Self::ListShared => "list_shared",
+            Self::TaskAssigned => "task_assigned",
+        }
+    }
 }
 
 #[derive(Debug)]

@@ -66,6 +66,15 @@ impl<'a> Client<'a> {
         }
     }
 
+    /// With a token that already exists.
+    pub fn with_token(app: &'a TestApp, token: &str) -> Self {
+        Self {
+            app,
+            token: token.to_owned(),
+            version: LEGACY,
+        }
+    }
+
     pub fn modern(self) -> Self {
         let version = MODERN;
         Self { version, ..self }

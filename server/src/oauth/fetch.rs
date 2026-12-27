@@ -1,19 +1,14 @@
-//! Reads a document from an address that a stranger has chosen. It must never reach the server's own
-//! network.
+//! Reads a document from an address that a stranger has chosen.
 
 use std::{net::SocketAddr, pin::Pin, sync::Arc, time::Duration};
 
 use axum::http::{StatusCode, header::ACCEPT};
-use openidconnect::reqwest::{Client, redirect::Policy};
-use tokio::{net::lookup_host, time::timeout};
 use url::Url;
 
-use super::address::is_public;
+use crate::outbound::{self, Failure};
 
-/// For everything, from the name lookup to the last byte.
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_SIZE: usize = 10 * 1024;
-const USER_AGENT: &str = concat!("mydrawers/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FetchError {
@@ -21,6 +16,15 @@ pub enum FetchError {
     Unavailable,
     /// The address, or what it answers, is not acceptable.
     Refused,
+}
+
+impl From<Failure> for FetchError {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Unreachable | Failure::Timeout => Self::Unavailable,
+            Failure::NotPublic | Failure::AnswerTooLong => Self::Refused,
+        }
+    }
 }
 
 type Fetched = Result<Vec<u8>, FetchError>;
@@ -31,51 +35,28 @@ pub type Fetch = Arc<dyn Fn(Url) -> Pin<Box<dyn Future<Output = Fetched> + Send>
 pub fn from_internet() -> Fetch {
     Arc::new(|url| {
         Box::pin(async move {
-            let fetched = timeout(TIMEOUT, fetch(url)).await;
-            fetched.unwrap_or(Err(FetchError::Unavailable))
+            let fetched = outbound::within(TIMEOUT, async { Ok(fetch(url).await) }).await;
+            fetched?
         })
     })
 }
 
 async fn fetch(url: Url) -> Fetched {
-    let host = url.host_str().ok_or(FetchError::Refused)?;
-    let found = lookup_host((host, 443)).await;
-    let addresses: Vec<_> = found.map_err(|_| FetchError::Unavailable)?.collect();
-    if addresses.is_empty() {
-        return Err(FetchError::Unavailable);
-    }
-    if !addresses.iter().all(|address| is_public(address.ip())) {
-        return Err(FetchError::Refused);
-    }
+    let addresses = outbound::resolve(&url).await?;
     get(url, &addresses).await
 }
 
-/// Connects only to `addresses`: a second lookup could give others than the checked ones.
 async fn get(url: Url, addresses: &[SocketAddr]) -> Fetched {
-    let unavailable = |_| FetchError::Unavailable;
-    let host = url.host_str().ok_or(FetchError::Refused)?;
-    let client = Client::builder()
-        .no_proxy()
-        .redirect(Policy::none())
-        .resolve_to_addrs(host, addresses)
-        .user_agent(USER_AGENT)
-        .build()
-        .map_err(unavailable)?;
+    let client = outbound::client(&url, addresses)?;
     let request = client.get(url).header(ACCEPT, "application/json");
-    let mut response = request.send().await.map_err(unavailable)?;
+    let response = request.send().await;
+    let response = response.map_err(|_| FetchError::Unavailable)?;
     match response.status() {
         StatusCode::OK => {}
         status if status.is_server_error() => return Err(FetchError::Unavailable),
         _ => return Err(FetchError::Refused),
     }
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(unavailable)? {
-        if body.len() + chunk.len() > MAX_SIZE {
-            return Err(FetchError::Refused);
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
+    Ok(outbound::read(response, MAX_SIZE).await?)
 }
 
 #[cfg(test)]

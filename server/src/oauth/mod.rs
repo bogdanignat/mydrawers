@@ -3,7 +3,6 @@
 //! consent page gives access.
 
 pub mod access;
-mod address;
 mod authorize;
 mod client;
 mod consent;

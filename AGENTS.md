@@ -21,6 +21,9 @@ One Rust binary, one SQLite file, one container.
   repository. `server/src/actor.rs`: what they share. Tasks have no web pages.
 - `server/src/tasks/inbox/`: what each user has to be told. Changes of lists and tasks write to it in their
   own transaction (`events.rs`); reminders are added when it is read (`collect`, safe to repeat).
+- `server/src/events/`: MCP Events. Tells connected apps about new inbox items through webhooks: subscriptions,
+  signing, and a loop (`worker.rs`, started in `serve.rs`) over one tested `round.rs`. All state is in SQLite.
+- `server/src/outbound/`: the rules for requests to addresses that strangers have chosen.
 - `server/src/oauth/`: the OAuth authorization server for `/mcp` (metadata, clients, consent, tokens).
 - `server/src/security.rs`: security headers, applied to every response.
 - `server/src/pages/`: the web pages, on top of the services. `ui/templates/ui.html`: their shared components.
@@ -70,11 +73,15 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
 - MCP (`server/src/mcp/`) only translates between clients and the services. Tokens become an
   identity only in `auth::bearer::identify`, scopes are checked only in `Caller::may`, for tools and
   resources: a tool without `read_only_hint = true` needs `write` on its module, declared in
-  `mcp::tools::by_module`.
+  `mcp::tools::by_module`. The only exception is `events::access`: webhooks are sent without a token, so before
+  each one it reads again what the connected app may do.
+- What events send has only ids, kinds and times, never titles or names, and the log never has the secret or
+  the full address of a webhook.
 - Scopes are `<module>:read` and `<module>:write` (`auth/scopes.rs`). `write` includes `read` only in the
   same module; an empty list gives no access. An app never gets more than it asked for.
 - OAuth clients are never trusted: only an approval on the consent page gives access, a request that is
-  not valid gets a page and never a redirect, and addresses from clients are read only with `oauth::fetch`.
+  not valid gets a page and never a redirect. Every request to an address from a client goes through
+  `outbound`: documents with `oauth::fetch`, webhooks with `outbound::webhook`.
 - Modules stay small, under about 200 lines, with one responsibility.
 - UI texts, code, comments and docs are in English.
 - Dependencies: add only what is used, prefer releases older than 7 days, commit `Cargo.lock`.

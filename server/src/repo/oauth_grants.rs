@@ -38,21 +38,53 @@ pub async fn insert(
     Ok(id)
 }
 
-/// Only the grants that can still be used: those with a refresh token that is neither expired nor
-/// already exchanged.
+/// A grant that can still be used: one with a refresh token that is neither expired nor already
+/// exchanged. The parameter is the current time.
+macro_rules! usable {
+    ($now:literal) => {
+        concat!(
+            "(oauth_grants.revoked_at IS NULL
+              AND EXISTS (SELECT 1 FROM oauth_tokens
+                          WHERE grant_id = oauth_grants.id AND kind = 'refresh'
+                            AND rotated_at IS NULL AND expires_at > ",
+            $now,
+            "))"
+        )
+    };
+}
+
+pub(super) use usable;
+
+/// Only the grants that can still be used.
 pub async fn list(db: impl SqliteExecutor<'_>, user_id: &str) -> sqlx::Result<Vec<GrantInfo>> {
-    sqlx::query_as(
+    sqlx::query_as(concat!(
         "SELECT id, client_id, client_name, scopes, created_at, last_used_at
          FROM oauth_grants
-         WHERE user_id = ? AND revoked_at IS NULL
-           AND EXISTS (SELECT 1 FROM oauth_tokens
-                       WHERE grant_id = oauth_grants.id AND kind = 'refresh'
-                         AND rotated_at IS NULL AND expires_at > ?)
-         ORDER BY id DESC",
-    )
+         WHERE user_id = ?1 AND ",
+        usable!("?2"),
+        " ORDER BY id DESC"
+    ))
     .bind(user_id)
     .bind(now())
     .fetch_all(db)
+    .await
+}
+
+/// `None` if the grant can no longer be used or its user is disabled.
+pub async fn usable_scopes(
+    db: impl SqliteExecutor<'_>,
+    id: &str,
+    now: i64,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar(concat!(
+        "SELECT oauth_grants.scopes
+         FROM oauth_grants JOIN users ON users.id = oauth_grants.user_id
+         WHERE oauth_grants.id = ?1 AND users.disabled_at IS NULL AND ",
+        usable!("?2")
+    ))
+    .bind(id)
+    .bind(now)
+    .fetch_optional(db)
     .await
 }
 

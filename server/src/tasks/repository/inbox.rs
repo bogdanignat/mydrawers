@@ -58,7 +58,21 @@ pub struct Row {
     pub schedule: Schedule,
 }
 
-/// What the user has not confirmed yet, the newest first. Only about what he can still see.
+/// What the user `?1` has not confirmed until the moment `?2`, only about what he can still see.
+macro_rules! open {
+    () => {
+        concat!(
+            " FROM inbox_items JOIN task_lists ON task_lists.id = inbox_items.list_id
+                  LEFT JOIN tasks ON tasks.id = inbox_items.task_id
+             WHERE inbox_items.user_id = ?1 AND inbox_items.acknowledged_at IS NULL
+                   AND inbox_items.visible_at <= ?2 AND task_lists.archived_at IS NULL
+                   AND tasks.deleted_at IS NULL AND ",
+            visible!()
+        )
+    };
+}
+
+/// The newest first.
 pub async fn unacknowledged(
     db: impl SqliteExecutor<'_>,
     user_id: &str,
@@ -72,19 +86,62 @@ pub async fn unacknowledged(
                 (SELECT name FROM users WHERE users.id = inbox_items.caused_by) AS caused_by_name,
                 tasks.due_on, tasks.due_time, tasks.timezone, tasks.duration_minutes,
                 tasks.repeat_every, tasks.repeat_weekdays, tasks.repeat_until,
-                tasks.reminder_minutes, tasks.reminder_time
-         FROM inbox_items JOIN task_lists ON task_lists.id = inbox_items.list_id
-              LEFT JOIN tasks ON tasks.id = inbox_items.task_id
-         WHERE inbox_items.user_id = ?1 AND inbox_items.acknowledged_at IS NULL
-               AND inbox_items.visible_at <= ?2 AND task_lists.archived_at IS NULL
-               AND tasks.deleted_at IS NULL AND ",
-        visible!(),
+                tasks.reminder_minutes, tasks.reminder_time",
+        open!(),
         " ORDER BY inbox_items.visible_at DESC, inbox_items.id DESC LIMIT ?3"
     ))
     .bind(user_id)
     .bind(now)
     .bind(limit)
     .fetch_all(db)
+    .await
+}
+
+/// An item without anything that others have written.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Notice {
+    pub id: String,
+    pub kind: Kind,
+    pub visible_at: i64,
+}
+
+/// The unconfirmed items that were added after the id `after`, and are not from before `since`.
+pub async fn open_after(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+    now: i64,
+    after: &str,
+    since: i64,
+) -> sqlx::Result<Vec<Notice>> {
+    sqlx::query_as(concat!(
+        "SELECT inbox_items.id, inbox_items.kind, inbox_items.visible_at",
+        open!(),
+        " AND inbox_items.id > ?3 AND inbox_items.visible_at >= ?4 ORDER BY inbox_items.id"
+    ))
+    .bind(user_id)
+    .bind(now)
+    .bind(after)
+    .bind(since)
+    .fetch_all(db)
+    .await
+}
+
+/// `None` if there is no longer a reason to tell the user.
+pub async fn find_open(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+    now: i64,
+    id: &str,
+) -> sqlx::Result<Option<Notice>> {
+    sqlx::query_as(concat!(
+        "SELECT inbox_items.id, inbox_items.kind, inbox_items.visible_at",
+        open!(),
+        " AND inbox_items.id = ?3"
+    ))
+    .bind(user_id)
+    .bind(now)
+    .bind(id)
+    .fetch_optional(db)
     .await
 }
 
