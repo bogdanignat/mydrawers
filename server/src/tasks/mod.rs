@@ -5,16 +5,20 @@ pub mod access;
 pub mod agenda;
 mod calendar;
 mod content;
+pub mod inbox;
 mod input;
 pub mod lists;
 pub mod model;
 pub mod occurrences;
 pub mod people;
+mod reminder;
 mod repeat;
 mod repository;
 mod schedule;
 pub mod service;
 pub mod status;
+
+use crate::actor::BeginError;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -60,6 +64,15 @@ impl Error {
             place,
             index,
             error,
+        }
+    }
+}
+
+impl From<BeginError> for Error {
+    fn from(error: BeginError) -> Self {
+        match error {
+            BeginError::Disabled => Self::Forbidden,
+            BeginError::Database(error) => error.into(),
         }
     }
 }

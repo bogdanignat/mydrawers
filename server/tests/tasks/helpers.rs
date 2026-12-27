@@ -46,6 +46,13 @@ pub fn daily() -> Option<Repeat> {
     })
 }
 
+pub fn assigned(new: TaskUpdate, actor: &Actor) -> TaskUpdate {
+    TaskUpdate {
+        assigned_to: Some(actor.user.id.clone()),
+        ..new
+    }
+}
+
 /// Adds one task and returns its id.
 pub async fn add(family: &Family, actor: &Actor, list_id: &str, new: TaskUpdate) -> String {
     let created = service::create(family.db(), actor, list_id, vec![new]).await;

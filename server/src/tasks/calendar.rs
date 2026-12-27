@@ -45,7 +45,12 @@ impl Schedule {
 
     /// The exact moment on one of its days, for a task with a time.
     pub fn starts_on(&self, day: NaiveDate) -> Option<DateTime<Tz>> {
-        let (local, timezone) = self.local(day)?;
+        self.moment(day, self.due_time.as_ref()?)
+    }
+
+    /// The exact moment of a local time on one of its days.
+    pub(super) fn moment(&self, day: NaiveDate, time: &str) -> Option<DateTime<Tz>> {
+        let (local, timezone) = self.local(day, time)?;
         if let Some(gap) = GapInfo::new(&local, &timezone) {
             // Measured with the clock from before the gap, which moves it forward by the gap.
             let (_, before) = gap.begin?;
@@ -61,14 +66,15 @@ impl Schedule {
     }
 
     pub(super) fn is_skipped_by_clocks(&self) -> bool {
-        let local = self.due_day().and_then(|day| self.local(day));
+        let day = self.due_day().zip(self.due_time.as_ref());
+        let local = day.and_then(|(day, time)| self.local(day, time));
         local.is_none_or(|(local, timezone)| {
             timezone.from_local_datetime(&local).earliest().is_none()
         })
     }
 
-    fn local(&self, day: NaiveDate) -> Option<(NaiveDateTime, Tz)> {
-        let time = NaiveTime::parse_from_str(self.due_time.as_ref()?, TIME).ok()?;
+    fn local(&self, day: NaiveDate, time: &str) -> Option<(NaiveDateTime, Tz)> {
+        let time = NaiveTime::parse_from_str(time, TIME).ok()?;
         let timezone = self.timezone.as_ref()?.parse().ok()?;
         Some((day.and_time(time), timezone))
     }

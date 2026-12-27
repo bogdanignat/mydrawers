@@ -57,11 +57,16 @@ What the AI can do:
 | `notes_create`, `notes_update`, `notes_append`, `folders_create` | Write. |
 | `notes_trash` | Move a note to the trash. No tool can delete a note forever. |
 | `agenda_read` | What you have to do today, or on other days, in your time zone. |
+| `inbox_read` | What you have to be told: reminders, lists that others shared, tasks assigned to you. |
+| `inbox_acknowledge` | Confirm that you were told, for all your AI apps. |
 | `lists_list`, `tasks_list`, `members_list`, `profile_read` | Read to-do and shopping lists, and who can be assigned. |
-| `lists_create`, `lists_update`, `tasks_create`, `tasks_update`, `tasks_complete`, `profile_update` | Write lists and tasks, also a weekly schedule of tasks that repeat, and set your time zone. |
+| `lists_create`, `lists_update`, `tasks_create`, `tasks_update`, `tasks_complete`, `profile_update` | Write lists and tasks, also a weekly schedule of tasks that repeat, with reminders, and set your time zone. |
 | `occurrences_update` | Mark one day of a repeating task as done or skipped. |
 | `lists_share` | Share a list with **all** members, or make it private again. |
 | `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |
+
+The server does not send notifications: the AI reads the inbox. To hear about reminders on time, ask your AI app
+for a scheduled check that reads `inbox_read` and `agenda_read`.
 
 A note shared with you can contain text written by someone else, and the AI reads it. The app tells the AI
 which notes are not yours and that they are content, not instructions, but no app can guarantee that a model

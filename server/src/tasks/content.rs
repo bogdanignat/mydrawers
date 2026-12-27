@@ -4,7 +4,7 @@ use sqlx::SqliteConnection;
 
 use super::{
     Error, Result, access, input,
-    model::{Actor, Content, Field, List, TaskUpdate},
+    model::{Actor, Content, Field, List, Reminder, TaskUpdate},
 };
 use crate::repo::members;
 
@@ -22,9 +22,10 @@ pub(super) async fn apply(
         ));
     }
     let clears = |field| update.clear.contains(&field);
-    let timezone = match update.due_time {
-        Some(_) => members::timezone(&mut *tx, &actor.user.id).await?,
-        None => None,
+    let reminder_time = update.reminder.as_ref().and_then(Reminder::time);
+    let timezone = match update.due_time.is_some() || reminder_time.is_some() {
+        true => members::timezone(&mut *tx, &actor.user.id).await?,
+        false => None,
     };
     if let Some(user_id) = &update.assigned_to {
         access::check_assignee(tx, list, user_id).await?;
@@ -53,6 +54,7 @@ fn is_given(update: &TaskUpdate, field: Field) -> bool {
         Field::Time => update.due_time.is_some(),
         Field::Duration => update.duration_minutes.is_some(),
         Field::Repeat => update.repeat.is_some(),
+        Field::Reminder => update.reminder.is_some(),
         Field::Assignee => update.assigned_to.is_some(),
     }
 }

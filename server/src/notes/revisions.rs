@@ -8,7 +8,7 @@ use super::{
     repository::{notes, revisions},
     service::{check_version, finish},
 };
-use crate::db::{begin_write, now};
+use crate::{actor::begin_write, db::now};
 
 /// Changes made by the same actor within this time are undone in one step.
 const BURST: i64 = 10 * 60;
@@ -44,17 +44,17 @@ pub async fn restore(
     version: i64,
     expected_version: i64,
 ) -> Result<Note> {
-    let mut tx = begin_write(db).await?;
-    let note = access::find_active(&mut *tx, actor, note_id).await?;
-    let old = find(&mut tx, actor, &note, version).await?;
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let note = access::find_active(&mut *tx, &actor, note_id).await?;
+    let old = find(&mut tx, &actor, &note, version).await?;
     check_version(&note, expected_version)?;
     let changed = note.info.title != old.title || note.content_md != old.content_md;
     if changed {
         // Also in a burst: the text it wrote is not saved anywhere else.
-        save(&mut tx, actor, &note).await?;
+        save(&mut tx, &actor, &note).await?;
         notes::set_text(&mut *tx, note_id, &old.title, &old.content_md).await?;
     }
-    finish(tx, actor, note, changed).await
+    finish(tx, &actor, note, changed).await
 }
 
 /// Saves the current text of `note` before `actor` replaces it, once per burst of changes.

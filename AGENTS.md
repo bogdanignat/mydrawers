@@ -19,6 +19,8 @@ One Rust binary, one SQLite file, one container.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
 - `server/src/notes/`, `server/src/tasks/`: the modules, each with its access rules, services and
   repository. `server/src/actor.rs`: what they share. Tasks have no web pages.
+- `server/src/tasks/inbox/`: what each user has to be told. Changes of lists and tasks write to it in their
+  own transaction (`events.rs`); reminders are added when it is read (`collect`, safe to repeat).
 - `server/src/oauth/`: the OAuth authorization server for `/mcp` (metadata, clients, consent, tokens).
 - `server/src/security.rs`: security headers, applied to every response.
 - `server/src/pages/`: the web pages, on top of the services. `ui/templates/ui.html`: their shared components.
@@ -60,8 +62,9 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
 - No important state in memory: the container can be stopped at any time and scaled to zero.
 - SQL lives only in repositories (`server/src/repo/`, `server/src/notes/repository/`,
   `server/src/tasks/repository/`) and migrations.
-  Transactions that write start with `db::begin_write`. A released migration is never edited; add a
-  new one.
+  Transactions that write start with `db::begin_write`; in `notes` and `tasks`, those of a user start with
+  `actor::begin_write`, which reads his rights again: use the actor it returns. A released migration is
+  never edited; add a new one.
 - Routes that use the session cookie go in `browser_routes`, behind the CSRF check; the others go
   directly in `app`.
 - MCP (`server/src/mcp/`) only translates between clients and the services. Tokens become an

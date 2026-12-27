@@ -4,7 +4,7 @@ use mydrawers::tasks::{
     agenda::{self, Agenda, Entry, Period},
     lists,
     model::{
-        Actor, ListUpdate, State, TaskUpdate,
+        Actor, ListUpdate, Reminder, State, TaskUpdate,
         Visibility::{Private, Shared},
     },
     people, service,
@@ -13,7 +13,7 @@ use mydrawers::tasks::{
 
 use crate::{
     common::family::Family,
-    helpers::{add, daily, dated, mark, new_list, outcome, titled, weekly},
+    helpers::{add, assigned, daily, dated, mark, new_list, outcome, titled, weekly},
 };
 
 /// Monday, 10:00 in Bucharest.
@@ -50,13 +50,6 @@ fn titles(entries: &[Entry]) -> Vec<&str> {
     titles.collect()
 }
 
-fn assigned(new: TaskUpdate, actor: &Actor) -> TaskUpdate {
-    TaskUpdate {
-        assigned_to: Some(actor.user.id.clone()),
-        ..new
-    }
-}
-
 #[tokio::test]
 async fn the_period_is_today_unless_asked_and_at_most_31_days() {
     let family = Family::new().await;
@@ -81,6 +74,8 @@ async fn the_period_is_today_unless_asked_and_at_most_31_days() {
         (Some("2027-01-05"), Some("2027-01-04"), None),
         (None, Some("2027-01-03"), None),
         (Some("tomorrow"), None, None),
+        (Some("9999-12-31"), None, None),
+        (Some("2999-12-31"), None, Some(1)),
     ] {
         let agenda = read_at(&family, owner, (from, to), false, NOW).await;
         match days {
@@ -161,6 +156,46 @@ async fn a_task_is_on_the_day_of_the_user_who_reads() {
     assert_eq!(titles(&day.entries), ["No time"]);
     let own = read(&family, owner, "2027-01-04", "2027-01-04").await;
     assert_eq!(titles(&own.entries), ["No time", "Once", "Weekly"]);
+}
+
+#[tokio::test]
+async fn a_reminder_is_a_moment_of_the_user_who_reads() {
+    let family = Family::new().await;
+    let (owner, member) = (&family.owner, &family.member);
+    in_zone(&family, owner, "Europe/Bucharest").await;
+    in_zone(&family, member, "America/New_York").await;
+    let list = new_list(&family, Shared, &[]).await.id;
+    let bins = TaskUpdate {
+        repeat: weekly(&[Mon], None),
+        reminder: Some(Reminder::At("06:30".to_owned())),
+        ..dated("Bins", "2027-01-04", None)
+    };
+    let gym = TaskUpdate {
+        reminder: Some(Reminder::Before(90)),
+        ..dated("Gym", "2027-01-04", Some("18:00"))
+    };
+    for new in [bins, gym, dated("Silent", "2027-01-04", None)] {
+        add(&family, owner, &list, new).await;
+    }
+    for (actor, bins, gym) in [
+        (
+            owner,
+            "2027-01-04T06:30:00+02:00",
+            "2027-01-04T16:30:00+02:00",
+        ),
+        // The evening before.
+        (
+            member,
+            "2027-01-03T23:30:00-05:00",
+            "2027-01-04T09:30:00-05:00",
+        ),
+    ] {
+        let agenda = read(&family, actor, "2027-01-04", "2027-01-04").await;
+        let at = agenda.entries.iter().map(|one| one.reminder_at);
+        let at: Vec<_> = at.map(|at| at.map(|at| at.to_rfc3339())).collect();
+        assert_eq!(titles(&agenda.entries), ["Bins", "Silent", "Gym"]);
+        assert_eq!(at, [Some(bins.to_owned()), None, Some(gym.to_owned())]);
+    }
 }
 
 #[tokio::test]

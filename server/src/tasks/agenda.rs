@@ -47,6 +47,7 @@ pub struct Entry {
     pub day: NaiveDate,
     pub starts_at: Option<DateTime<Tz>>,
     pub ends_at: Option<DateTime<Tz>>,
+    pub reminder_at: Option<DateTime<Tz>>,
     /// The day on the calendar of the task, which names the occurrence.
     pub occurs_on: NaiveDate,
     pub state: State,
@@ -145,6 +146,8 @@ struct Slot<'a> {
     occurs_on: NaiveDate,
     day: NaiveDate,
     starts_at: Option<DateTime<Tz>>,
+    /// Of the user who reads.
+    timezone: Tz,
 }
 
 impl<'a> Slot<'a> {
@@ -156,6 +159,7 @@ impl<'a> Slot<'a> {
             occurs_on,
             day: starts_at.map_or(occurs_on, |start| start.date_naive()),
             starts_at,
+            timezone,
         }
     }
 
@@ -166,6 +170,7 @@ impl<'a> Slot<'a> {
     fn entry(&self, marks: &HashMap<(String, String), State>) -> Entry {
         let schedule = &self.task.content.schedule;
         let duration = schedule.duration_minutes.map(TimeDelta::minutes);
+        let reminder_at = schedule.reminder_on(self.occurs_on);
         let mark = (self.task.id.clone(), text(self.occurs_on));
         let state = match schedule.repeat {
             Some(_) => marks.get(&mark).copied().unwrap_or(State::Open),
@@ -180,6 +185,7 @@ impl<'a> Slot<'a> {
                 .starts_at
                 .zip(duration)
                 .map(|(start, length)| start + length),
+            reminder_at: reminder_at.map(|at| at.with_timezone(&self.timezone)),
             occurs_on: self.occurs_on,
             state,
         }

@@ -3,7 +3,7 @@ use chrono_tz::Tz;
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 
-use super::repeat::Repeat;
+use super::{reminder::Reminder, repeat::Repeat};
 use crate::{
     mcp::tools::summary::{Visibility, iso_date},
     tasks::model::{self, Actor, List, Task},
@@ -113,9 +113,10 @@ pub struct TaskSummary {
     /// For a repeating task, the first day from which it repeats.
     #[serde(skip_serializing_if = "Option::is_none")]
     due_on: Option<String>,
-    /// When the activity starts, in the time zone of the task.
+    /// When the activity starts, in `timezone`.
     #[serde(skip_serializing_if = "Option::is_none")]
     due_time: Option<String>,
+    /// IANA name. Only for a task with due_time or with a reminder at a given time.
     #[serde(skip_serializing_if = "Option::is_none")]
     timezone: Option<String>,
     /// The exact moment of due_on and due_time, as an ISO 8601 date with its offset. For a
@@ -127,6 +128,9 @@ pub struct TaskSummary {
     /// Missing if the task does not repeat.
     #[serde(skip_serializing_if = "Option::is_none")]
     repeat: Option<Repeat>,
+    /// Missing if the task has no reminder. A time is in `timezone`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reminder: Option<Reminder>,
     /// Who takes care of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     assigned_to: Option<Person>,
@@ -165,6 +169,7 @@ impl From<Task> for TaskSummary {
             timezone: schedule.timezone,
             duration_minutes: schedule.duration_minutes,
             repeat: schedule.repeat.map(|repeat| Repeat::new(repeat, first)),
+            reminder: schedule.reminder.map(Reminder::from),
             assigned_to: assignee.map(Person::from),
             completed_at: task.completed_at.map(iso_date),
             completed_by: task.completed_by_name,

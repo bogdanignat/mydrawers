@@ -182,6 +182,11 @@ async fn lists_and_open_tasks_are_limited() {
     assert_eq!(outcome(one_more), "invalid");
     let back = lists::update(db, owner, &list, 2, archive(false)).await;
     assert_eq!(outcome(back), "invalid");
+    // An admin would learn from this how many private lists the owner has.
+    let share = "UPDATE task_lists SET visibility = 'shared' WHERE archived_at IS NOT NULL";
+    family.app.execute(share).await;
+    let back = lists::update(db, &family.admin, &list, 2, archive(false)).await;
+    assert_eq!(outcome(back), "ok");
 }
 
 #[tokio::test]

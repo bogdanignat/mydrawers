@@ -171,6 +171,6 @@ async fn works_without_the_notes_module() {
     client.request(&initialize());
     client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
     let tools = client.request(&message(LEGACY, "tools/list", json!({})));
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 15);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 17);
     client.finish();
 }

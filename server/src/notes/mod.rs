@@ -14,6 +14,8 @@ pub mod search;
 pub mod service;
 pub mod trash;
 
+use crate::actor::BeginError;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// The messages can be shown to the actor; they never contain internal details.
@@ -34,6 +36,15 @@ pub enum Error {
     Invalid(&'static str),
     #[error("Something went wrong. Please try again.")]
     Internal(#[from] anyhow::Error),
+}
+
+impl From<BeginError> for Error {
+    fn from(error: BeginError) -> Self {
+        match error {
+            BeginError::Disabled => Self::Forbidden,
+            BeginError::Database(error) => error.into(),
+        }
+    }
 }
 
 impl From<sqlx::Error> for Error {

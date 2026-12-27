@@ -7,7 +7,7 @@ use super::{
     model::{Actor, Person, Profile},
     schedule,
 };
-use crate::repo::members;
+use crate::{actor::begin_write, repo::members};
 
 /// The active users, among whom a shared list is shared.
 pub async fn members(db: &SqlitePool) -> Result<Vec<Person>> {
@@ -25,6 +25,12 @@ pub async fn profile(db: &SqlitePool, actor: &Actor) -> Result<Profile> {
 /// Tasks that already have a time keep the time zone they were set in.
 pub async fn set_timezone(db: &SqlitePool, actor: &Actor, timezone: &str) -> Result<Profile> {
     let timezone = schedule::timezone(timezone)?;
-    members::set_timezone(db, &actor.user.id, timezone).await?;
-    profile(db, actor).await
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    members::set_timezone(&mut *tx, &actor.user.id, timezone).await?;
+    tx.commit().await?;
+    Ok(Profile {
+        id: actor.user.id,
+        name: actor.user.name,
+        timezone: Some(timezone.to_owned()),
+    })
 }

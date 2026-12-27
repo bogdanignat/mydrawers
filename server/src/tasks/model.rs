@@ -1,5 +1,8 @@
-pub use super::repeat::{Every, Repeat};
 use super::schedule::Schedule;
+pub use super::{
+    reminder::Reminder,
+    repeat::{Every, Repeat},
+};
 use crate::notes::cursor::Cursor;
 pub use crate::{
     actor::{Actor, RecordedActor, Visibility},
@@ -71,12 +74,13 @@ pub struct TaskUpdate {
     pub duration_minutes: Option<i64>,
     /// Replaces the whole rule.
     pub repeat: Option<Repeat>,
+    pub reminder: Option<Reminder>,
     pub assigned_to: Option<String>,
     pub clear: Vec<Field>,
 }
 
-/// What can be emptied. Without a date there is no time and no repetition, and without a time no
-/// duration.
+/// What can be emptied. Without a date there is no time, no repetition and no reminder; without a
+/// time there is no duration and no reminder in minutes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Details,
@@ -84,6 +88,7 @@ pub enum Field {
     Time,
     Duration,
     Repeat,
+    Reminder,
     Assignee,
 }
 
