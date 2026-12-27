@@ -168,9 +168,13 @@ async fn works_without_the_notes_module() {
     let token = token(&db, &user, "notes:write tasks:write").await;
     let modules = [("MYDRAWERS_MODULES", "tasks")];
     let mut client = Client::start_with(&database, &token, &modules);
-    client.request(&initialize());
+    let info = client.request(&initialize());
+    assert_eq!(info["result"]["capabilities"], json!({ "tools": {} }));
     client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
     let tools = client.request(&message(LEGACY, "tools/list", json!({})));
     assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 17);
+    // Only over HTTP, where apps connect with OAuth.
+    let events = client.request(&message(LEGACY, "events/list", json!({})));
+    assert_eq!(events["error"]["code"], -32601, "{events}");
     client.finish();
 }

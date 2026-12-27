@@ -18,6 +18,8 @@ use crate::{
 #[derive(Clone)]
 pub struct Caller {
     pub actor: Actor,
+    /// The connected app, unless he uses a personal token.
+    pub grant_id: Option<String>,
     scopes: Scopes,
 }
 
@@ -30,6 +32,7 @@ impl Caller {
                 kind: ActorKind::Mcp,
                 label: identity.label,
             },
+            grant_id: identity.grant_id,
             scopes: identity.scopes.common(&Scopes::to(enabled, Access::Write)),
         }
     }
@@ -127,6 +130,7 @@ mod tests {
                 user,
                 scopes: Scopes::parse(scopes).unwrap(),
                 label: String::new(),
+                grant_id: None,
             };
             let caller = Caller::new(identity, enabled);
             assert_eq!(caller.may_use(Module::Notes, &tool), allowed, "{scopes}");

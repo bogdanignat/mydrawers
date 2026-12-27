@@ -25,7 +25,7 @@ use crate::{
         scopes::{Access, Scopes},
         session,
     },
-    config::is_loopback,
+    config::{Module, is_loopback},
     db::now,
     error::AppError,
     oauth::grants,
@@ -48,6 +48,8 @@ struct ConnectPage<'a> {
     endpoint: String,
     /// The address works only on the computer where the server runs.
     is_local: bool,
+    /// Without tasks there is no inbox.
+    has_tasks: bool,
     apps: Vec<GrantInfo>,
     /// Without the revoked ones.
     tokens: Vec<TokenInfo>,
@@ -184,6 +186,7 @@ async fn page(
         shell: Shell::open(state, user, PATH).await?,
         endpoint: state.config.mcp_url(),
         is_local: public_url.is_ok_and(|url| is_loopback(url.host())),
+        has_tasks: state.config.modules.contains(&Module::Tasks),
         apps: grants::list_grants(&state.db, &user.id).await?,
         tokens,
         form,

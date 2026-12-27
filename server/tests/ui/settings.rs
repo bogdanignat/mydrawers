@@ -115,6 +115,16 @@ async fn settings_do_not_need_the_notes_module() {
 }
 
 #[tokio::test]
+async fn staying_up_to_date_is_explained_only_with_tasks() {
+    for (modules, explained) in [("tasks", true), ("notes,tasks", true), ("notes", false)] {
+        let app = TestApp::with(&[("MYDRAWERS_MODULES", modules)]).await;
+        let page = text(app.get("/connect", &app.session().await).await).await;
+        assert_eq!(page.contains("Stay up to date"), explained, "{modules}");
+        assert_clean(modules, &page);
+    }
+}
+
+#[tokio::test]
 async fn hostile_text_is_shown_as_text() {
     let site = Site::new().await;
     let db = site.family.db();

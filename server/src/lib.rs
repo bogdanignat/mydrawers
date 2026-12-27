@@ -6,11 +6,13 @@ mod body;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod events;
 pub mod healthcheck;
 pub mod markdown;
 pub mod mcp;
 pub mod notes;
 pub mod oauth;
+pub mod outbound;
 mod pages;
 pub mod repo;
 pub mod secret;
@@ -30,6 +32,7 @@ use auth::{csrf, google::provider::Provider};
 use config::{Config, Module};
 use error::AppError;
 use oauth::fetch::Fetch;
+use outbound::webhook::Post;
 
 const FORM_LIMIT: usize = 16 * 1024;
 
@@ -39,6 +42,8 @@ pub struct AppState {
     pub db: SqlitePool,
     /// Reads the metadata documents of OAuth clients.
     pub fetch_document: Fetch,
+    /// Sends the events of MCP.
+    pub post_webhook: Post,
 }
 
 pub fn app(state: AppState) -> Router {

@@ -1,9 +1,10 @@
 # mydrawers
 
-A self-hosted notes app for you and your family, made to be used mostly from your AI chat.
+A self-hosted app for the notes, tasks and lists of you and your family, made to be used mostly from your AI chat.
 
-Tell Claude or ChatGPT "save this recipe in my notes" or "what did we decide about the trip?", and it reads
-and writes notes that live on **your** server. A simple web page lets you do the same by hand.
+Tell Claude or ChatGPT "save this recipe in my notes", "add milk to the shopping list" or "what do I have to do
+today?", and it reads and writes what lives on **your** server. A simple web page lets you work with the notes by
+hand.
 
 ![A note with a table and a checklist](docs/images/note.png)
 
@@ -65,8 +66,10 @@ What the AI can do:
 | `lists_share` | Share a list with **all** members, or make it private again. |
 | `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |
 
-The server does not send notifications: the AI reads the inbox. To hear about reminders on time, ask your AI app
-for a scheduled check that reads `inbox_read` and `agenda_read`.
+mydrawers sends nothing to your phone; your AI app does. Ask it for a scheduled check of your inbox and agenda.
+Apps that support MCP Events, such as ChatGPT, can also be told by the server when the inbox has something new; that
+message has only an id, a kind and a time. [Use mydrawers with your AI app](docs/assistant.md) has the steps and
+examples of what to ask.
 
 A note shared with you can contain text written by someone else, and the AI reads it. The app tells the AI
 which notes are not yours and that they are content, not instructions, but no app can guarantee that a model

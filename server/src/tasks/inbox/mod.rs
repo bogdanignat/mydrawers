@@ -8,6 +8,7 @@ use chrono::{DateTime, NaiveDate};
 use chrono_tz::Tz;
 use sqlx::SqlitePool;
 
+pub use super::repository::inbox::{Notice, find_open, unsent};
 use super::{
     Result, input,
     model::Actor,
@@ -15,7 +16,7 @@ use super::{
     schedule::parse_date,
 };
 use crate::{actor::begin_write, db::now, repo::members};
-pub use reminders::collect;
+pub use reminders::{add as add_reminders, collect};
 
 const MAX_ITEMS: usize = 100;
 const KEPT_SECONDS: i64 = 30 * 24 * 60 * 60;
@@ -26,6 +27,18 @@ pub enum Kind {
     Reminder,
     ListShared,
     TaskAssigned,
+}
+
+impl Kind {
+    pub const ALL: [Self; 3] = [Self::Reminder, Self::ListShared, Self::TaskAssigned];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Reminder => "reminder",
+            Self::ListShared => "list_shared",
+            Self::TaskAssigned => "task_assigned",
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -61,8 +74,9 @@ pub struct About {
     pub occurs_on: Option<String>,
 }
 
-/// Confirms nothing. `now` is in Unix seconds.
-pub async fn read(db: &SqlitePool, actor: &Actor, now: i64) -> Result<Inbox> {
+/// Everything, or only the item `id` if it is still to be told. Confirms nothing. `now` is in Unix
+/// seconds.
+pub async fn read(db: &SqlitePool, actor: &Actor, id: Option<&str>, now: i64) -> Result<Inbox> {
     let (mut tx, actor) = begin_write(db, actor).await?;
     let user_id = &actor.user.id;
     reminders::add(&mut tx, Some(user_id), now).await?;
@@ -71,7 +85,7 @@ pub async fn read(db: &SqlitePool, actor: &Actor, now: i64) -> Result<Inbox> {
     let timezone: Tz = timezone.unwrap_or(Tz::UTC);
     // One more than shown, to know if there are others.
     let limit = MAX_ITEMS as u32 + 1;
-    let mut rows = inbox::unacknowledged(&mut *tx, user_id, now, limit).await?;
+    let mut rows = inbox::unacknowledged(&mut *tx, user_id, id, now, limit).await?;
     tx.commit().await?;
     let truncated = rows.len() > MAX_ITEMS;
     rows.truncate(MAX_ITEMS);

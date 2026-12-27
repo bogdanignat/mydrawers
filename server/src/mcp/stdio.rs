@@ -20,7 +20,8 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         accepted.is_some(),
         "the token in MYDRAWERS_TOKEN is not valid"
     );
-    let server = Server::new(db.clone(), &config.modules, CallerSource::Token(token));
+    let callers = CallerSource::Token(token);
+    let server = Server::new(db.clone(), &config.modules, callers, None);
     match server.serve(stdio_pipes()).await {
         Ok(running) => {
             running.waiting().await?;

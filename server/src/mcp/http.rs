@@ -62,6 +62,7 @@ fn service(state: &AppState) -> StreamableHttpService<Server, NeverSessionManage
         state.db.clone(),
         &state.config.modules,
         CallerSource::HttpRequest,
+        Some(state.post_webhook.clone()),
     );
     StreamableHttpService::new(move || Ok(server.clone()), Arc::default(), config)
 }
@@ -117,7 +118,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::{config::Config, db, oauth::fetch};
+    use crate::{config::Config, db, oauth::fetch, outbound::webhook};
 
     #[tokio::test]
     async fn tools_need_a_token_even_without_the_middleware() {
@@ -126,6 +127,7 @@ mod tests {
             config: Arc::new(Config::from_env(|_| Err(VarError::NotPresent)).unwrap()),
             db: db::open(&directory.path().join("test.db")).await.unwrap(),
             fetch_document: fetch::from_internet(),
+            post_webhook: webhook::to_internet(),
         };
         let request = Request::post("/mcp")
             .header(HOST, "localhost:8080")

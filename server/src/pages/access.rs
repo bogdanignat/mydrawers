@@ -55,7 +55,10 @@ fn explanation(module: Module) -> &'static str {
             "Your notes and the notes shared with you. Writing means to create, share and change \
              notes, and to move them to the trash."
         }
-        Module::Tasks => "Your lists, tasks and reminders.",
+        Module::Tasks => {
+            "Your lists, tasks and reminders, and the lists shared with you. Writing means to \
+             create, share, change and complete them, and to move tasks to the trash."
+        }
     }
 }
 

@@ -1,0 +1,205 @@
+//! Who cannot subscribe, and to what.
+
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use mydrawers::{
+    db::now,
+    events::Error,
+    outbound::{
+        Failure,
+        webhook::{self, Answer},
+    },
+};
+use rmcp::serde_json::{Value, json};
+
+use crate::{
+    common::{log::Log, mcp::Client},
+    helpers::{Setup, URL, connect, secret, status},
+};
+
+/// A valid request with one part replaced.
+fn request(path: &str, value: Value) -> Value {
+    let mut request = json!({
+        "name": "inbox.item_created", "arguments": {},
+        "delivery": { "mode": "webhook", "url": URL, "secret": secret(1) },
+    });
+    if !path.is_empty() {
+        *request.pointer_mut(path).unwrap() = value;
+    }
+    request
+}
+
+#[tokio::test]
+async fn nothing_is_saved_without_a_verified_address() {
+    let setup = Setup::new().await;
+    let log = Log::start();
+    let echo = |body: &str| {
+        let body = body.into();
+        let status = StatusCode::OK;
+        Ok(Answer { status, body })
+    };
+    for (answer, reason) in [
+        (echo(r#"{"challenge":"other"}"#), "challenge_failed"),
+        (echo("{}"), "challenge_failed"),
+        (echo(""), "challenge_failed"),
+        (Err(Failure::AnswerTooLong), "challenge_failed"),
+        (status(302), "challenge_failed"),
+        (status(404), "http_4xx"),
+        (status(500), "http_5xx"),
+        (Err(Failure::Timeout), "timeout"),
+        (Err(Failure::Unreachable), "connection_refused"),
+    ] {
+        setup.receiver.answer_challenges(Some(answer));
+        let ion = setup.client(&setup.ion);
+        let refused = ion
+            .request("events/subscribe", request("", Value::Null))
+            .await;
+        assert_eq!(refused["error"]["code"], -32015, "{refused}");
+        assert_eq!(refused["error"]["data"], json!({ "reason": reason }));
+    }
+    let log = log.text();
+    assert!(log.contains("receiver.example") && log.contains("timeout"));
+    assert!(log.contains("http_3xx"));
+    assert!(!log.contains("private-path") && !log.contains("whsec_"));
+
+    // An answer to an earlier challenge is worth nothing.
+    let old = setup.receiver.challenges().remove(0).body;
+    setup.receiver.answer_challenges(Some(Ok(Answer {
+        status: StatusCode::OK,
+        body: old,
+    })));
+    assert!(setup.subscribe_at(now(), json!({}), 1).await.is_err());
+    assert_eq!(setup.subscriptions().await, 0);
+}
+
+#[tokio::test]
+async fn private_addresses_are_refused() {
+    let mut setup = Setup::new().await;
+    // The real one, which refuses before it connects.
+    setup.family.app.state.post_webhook = webhook::to_internet();
+    let ion = setup.client(&setup.ion);
+    for url in ["https://127.0.0.1/hook", "https://localhost/hook"] {
+        let private = request("/delivery/url", json!(url));
+        let refused = ion.request("events/subscribe", private).await;
+        assert_eq!(refused["error"]["code"], -32015, "{refused}");
+    }
+    assert_eq!(setup.subscriptions().await, 0);
+}
+
+#[tokio::test]
+async fn an_app_that_is_disconnected_meanwhile_is_not_subscribed() {
+    let mut setup = Setup::new().await;
+    let db = setup.family.db().clone();
+    let answering = setup.family.app.state.post_webhook.clone();
+    setup.family.app.state.post_webhook = Arc::new(move |message| {
+        let (db, answer) = (db.clone(), answering(message));
+        Box::pin(async move {
+            let revoke = "UPDATE oauth_grants SET revoked_at = 1";
+            sqlx::query(revoke).execute(&db).await.unwrap();
+            answer.await
+        })
+    });
+    let refused = setup.subscribe_at(now(), json!({}), 1).await;
+    assert!(matches!(refused, Err(Error::Forbidden)));
+    assert_eq!(setup.receiver.challenges().len(), 1);
+    assert_eq!(setup.subscriptions().await, 0);
+}
+
+#[tokio::test]
+async fn only_connected_apps_that_read_tasks_can_subscribe() {
+    let setup = Setup::new().await;
+    let family = &setup.family;
+    let personal = Client::new(&family.app, &family.member, "tasks:write").await;
+    let notes = connect(family, &family.member, "notes:write").await;
+    let notes = setup.client(&notes);
+    for (client, listed, why) in [(&personal, 1, "Personal"), (&notes, 0, "no access")] {
+        let events = client.request("events/list", json!({})).await;
+        let events = &events["result"]["events"];
+        assert_eq!(events.as_array().unwrap().len(), listed);
+        for method in ["events/subscribe", "events/unsubscribe"] {
+            let refused = client.request(method, request("", Value::Null)).await;
+            assert_eq!(refused["error"]["code"], -32024, "{refused}");
+            let message = refused["error"]["message"].as_str().unwrap();
+            assert!(message.contains(why), "{message}");
+        }
+    }
+    assert!(setup.receiver.challenges().is_empty());
+}
+
+#[tokio::test]
+async fn others_have_their_own_subscriptions() {
+    let setup = Setup::new().await;
+    let mine = setup.subscribe().await.id;
+    let maria = connect(&setup.family, &setup.family.admin, "tasks:read").await;
+    let maria = setup.client(&maria);
+    let same = request("", Value::Null);
+    maria.request("events/unsubscribe", same.clone()).await;
+    assert_eq!(setup.subscriptions().await, 1);
+    let theirs = maria.request("events/subscribe", same).await;
+    assert_ne!(theirs["result"]["id"], mine);
+    // What one user had verified counts for nobody else.
+    assert_eq!(setup.receiver.challenges().len(), 2);
+    assert_eq!(setup.subscriptions().await, 2);
+}
+
+#[tokio::test]
+async fn invalid_requests_get_the_right_error_and_send_nothing() {
+    let setup = Setup::new().await;
+    let ion = setup.client(&setup.ion);
+    for (path, value, code) in [
+        ("/name", json!("inbox.other"), -32023),
+        ("/name", json!(1), -32602),
+        ("/arguments", json!({ "kinds": [] }), -32602),
+        ("/arguments", json!({ "list": "x" }), -32602),
+        ("/delivery", json!(secret(1)), -32602),
+        ("/delivery", json!({ "mode": "poll" }), -32026),
+        ("/delivery/secret", json!("whsec_short"), -32602),
+        ("/delivery/secret", Value::Null, -32602),
+        ("/delivery/url", json!("http://app.example/"), -32602),
+        ("/delivery/url", json!("https://app.example:8443/"), -32602),
+    ] {
+        let invalid = request(path, value);
+        let refused = ion.request("events/subscribe", invalid.clone()).await;
+        assert_eq!(refused["error"]["code"], code, "{invalid}: {refused}");
+        assert!(!refused.to_string().contains("whsec_B"), "{refused}");
+    }
+    let unknown = ion.request("events/poll", json!({})).await;
+    assert_eq!(unknown["error"]["code"], -32601, "{unknown}");
+    assert!(setup.receiver.challenges().is_empty());
+
+    for ttl in [
+        json!(null),
+        json!(0),
+        json!(-5),
+        json!(u64::MAX),
+        json!(1e300),
+    ] {
+        let mut valid = request("", Value::Null);
+        valid["ttlMs"] = ttl;
+        let granted = ion.request("events/subscribe", valid).await;
+        assert!(granted["result"]["refreshBefore"].is_string(), "{granted}");
+    }
+}
+
+#[tokio::test]
+async fn a_user_has_at_most_twenty_subscriptions() {
+    let setup = Setup::new().await;
+    let ion = setup.client(&setup.ion);
+    let subscribe = async |number: u32| {
+        let url = json!(format!("https://receiver.example/{number}"));
+        let request = request("/delivery/url", url);
+        ion.request("events/subscribe", request).await
+    };
+    for number in 0..20 {
+        assert!(subscribe(number).await["result"].is_object());
+    }
+    let refused = subscribe(20).await;
+    assert_eq!(refused["error"]["code"], -32025, "{refused}");
+    assert_eq!(setup.receiver.challenges().len(), 20);
+    // Refreshing one of them still works, and one that has expired makes room.
+    assert!(subscribe(3).await["result"].is_object());
+    let expire = "UPDATE event_subscriptions SET expires_at = 1 WHERE url LIKE '%/7'";
+    setup.family.app.execute(expire).await;
+    assert!(subscribe(20).await["result"].is_object());
+}

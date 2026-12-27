@@ -31,7 +31,9 @@ fn unix(moment: &str) -> i64 {
 
 /// The reminders of a user at a moment.
 async fn read(family: &Family, actor: &Actor, moment: &str) -> Vec<Item> {
-    let inbox = inbox::read(family.db(), actor, unix(moment)).await.unwrap();
+    let inbox = inbox::read(family.db(), actor, None, unix(moment))
+        .await
+        .unwrap();
     assert!(inbox.items.iter().all(|item| item.kind == Kind::Reminder));
     inbox.items
 }
@@ -160,9 +162,11 @@ async fn what_had_started_when_it_was_saved_is_not_announced() {
     };
     let gym = add(&family, owner, &list, gym).await;
     let saved = now();
-    let today = inbox::read(db, owner, saved).await.unwrap();
+    let today = inbox::read(db, owner, None, saved).await.unwrap();
     assert!(today.items.is_empty());
-    let tomorrow = inbox::read(db, owner, saved + DAY_SECONDS).await.unwrap();
+    let tomorrow = inbox::read(db, owner, None, saved + DAY_SECONDS)
+        .await
+        .unwrap();
     assert_eq!(tomorrow.items.len(), 1);
     // The same for a new reminder of an old task.
     let bins = add(&family, owner, &list, dated("Bins", "2026-01-01", None)).await;
@@ -174,7 +178,7 @@ async fn what_had_started_when_it_was_saved_is_not_announced() {
     status::change(db, owner, &[gym], Change::Trash)
         .await
         .unwrap();
-    let today = inbox::read(db, owner, now()).await.unwrap();
+    let today = inbox::read(db, owner, None, now()).await.unwrap();
     assert!(today.items.is_empty());
 }
 

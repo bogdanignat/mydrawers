@@ -27,6 +27,7 @@ use mydrawers::{
     config::Config,
     db,
     oauth::fetch::FetchError,
+    outbound::Failure,
     repo::users::{self, Role, User},
 };
 use tempfile::TempDir;
@@ -69,6 +70,7 @@ impl TestApp {
                 db,
                 // No test depends on the internet.
                 fetch_document: Arc::new(|_| Box::pin(async { Err(FetchError::Unavailable) })),
+                post_webhook: Arc::new(|_| Box::pin(async { Err(Failure::Unreachable) })),
             },
             user_id: String::new(),
             router: OnceLock::new(),

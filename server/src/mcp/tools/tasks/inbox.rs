@@ -108,6 +108,14 @@ struct Inbox {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct ReadInbox {
+    /// Only this item, such as the item_id of an event. The list is empty if there is no longer a
+    /// reason to tell the user. Without it, all items.
+    id: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct AcknowledgeItems {
     /// Ids from inbox_read.
     #[schemars(length(min = 1, max = 50))]
@@ -138,8 +146,10 @@ impl Server {
     async fn inbox_read(
         &self,
         Extension(caller): Extension<Caller>,
+        Parameters(input): Parameters<ReadInbox>,
     ) -> Result<Json<Inbox>, Failure> {
-        let inbox = inbox::read(&self.db, &caller.actor, now()).await?;
+        let id = input.id.as_deref();
+        let inbox = inbox::read(&self.db, &caller.actor, id, now()).await?;
         Ok(Json(Inbox {
             now: iso_moment(inbox.now),
             items: inbox.items.into_iter().map(Item::from).collect(),
