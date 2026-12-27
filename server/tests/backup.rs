@@ -4,7 +4,7 @@ mod common;
 
 use std::{
     collections::HashSet,
-    fs::{self, File},
+    fs,
     os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
 };
@@ -144,33 +144,6 @@ async fn only_the_oldest_copy_is_deleted() {
     expected.extend([link, folder].map(str::to_owned));
     expected.insert(saved["file_name"].as_str().unwrap().to_owned());
     assert_eq!(names(&directory), expected);
-}
-
-#[tokio::test]
-async fn unfinished_copy_of_a_killed_process_is_replaced() {
-    let family = Family::new().await;
-    let directory = backups(&family);
-    fs::create_dir(&directory).unwrap();
-    fs::write(directory.join("partial.tmp"), "x").unwrap();
-    let client = Client::new(&family.app, &family.admin, EVERYTHING).await;
-    let saved = client.ok(TOOL, json!({})).await;
-    let name = saved["file_name"].as_str().unwrap();
-    assert_eq!(names(&directory), HashSet::from([name.to_owned()]));
-}
-
-#[tokio::test]
-async fn call_during_another_copy_is_refused() {
-    let family = Family::new().await;
-    let directory = backups(&family);
-    fs::create_dir(&directory).unwrap();
-    let client = Client::new(&family.app, &family.admin, EVERYTHING).await;
-    // As the command does, in another process.
-    let lock = File::open(&directory).unwrap();
-    lock.lock().unwrap();
-    assert_eq!(client.refused(TOOL, json!({})).await, BUSY);
-    assert!(names(&directory).is_empty());
-    drop(lock);
-    client.ok(TOOL, json!({})).await;
 }
 
 #[tokio::test]

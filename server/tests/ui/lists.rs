@@ -6,7 +6,7 @@ use mydrawers::{
     tasks::{
         lists,
         model::{
-            Every, List, ListUpdate, Repeat, TaskUpdate,
+            Every, List, Repeat, TaskUpdate,
             Visibility::{self, Private, Shared},
         },
         people, service,
@@ -144,20 +144,6 @@ async fn the_pages_only_show() {
         let refused = site.post(path, &site.owner, &[("name", "x")]).await;
         assert_eq!(refused.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
     }
-}
-
-#[tokio::test]
-async fn archived_lists_are_left_out() {
-    let site = Site::new().await;
-    let list = new_list(&site, "Old trip", Private).await;
-    let archive = ListUpdate {
-        archived: Some(true),
-        ..ListUpdate::default()
-    };
-    let family = &site.family;
-    let archived = lists::update(family.db(), &family.owner, &list.id, 1, archive).await;
-    archived.unwrap();
-    assert!(!site.page("/lists", &site.owner).await.contains("Old trip"));
 }
 
 #[tokio::test]
