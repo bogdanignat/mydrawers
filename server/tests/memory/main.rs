@@ -1,10 +1,11 @@
-//! Memories, through their service.
+//! Memories, through their service and through the MCP tools.
 
 #[path = "../common/mod.rs"]
 mod common;
 
 mod access;
 mod changes;
+mod tools;
 
 use common::family::Family;
 use mydrawers::memory::{Error, Result};

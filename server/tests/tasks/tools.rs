@@ -14,7 +14,21 @@ const READ_TOOLS: [&str; 6] = [
     "profile_read",
     "tasks_list",
 ];
-const DESTRUCTIVE: [&str; 4] = ["lists_share", "lists_update", "tasks_trash", "tasks_update"];
+/// They belong to no module, so every token with access to something has them.
+const MEMORY_TOOLS: [&str; 4] = [
+    "memory_delete",
+    "memory_list",
+    "memory_save",
+    "memory_update",
+];
+const DESTRUCTIVE: [&str; 6] = [
+    "lists_share",
+    "lists_update",
+    "memory_delete",
+    "memory_update",
+    "tasks_trash",
+    "tasks_update",
+];
 
 fn sorted(mut names: Vec<String>) -> Vec<String> {
     names.sort();
@@ -64,7 +78,16 @@ async fn each_token_reaches_only_what_it_allows() {
     calls.push(("inbox_acknowledge", json!({ "ids": ["x"] })));
 
     let reader = Client::new(&family.app, &family.owner, "tasks:read").await;
-    assert_eq!(sorted(reader.tool_names().await), READ_TOOLS);
+    assert_eq!(
+        sorted(reader.tool_names().await),
+        sorted(
+            [&READ_TOOLS[..], &MEMORY_TOOLS]
+                .concat()
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        )
+    );
     for (tool, arguments) in &calls {
         let message = reader.refused(tool, arguments.clone()).await;
         assert!(message.contains("can only read tasks"), "{message}");

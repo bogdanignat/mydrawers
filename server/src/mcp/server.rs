@@ -24,7 +24,7 @@ use super::{
 };
 use crate::{config::Module, outbound::webhook::Post};
 
-static TOOLS: LazyLock<[(ToolAccess, ToolRouter<Server>); 3]> = LazyLock::new(tools::by_module);
+static TOOLS: LazyLock<[(ToolAccess, ToolRouter<Server>); 4]> = LazyLock::new(tools::by_module);
 
 #[derive(Clone)]
 pub struct Server {

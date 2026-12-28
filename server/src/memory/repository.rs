@@ -30,21 +30,25 @@ pub async fn find(
         .await
 }
 
-/// Those with all the words, which must be folded. The last changed first.
+/// Those with all the words, which must be folded, and with this visibility, if given. The last
+/// changed first.
 pub async fn matching(
     db: impl SqliteExecutor<'_>,
     user_id: &str,
     words: &[String],
+    visibility: Option<Visibility>,
     limit: u32,
 ) -> sqlx::Result<Vec<Memory>> {
     sqlx::query_as(concat!(
         select_visible!(),
         " AND NOT EXISTS (SELECT 1 FROM json_each(?2) AS word
                           WHERE instr(memories.search_key, word.value) = 0)
-          ORDER BY memories.updated_at DESC, memories.id DESC LIMIT ?3"
+          AND (?3 IS NULL OR memories.visibility = ?3)
+          ORDER BY memories.updated_at DESC, memories.id DESC LIMIT ?4"
     ))
     .bind(user_id)
     .bind(serde_json::json!(words).to_string())
+    .bind(visibility)
     .bind(limit)
     .fetch_all(db)
     .await

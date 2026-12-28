@@ -13,6 +13,7 @@ use crate::actor::{begin_write, fold, line};
 const DEFAULT_PAGE: u32 = 50;
 const MAX_PAGE: u32 = 100;
 const MAX_OWNED: i64 = 500;
+const MAX_QUERY_CHARS: usize = 200;
 const MAX_QUERY_WORDS: usize = 20;
 
 pub async fn save(
@@ -32,13 +33,20 @@ pub async fn save(
     Ok(saved)
 }
 
-/// Memories with all the words of `query`, in any order. The last changed first, at most `MAX_PAGE`.
+/// Memories with all the words of `query`, in any order, and with this `visibility`, if given. The
+/// last changed first, at most `MAX_PAGE`.
 pub async fn list(
     db: &SqlitePool,
     actor: &Actor,
     query: &str,
+    visibility: Option<Visibility>,
     limit: Option<u32>,
 ) -> Result<MemoryPage> {
+    if query.chars().count() > MAX_QUERY_CHARS {
+        return Err(Error::Invalid(
+            "The search can have at most 200 characters.",
+        ));
+    }
     let words: Vec<_> = query
         .split_whitespace()
         .take(MAX_QUERY_WORDS + 1)
@@ -49,7 +57,8 @@ pub async fn list(
     }
     let limit = limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
     // One more than asked for, to know if there are others.
-    let mut memories = repository::matching(db, &actor.user.id, &words, limit + 1).await?;
+    let found = repository::matching(db, &actor.user.id, &words, visibility, limit + 1);
+    let mut memories = found.await?;
     let has_more = memories.len() > limit as usize;
     memories.truncate(limit as usize);
     Ok(MemoryPage { memories, has_more })

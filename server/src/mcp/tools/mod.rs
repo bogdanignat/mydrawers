@@ -5,6 +5,7 @@ mod change;
 mod failure;
 mod find;
 mod folders;
+mod memory;
 mod read;
 mod summary;
 mod tasks;
@@ -21,7 +22,6 @@ pub enum ToolAccess {
     /// Needs the scopes of this module, which must be enabled.
     Module(Module),
     /// Any token with access to something, even if only to read.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no tool needs it yet"))]
     AnyMember,
     /// Works on the whole server.
     ServerAdmin,
@@ -46,7 +46,7 @@ impl ToolAccess {
 }
 
 /// Every tool is here, under the access it needs.
-pub fn by_module() -> [(ToolAccess, ToolRouter<Server>); 3] {
+pub fn by_module() -> [(ToolAccess, ToolRouter<Server>); 4] {
     let notes = Server::folder_tools()
         + Server::find_tools()
         + Server::read_tools()
@@ -54,6 +54,7 @@ pub fn by_module() -> [(ToolAccess, ToolRouter<Server>); 3] {
     [
         (ToolAccess::Module(Module::Notes), notes),
         (ToolAccess::Module(Module::Tasks), tasks::tools()),
+        (ToolAccess::AnyMember, Server::memory_tools()),
         (ToolAccess::ServerAdmin, Server::backup_tools()),
     ]
 }

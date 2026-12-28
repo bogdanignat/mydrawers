@@ -41,7 +41,7 @@ async fn attempt(
     let text = || Some("Bea takes the bus".to_owned());
     let update = match operation {
         "see" => {
-            let page = service::list(db, actor, "", None).await?;
+            let page = service::list(db, actor, "", None, None).await?;
             let found = page.memories.iter().any(|memory| memory.id == id);
             return found.then_some(()).ok_or(Error::NotFound);
         }

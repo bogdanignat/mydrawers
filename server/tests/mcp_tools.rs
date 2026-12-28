@@ -12,6 +12,13 @@ use mydrawers::notes::{
 use rmcp::serde_json::{Value, json};
 
 const READ_TOOLS: [&str; 4] = ["folders_list", "notes_list", "notes_read", "notes_search"];
+/// They belong to no module, so every token with access to something has them.
+const MEMORY_TOOLS: [&str; 4] = [
+    "memory_delete",
+    "memory_list",
+    "memory_save",
+    "memory_update",
+];
 
 fn titles(list: &Value) -> Vec<&str> {
     let notes = list["notes"].as_array().unwrap().iter();
@@ -24,12 +31,22 @@ async fn every_tool_is_fully_described() {
     let client = Client::new(&family.app, &family.owner, "notes:write").await;
     let response = client.request("tools/list", json!({})).await;
     let tools = response["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 9);
+    assert_eq!(tools.len(), 13);
     for tool in tools {
         let hints = &tool["annotations"];
         let name = tool["name"].as_str().unwrap();
-        assert_eq!(hints["readOnlyHint"], READ_TOOLS.contains(&name), "{name}");
-        let destructive = ["notes_update", "notes_trash"].contains(&name);
+        assert_eq!(
+            hints["readOnlyHint"],
+            [&READ_TOOLS[..], &["memory_list"]].concat().contains(&name),
+            "{name}"
+        );
+        let destructive = [
+            "notes_update",
+            "notes_trash",
+            "memory_update",
+            "memory_delete",
+        ]
+        .contains(&name);
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
     }
 }
@@ -41,8 +58,9 @@ async fn read_only_token_neither_sees_nor_calls_the_writing_tools() {
     let id = &note.info.id;
     let client = Client::new(&family.app, &family.owner, "notes:read").await;
     let modern = Client::new(&family.app, &family.owner, "notes:read").await;
-    assert_eq!(client.tool_names().await, READ_TOOLS);
-    assert_eq!(modern.modern().tool_names().await, READ_TOOLS);
+    let visible = [READ_TOOLS, MEMORY_TOOLS].concat();
+    assert_eq!(client.tool_names().await, visible);
+    assert_eq!(modern.modern().tool_names().await, visible);
 
     for (tool, arguments) in [
         ("folders_create", json!({ "name": "Work" })),
@@ -78,10 +96,10 @@ async fn each_token_reaches_only_its_modules() {
     let uri = format!("note://{id}");
     for (scopes, tools, reads, writes) in [
         ("", 0, false, false),
-        ("tasks:write", 17, false, false),
-        ("notes:read", 4, true, false),
-        ("notes:read tasks:write", 21, true, false),
-        ("notes:write", 9, true, true),
+        ("tasks:write", 21, false, false),
+        ("notes:read", 8, true, false),
+        ("notes:read tasks:write", 25, true, false),
+        ("notes:write", 13, true, true),
     ] {
         let legacy = Client::new(&family.app, &family.owner, scopes).await;
         let modern = Client::new(&family.app, &family.owner, scopes).await;

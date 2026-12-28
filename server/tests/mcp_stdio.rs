@@ -91,7 +91,7 @@ async fn works_next_to_the_web_server_until_the_token_is_revoked() {
     assert_eq!(info["result"]["protocolVersion"], LEGACY);
     client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
     let tools = client.request(&message(LEGACY, "tools/list", json!({})));
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 13);
     let new = json!({ "title": "From stdio", "content": "text" });
     let created = client.request(&call("notes_create", new));
     assert_eq!(created["result"]["isError"], false, "{created}");
@@ -172,7 +172,7 @@ async fn works_without_the_notes_module() {
     assert_eq!(info["result"]["capabilities"], json!({ "tools": {} }));
     client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
     let tools = client.request(&message(LEGACY, "tools/list", json!({})));
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 17);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 21);
     // Only over HTTP, where apps connect with OAuth.
     let events = client.request(&message(LEGACY, "events/list", json!({})));
     assert_eq!(events["error"]["code"], -32601, "{events}");

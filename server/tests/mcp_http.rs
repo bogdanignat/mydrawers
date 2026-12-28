@@ -65,7 +65,7 @@ async fn clients_that_initialize_are_served_without_a_session() {
     assert_eq!(response.status(), StatusCode::ACCEPTED);
 
     let tools = result(send(&app, &token, &message(LEGACY, "tools/list", json!({}))).await).await;
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 13);
     let call = message(LEGACY, "tools/call", json!({ "name": "notes_list" }));
     let called = result(send(&app, &token, &call).await).await;
     assert_eq!(called["structuredContent"], json!({ "notes": [] }));
