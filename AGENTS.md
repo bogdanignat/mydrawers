@@ -18,7 +18,10 @@ One Rust binary, one SQLite file, one container.
   `GOOGLE_CLIENT_SECRET`, parsed once at startup into a typed struct.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
 - `server/src/notes/`, `server/src/tasks/`: the modules, each with its access rules, services and
-  repository. `server/src/actor.rs`: what they share. The web pages of tasks show them and mark them as done.
+  repository. `server/src/actor.rs`: what they and `memory` share. The web pages of tasks show them and mark
+  them as done.
+- `server/src/memory/`: short, durable facts about the family. Only through MCP, without web pages; not a module, so
+  it is always on. `docs/memory.md`: how it works, for users, with a skill to copy.
 - `server/src/tasks/inbox/`: what each user has to be told. Changes of lists and tasks write to it in their
   own transaction (`events.rs`); reminders are added when it is read (`collect`, safe to repeat).
 - `server/src/events/`: MCP Events. Tells connected apps about new inbox items through webhooks: subscriptions,
@@ -69,18 +72,19 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
   `if config.modules.contains(...)`; an unknown module name stops the startup.
 - No important state in memory: the container can be stopped at any time and scaled to zero.
 - SQL lives only in repositories (`server/src/repo/`, `server/src/notes/repository/`,
-  `server/src/tasks/repository/`) and migrations; `VACUUM INTO` is in `backup.rs`.
-  Transactions that write start with `db::begin_write`; in `notes` and `tasks`, those of a user start with
+  `server/src/tasks/repository/`, `server/src/memory/repository.rs`) and migrations; `VACUUM INTO` is in `backup.rs`.
+  Transactions that write start with `db::begin_write`; in `notes`, `tasks` and `memory`, those of a user start with
   `actor::begin_write`, which reads his rights again: use the actor it returns. A released migration is
   never edited; add a new one.
 - Routes that use the session cookie go in `browser_routes`, behind the CSRF check; the others go
   directly in `app`.
 - MCP (`server/src/mcp/`) only translates between clients and the services. Tokens become an
-  identity only in `auth::bearer::identify`, scopes are checked only in `Caller::may`, for tools and
-  resources: a tool without `read_only_hint = true` needs `write` on its module, declared in
-  `mcp::tools::by_module`. A tool without a module works on the whole server: only an admin may use it, with write
-  on all enabled modules (`Caller::may_use`). The only exception is `events::access`: webhooks are sent without a
-  token, so before each one it reads again what the connected app may do.
+  identity only in `auth::bearer::identify`, scopes are checked only in `Caller`: `may` for resources and events,
+  `may_use` for tools, by the `ToolAccess` declared in `mcp::tools::by_module`. `Module(m)` needs `read` on the
+  module if the tool has `read_only_hint = true`, otherwise `write`. `AnyMember` (`memory`) needs any active token
+  with access to at least one enabled module, even if only to read. `ServerAdmin` works on the whole server: only an
+  admin may use it, with `write` on all enabled modules. The only exception is `events::access`: webhooks are sent
+  without a token, so before each one it reads again what the connected app may do.
 - What events send has only ids, kinds and times, never titles or names, and the log never has the secret or
   the full address of a webhook.
 - Scopes are `<module>:read` and `<module>:write` (`auth/scopes.rs`). `write` includes `read` only in the

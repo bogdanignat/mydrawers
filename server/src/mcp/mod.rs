@@ -3,6 +3,7 @@
 mod caller;
 mod events;
 pub mod http;
+mod instructions;
 mod note_view;
 mod resources;
 mod server;

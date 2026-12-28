@@ -83,9 +83,11 @@ async fn page_shows_who_asks_for_what() {
         "ana@example.com",
         r#"value="write" selected"#,
         "Approve only if you started this connection yourself, just now.",
+        "can also read and save your personal memory",
     ] {
         assert!(page.contains(shown), "{shown}: {page}");
     }
+    assert!(!page.contains(r#"name="memory""#), "{page}");
     assert!(!page.contains("runs on your computer"));
 
     let reading = connection.show(&[callback, ("scope", "notes:read")]).await;

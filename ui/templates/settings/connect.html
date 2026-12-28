@@ -103,6 +103,7 @@
       {% for field in access %}
       {{ ui::select(field.label, field.name, field.choices, field.chosen) }}
       {% endfor %}
+      <p class="text-sm text-muted">Every token can also read and save your personal memory and the shared memory of your family.</p>
     </fieldset>
     {{ ui::select("Expires after", "lifetime", crate::pages::connect::LIFETIMES, form.lifetime) }}
     {{ ui::primary("Create token") }}

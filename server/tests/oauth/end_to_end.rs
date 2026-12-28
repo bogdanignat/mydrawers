@@ -78,7 +78,7 @@ async fn use_from_login_to_revocation(mut connection: Connection, callback: &str
 
     let tools = text(connection.tools(&access).await).await;
     let tools: Value = from_str(&tools).unwrap();
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 13);
 
     let (status, tokens) = connection.refresh(&refresh).await;
     assert_eq!(status, StatusCode::OK, "{tokens}");

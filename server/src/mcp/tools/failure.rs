@@ -4,7 +4,7 @@ use rmcp::{
     model::{CallToolResponse, CallToolResult, ContentBlock},
 };
 
-use crate::{notes, tasks};
+use crate::{memory, notes, tasks};
 
 /// An error that the model sees and can act on: what happened, then what to do about it.
 pub struct Failure(String);
@@ -31,6 +31,20 @@ impl From<notes::Error> for Failure {
 impl From<tasks::Error> for Failure {
     fn from(error: tasks::Error) -> Self {
         let advice = tasks_advice(&error);
+        Self(format!("{error}{advice}"))
+    }
+}
+
+impl From<memory::Error> for Failure {
+    fn from(error: memory::Error) -> Self {
+        use memory::Error::*;
+        let advice = match &error {
+            NotFound => " Use memory_list to find the right id.",
+            Forbidden => " Only an admin can delete a shared memory or make it private again.",
+            Conflict { .. } => " Read it again with memory_list before changing it.",
+            Invalid(_) => "",
+            Internal(details) => log(details),
+        };
         Self(format!("{error}{advice}"))
     }
 }
