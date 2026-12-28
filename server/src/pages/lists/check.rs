@@ -6,16 +6,15 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
-use url::form_urlencoded::Serializer;
 
-use super::{PATH, Segments, WebActor, page};
+use super::{Segments, WebActor, address, page};
 use crate::{
     AppState,
     error::AppError,
     notes::cursor::Cursor,
     pages::htmx,
     tasks::{
-        model::Actor,
+        model::{Actor, Visibility},
         status::{self, Change},
     },
 };
@@ -59,20 +58,15 @@ async fn mark(
 ) -> Result<Response, AppError> {
     let cursor = shown.cursor.as_deref().map(str::parse::<Cursor>);
     let cursor = cursor.transpose()?;
+    let mine = shown.mine.as_deref() == Some("1");
     let changed = status::change(&state.db, actor, &[id], change).await?;
     let task = changed.first().ok_or(AppError::NotFound)?;
     // A redirect would make HTMX load the whole page again.
     if htmx::is_request(headers) {
-        return page(state, actor, &task.list_id, cursor).await;
+        return page(state, actor, &task.list_id, cursor, mine).await;
     }
-    let query = Serializer::new(String::new())
-        .extend_pairs(cursor.map(|cursor| ("cursor", cursor.to_string())))
-        .extend_pairs(shown.mine.map(|_| ("mine", "1")))
-        .finish();
-    let list = format!("{PATH}/{}", task.list_id);
-    let target = match query.as_str() {
-        "" => list,
-        _ => format!("{list}?{query}"),
-    };
+    // Private lists have no filter.
+    let mine = mine && task.list_visibility == Visibility::Shared;
+    let target = address(&task.list_id, cursor.as_ref(), mine);
     Ok(Redirect::to(&target).into_response())
 }

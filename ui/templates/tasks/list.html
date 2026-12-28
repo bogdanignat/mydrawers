@@ -1,5 +1,4 @@
 {% extends "shell.html" %}
-{% import "notes/macros.html" as notes %}
 {% import "tasks/macros.html" as tasks %}
 
 {% block title %}{{ list.name }} · mydrawers{% endblock %}
@@ -9,15 +8,20 @@
 <div class="space-y-6" id="list">
 <header class="space-y-3">
   {{ ui::heading(list.name) }}
-  <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
-    {{ notes::owner(list, shell.user_id) }}
-    <span>{{ tasks::open_tasks(list.open_tasks) }}</span>
-  </p>
+  {{ tasks::about(list, shell.user_id) }}
+  {% if list.visibility == crate::tasks::model::Visibility::Shared %}
+  <nav class="flex gap-1" aria-label="Filter tasks">
+    {{ tasks::filter_link(list, "", "All", !mine) }}
+    {{ tasks::filter_link(list, "?mine=1", "Mine", mine) }}
+  </nav>
+  {% endif %}
 </header>
 {% if !open.is_empty() %}
 <ul class="divide-y divide-line rounded-xl border border-line bg-surface" aria-label="Open tasks">
-  {% for task in open %}{{ tasks::row(task, cursor) }}{% endfor %}
+  {% for task in open %}{{ tasks::row(task, shell.user_id, cursor, mine) }}{% endfor %}
 </ul>
+{% else if done.is_empty() && newest.is_none() && mine %}
+<p class="py-10 text-center text-muted">No tasks here are assigned to you.</p>
 {% else if done.is_empty() && newest.is_none() %}
 {{ tasks::from_the_app("There are no tasks here. Tasks are added from your AI app.") }}
 {% endif %}
@@ -25,7 +29,7 @@
 <section class="space-y-2" aria-labelledby="done">
   <h2 class="text-sm font-medium text-muted" id="done">Done</h2>
   <ul class="divide-y divide-line rounded-xl border border-line">
-    {% for task in done %}{{ tasks::row(task, cursor) }}{% endfor %}
+    {% for task in done %}{{ tasks::row(task, shell.user_id, cursor, mine) }}{% endfor %}
   </ul>
   {% if more_done %}<p class="text-sm text-muted">Only the {{ done.len() }} most recently changed are shown.</p>{% endif %}
 </section>

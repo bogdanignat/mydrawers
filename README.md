@@ -4,7 +4,7 @@ A self-hosted app for the notes, tasks and lists of you and your family, made to
 
 Tell Claude or ChatGPT "save this recipe in my notes", "add milk to the shopping list" or "what do I have to do
 today?", and it reads and writes what lives on **your** server. A simple web page lets you work with the notes by
-hand and see your lists.
+hand, see your to-dos and check off your lists.
 
 ![A note with a table and a checklist](docs/images/note.png)
 
@@ -31,7 +31,8 @@ the first admin. Then invite your family from **Family**; there is no open regis
 
 To choose the first account in advance, or to change anything else, copy `.env.example` to `.env`. Every
 setting is explained there. `MYDRAWERS_MODULES` chooses the modules, `notes` and `tasks`; the web
-pages only show the lists and their tasks, which are changed from the AI chat.
+pages **To-dos** and **Lists** (checklists) show the tasks and mark them as done, and everything else about them is
+changed from the AI chat.
 
 ## Connect your AI
 
@@ -60,8 +61,8 @@ What the AI can do:
 | `agenda_read` | What you have to do today, or on other days, in your time zone. |
 | `inbox_read` | What you have to be told: reminders, lists that others shared, tasks assigned to you. |
 | `inbox_acknowledge` | Confirm that you were told, for all your AI apps. |
-| `lists_list`, `tasks_list`, `members_list`, `profile_read` | Read to-do and shopping lists, and who can be assigned. |
-| `lists_create`, `lists_update`, `tasks_create`, `tasks_update`, `tasks_complete`, `profile_update` | Write lists and tasks, also a weekly schedule of tasks that repeat, with reminders, and set your time zone. |
+| `lists_list`, `tasks_list`, `members_list`, `profile_read` | Read to-do lists and checklists, and who can be assigned. |
+| `lists_create`, `lists_update`, `tasks_create`, `tasks_update`, `tasks_complete`, `profile_update` | Write to-do lists, checklists and tasks, also a weekly schedule of tasks that repeat, with reminders, and set your time zone. |
 | `occurrences_update` | Mark one day of a repeating task as done or skipped. |
 | `lists_share` | Share a list with **all** members, or make it private again. |
 | `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |

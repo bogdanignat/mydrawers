@@ -18,7 +18,7 @@ One Rust binary, one SQLite file, one container.
   `GOOGLE_CLIENT_SECRET`, parsed once at startup into a typed struct.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
 - `server/src/notes/`, `server/src/tasks/`: the modules, each with its access rules, services and
-  repository. `server/src/actor.rs`: what they share. The web pages of tasks only show them.
+  repository. `server/src/actor.rs`: what they share. The web pages of tasks show them and mark them as done.
 - `server/src/tasks/inbox/`: what each user has to be told. Changes of lists and tasks write to it in their
   own transaction (`events.rs`); reminders are added when it is read (`collect`, safe to repeat).
 - `server/src/events/`: MCP Events. Tells connected apps about new inbox items through webhooks: subscriptions,

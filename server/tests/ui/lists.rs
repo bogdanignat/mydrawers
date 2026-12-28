@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
-use axum::{http::StatusCode, response::Response};
+use axum::http::StatusCode;
 use mydrawers::{
     config::Module,
     tasks::{
         lists,
         model::{
-            Every, List, Repeat, TaskUpdate,
+            Actor, Every, List,
+            ListKind::{self, Checklist, Todo},
+            Repeat, TaskUpdate,
             Visibility::{self, Private, Shared},
         },
         people, service,
@@ -15,27 +17,33 @@ use mydrawers::{
 };
 
 use crate::{
-    common::{form_as, location, text},
+    common::text,
+    lists_mark::states,
     site::{Site, note_pages},
 };
 
-const UNKNOWN: &str = "/lists/0193f5a0-7c1e-7b52-8a4e-3f2d1c0b9a87";
+pub const UNKNOWN: &str = "/lists/0193f5a0-7c1e-7b52-8a4e-3f2d1c0b9a87";
 
-/// A list of the owner.
-async fn new_list(site: &Site, name: &str, visibility: Visibility) -> List {
+/// A to-do list of the owner.
+pub async fn new_list(site: &Site, name: &str, visibility: Visibility) -> List {
+    list_of(site, Todo, name, visibility).await
+}
+
+/// A list of the owner, of this kind.
+async fn list_of(site: &Site, kind: ListKind, name: &str, visibility: Visibility) -> List {
     let family = &site.family;
     let list = lists::create(
         family.db(),
         &family.owner,
         name,
         visibility,
-        Default::default(),
+        kind,
         Vec::new(),
     );
     list.await.unwrap()
 }
 
-fn titled(title: &str) -> TaskUpdate {
+pub fn titled(title: &str) -> TaskUpdate {
     TaskUpdate {
         title: Some(title.to_owned()),
         ..TaskUpdate::default()
@@ -43,14 +51,21 @@ fn titled(title: &str) -> TaskUpdate {
 }
 
 /// Adds the tasks as the owner and returns their ids.
-async fn add(site: &Site, list: &List, new: Vec<TaskUpdate>) -> Vec<String> {
+pub async fn add(site: &Site, list: &List, new: Vec<TaskUpdate>) -> Vec<String> {
     let family = &site.family;
     let created = service::create(family.db(), &family.owner, &list.id, new).await;
     let created = created.unwrap().into_iter();
     created.map(|one| one.task.id).collect()
 }
 
-fn daily(title: &str) -> TaskUpdate {
+pub fn assigned(title: &str, to: &Actor) -> TaskUpdate {
+    TaskUpdate {
+        assigned_to: Some(to.user.id.clone()),
+        ..titled(title)
+    }
+}
+
+pub fn daily(title: &str) -> TaskUpdate {
     TaskUpdate {
         due_on: Some("2027-01-04".to_owned()),
         repeat: Some(Repeat {
@@ -63,7 +78,7 @@ fn daily(title: &str) -> TaskUpdate {
 }
 
 /// Adds an open task and a done one, and returns the paths that would change them.
-async fn add_both(site: &Site, list: &List) -> [String; 2] {
+pub async fn add_both(site: &Site, list: &List) -> [String; 2] {
     let ids = add(site, list, vec![titled("Buy milk"), titled("Pay rent")]).await;
     let family = &site.family;
     let done = status::change(family.db(), &family.owner, &ids[1..], Change::Complete).await;
@@ -71,39 +86,16 @@ async fn add_both(site: &Site, list: &List) -> [String; 2] {
     [complete(&ids[0]), reopen(&ids[1])]
 }
 
-fn complete(id: &str) -> String {
+pub fn complete(id: &str) -> String {
     format!("/tasks/{id}/complete")
 }
 
-fn reopen(id: &str) -> String {
+pub fn reopen(id: &str) -> String {
     format!("/tasks/{id}/reopen")
 }
 
-/// Everything that marking a task changes, for all tasks.
-async fn states(site: &Site) -> Vec<(String, i64, Option<i64>)> {
-    let tasks = sqlx::query_as("SELECT id, version, completed_at FROM tasks ORDER BY id");
-    tasks.fetch_all(site.family.db()).await.unwrap()
-}
-
-async fn open_tasks(site: &Site) -> i64 {
-    let count = "SELECT COUNT(*) FROM tasks WHERE completed_at IS NULL";
-    site.family.app.number(count).await
-}
-
-/// Sends a form of the member with one header changed.
-async fn post_with(
-    site: &Site,
-    path: &str,
-    fields: &[(&str, &str)],
-    (name, value): (&'static str, &str),
-) -> Response {
-    let mut request = form_as(&site.member, path, fields);
-    request.headers_mut().insert(name, value.parse().unwrap());
-    site.family.app.send(request).await
-}
-
 /// The part of the page inside `<main>`, without the menus around it.
-fn content(page: &str) -> &str {
+pub fn content(page: &str) -> &str {
     let (_, main) = page.split_once("<main").unwrap();
     main.split_once("</main>").unwrap().0
 }
@@ -115,7 +107,7 @@ async fn private_lists_of_others_do_not_exist() {
     add(&site, &list, vec![titled("Ring")]).await;
     let path = format!("/lists/{}", list.id);
     assert!(site.page(&path, &site.owner).await.contains("Ring"));
-    assert!(site.page("/lists", &site.owner).await.contains("Gifts"));
+    assert!(site.page("/todos", &site.owner).await.contains("Gifts"));
 
     for cookie in [&site.member, &site.admin] {
         let refused = site.get(&path, cookie).await;
@@ -124,7 +116,7 @@ async fn private_lists_of_others_do_not_exist() {
         assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
         assert_eq!(text(refused).await, text(unknown).await);
 
-        let page = site.page("/lists", cookie).await;
+        let page = site.page("/todos", cookie).await;
         assert!(!page.contains("Gifts") && !page.contains(&list.id));
         assert!(content(&page).contains("href=\"/connect\""));
     }
@@ -156,16 +148,16 @@ async fn a_shared_list_shows_its_tasks() {
     let done = status::change(db, member, &ids[1..], Change::Complete).await;
     done.unwrap();
 
-    let all = site.page("/lists", &site.member).await;
+    let all = site.page("/todos", &site.member).await;
     let path = format!("/lists/{}", list.id);
     for expected in ["Home", "Shared by Ana", "1 open task<", &path] {
         assert!(content(&all).contains(expected), "{expected}");
     }
-    assert!(
-        site.page("/lists", &site.owner)
-            .await
-            .contains("Shared by you")
-    );
+    for path in ["/todos", &path] {
+        let page = site.page(path, &site.owner).await;
+        assert!(content(&page).contains("Shared by you"), "{path}");
+        assert!(!content(&page).contains(">Private<"), "{path}");
+    }
 
     let page = site.page(&path, &site.member).await;
     let (open, done) = content(&page).split_once("id=\"done\"").unwrap();
@@ -174,7 +166,8 @@ async fn a_shared_list_shows_its_tasks() {
         "Line 1\n&#60;i&#62;Line 2&#60;/i&#62;",
         "From 4 Jan 2027, 18:00 (Europe/Bucharest)",
         "Repeats every day",
-        "Assigned to Ion",
+        "Assigned to you",
+        "Shared by Ana",
     ] {
         assert!(open.contains(expected), "{expected}");
     }
@@ -199,11 +192,11 @@ async fn the_pages_only_show_and_mark() {
         }
     };
 
-    let index = site.page("/lists", &site.owner).await;
-    is_still("/lists", &index);
+    let index = site.page("/todos", &site.owner).await;
+    is_still("/todos", &index);
     let page = site.page(&path, &site.owner).await;
-    for (path, page) in [("/lists", &index), (&path, &page)] {
-        let current = "href=\"/lists\" aria-current=\"page\"";
+    for (path, page) in [("/todos", &index), (&path, &page)] {
+        let current = "href=\"/todos\" aria-current=\"page\"";
         assert!(page.contains(current), "{path}");
         let refused = site.post(path, &site.owner, &[("name", "x")]).await;
         assert_eq!(refused.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
@@ -239,129 +232,72 @@ async fn the_pages_only_show_and_mark() {
 }
 
 #[tokio::test]
-async fn forms_mark_tasks_and_lead_back_to_the_list() {
+async fn each_kind_of_list_has_its_own_page() {
     let site = Site::new().await;
-    let list = new_list(&site, "Home", Shared).await;
-    let id = add(&site, &list, vec![titled("Buy milk")]).await.remove(0);
-    let path = format!("/lists/{}", list.id);
-    let cursor = format!("1700000000_{}", UNKNOWN.trim_start_matches("/lists/"));
-    // The member did not make the list. An address in the form is ignored.
-    for (fields, expected) in [
-        (vec![], path.clone()),
-        (vec![("list_id", "//example.com")], path.clone()),
-        (
-            vec![("cursor", cursor.as_str())],
-            format!("{path}?cursor={cursor}"),
-        ),
-        (vec![("mine", "1")], format!("{path}?mine=1")),
-        (
-            vec![("cursor", cursor.as_str()), ("mine", "1")],
-            format!("{path}?cursor={cursor}&mine=1"),
-        ),
+    for (path, nothing) in [
+        ("/todos", "There are no to-do lists here."),
+        ("/lists", "There are no checklists here."),
     ] {
-        for (action, open) in [(complete(&id), 0), (reopen(&id), 1)] {
-            let target = site.submit(&action, &site.member, &fields).await;
-            assert_eq!(target, expected, "{action}");
-            assert_eq!(open_tasks(&site).await, open, "{action}");
-            assert_eq!(site.get(&target, &site.member).await.status(), 200);
-        }
+        let empty = site.page(path, &site.owner).await;
+        assert!(content(&empty).contains(nothing), "{path}");
     }
 
-    let before = states(&site).await;
-    let fields = [("cursor", "//example.com")];
-    let invalid = site.post(&complete(&id), &site.member, &fields).await;
-    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(states(&site).await, before);
-}
+    let todo = list_of(&site, Todo, "Chores", Private).await;
+    let checklist = list_of(&site, Checklist, "Groceries", Private).await;
+    for (index, title, list, other) in [
+        ("/todos", "To-dos", &todo, &checklist),
+        ("/lists", "Lists", &checklist, &todo),
+    ] {
+        let page = site.page(index, &site.owner).await;
+        assert!(page.contains(&format!("<title>{title} · mydrawers</title>")));
+        let shown = content(&page);
+        assert!(shown.contains(&list.name) && !shown.contains(&other.name));
+        assert!(!shown.contains("There are no"), "{index}");
 
-#[tokio::test]
-async fn htmx_gets_the_list_as_it_is_now() {
-    let site = Site::new().await;
-    let list = new_list(&site, "Home", Shared).await;
-    let id = add(&site, &list, vec![titled("Buy milk")]).await.remove(0);
-    // Nothing is older, so this page has no open tasks.
-    let cursor = format!("1_{id}");
-    let hidden = format!("name=\"cursor\" value=\"{cursor}\"");
-    for fields in [vec![], vec![("cursor", cursor.as_str())]] {
-        for (action, open) in [(complete(&id), 0), (reopen(&id), 1)] {
-            let response = post_with(&site, &action, &fields, ("hx-request", "true")).await;
-            assert_eq!(response.status(), StatusCode::OK, "{action}");
-            assert!(!response.headers().contains_key("hx-redirect"), "{action}");
-            assert_eq!(open_tasks(&site).await, open, "{action}");
-            let page = text(response).await;
-            let shown = content(&page);
-            assert!(shown.contains("id=\"list\""), "{action}");
-            if open == 0 {
-                let (before, done) = shown.split_once("id=\"done\"").unwrap();
-                assert!(before.contains("No open tasks") && !before.contains("Buy milk"));
-                assert!(done.contains(&reopen(&id)) && done.contains("line-through"));
-                assert_eq!(done.contains(&hidden), !fields.is_empty());
-            } else {
-                assert!(shown.contains(">1 open task<") && !shown.contains("id=\"done\""));
-                assert_eq!(shown.contains(&complete(&id)), fields.is_empty());
-            }
+        let detail = site.page(&format!("/lists/{}", list.id), &site.owner).await;
+        for page in [&page, &detail] {
+            let current = format!("href=\"{index}\" aria-current=\"page\"");
+            assert!(page.contains(&current), "{index}");
+            assert_eq!(page.matches("aria-current=\"page\"").count(), 1);
+            assert!(content(page).contains(">Private<"), "{index}");
+            assert!(!content(page).contains("Shared by"), "{index}");
         }
     }
 }
 
 #[tokio::test]
-async fn private_tasks_of_others_are_not_marked() {
+async fn a_checklist_with_everything_checked_off_is_done() {
     let site = Site::new().await;
-    let list = new_list(&site, "Gifts", Private).await;
-    let forms = add_both(&site, &list).await;
-    let before = states(&site).await;
-    let unknown = UNKNOWN.trim_start_matches("/lists/");
-    for cookie in [&site.member, &site.admin] {
-        for (path, unknown) in forms.iter().zip([complete(unknown), reopen(unknown)]) {
-            let refused = site.post(path, cookie, &[]).await;
-            assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{path}");
-            let unknown = site.post(&unknown, cookie, &[]).await;
-            assert_eq!(unknown.status(), StatusCode::NOT_FOUND, "{path}");
-            assert_eq!(text(refused).await, text(unknown).await, "{path}");
+    let list = list_of(&site, Checklist, "Groceries", Shared).await;
+    list_of(&site, Checklist, "Empty", Shared).await;
+    let id = add(&site, &list, vec![titled("Milk")]).await.remove(0);
+    // A to-do list is never done.
+    let chores = new_list(&site, "Chores", Shared).await;
+    let chore = add(&site, &chores, vec![titled("Sweep")]).await.remove(0);
+    site.submit(&complete(&chore), &site.owner, &[]).await;
+    let todos = site.page("/todos", &site.owner).await;
+    assert!(content(&todos).contains("Chores") && !content(&todos).contains(">Done<"));
+
+    let path = format!("/lists/{}", list.id);
+    for (action, is_done) in [(complete(&id), true), (reopen(&id), false)] {
+        site.submit(&action, &site.member, &[]).await;
+        let page = site.page("/lists", &site.owner).await;
+        let shown = content(&page);
+        for control in ["<form", "<button", "hx-"] {
+            assert!(!shown.contains(control), "{control}");
         }
-    }
-    assert_eq!(states(&site).await, before);
-}
+        let (active, done) = shown.split_once("id=\"done\"").unwrap_or((shown, ""));
+        assert!(active.contains("Empty") && !done.contains("Empty"));
+        assert_eq!(active.contains("Groceries"), !is_done);
+        assert_eq!(done.contains("Groceries"), is_done);
+        assert_eq!(done.contains(&format!("href=\"{path}\"")), is_done);
+        assert_eq!(done.contains("<span>Done</span>"), is_done);
+        assert_eq!(done.contains("line-through"), is_done);
 
-#[tokio::test]
-async fn refused_marks_change_nothing() {
-    let site = Site::new().await;
-    let app = &site.family.app;
-    let list = new_list(&site, "Home", Shared).await;
-    let forms = add_both(&site, &list).await;
-    let repeating = add(&site, &list, vec![daily("Water the plants")]).await;
-    let before = states(&site).await;
-
-    for path in [complete(&repeating[0]), reopen(&repeating[0])] {
-        let refused = site.post(&path, &site.member, &[]).await;
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY, "{path}");
-        let page = text(refused).await;
-        assert!(page.contains("This task repeats") && !page.contains("ids["));
+        let detail = site.page(&path, &site.owner).await;
+        let (header, _) = content(&detail).split_once("</header>").unwrap();
+        assert_eq!(header.contains("<span>Done</span>"), is_done);
     }
-    for path in &forms {
-        let refused = post_with(&site, path, &[], ("sec-fetch-site", "cross-site")).await;
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{path}");
-    }
-
-    app.execute("UPDATE task_lists SET archived_at = 1").await;
-    for path in &forms {
-        let refused = site.post(path, &site.member, &[]).await;
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY, "{path}");
-        assert!(text(refused).await.contains("The list is archived."));
-    }
-    app.execute("UPDATE task_lists SET archived_at = NULL")
-        .await;
-
-    let disable = "UPDATE users SET disabled_at = 1 WHERE name = 'Ion'";
-    for path in &forms {
-        let refused = app.post_overtaken(&site.member, path, &[], disable).await;
-        // On a slow machine, he may already be signed out.
-        let is_refused =
-            refused.status() == StatusCode::FORBIDDEN || location(&refused).starts_with("/login");
-        assert!(is_refused, "{path}: {}", refused.status());
-        app.execute("UPDATE users SET disabled_at = NULL").await;
-    }
-    assert_eq!(states(&site).await, before);
 }
 
 #[tokio::test]
@@ -426,7 +362,9 @@ async fn the_menu_has_only_the_modules_that_are_on() {
         }
         for path in paths {
             let page = site.page(&path, &site.owner).await;
-            assert_eq!(page.contains("href=\"/lists\""), tasks, "{path}");
+            for link in ["href=\"/todos\"", "href=\"/lists\""] {
+                assert_eq!(page.contains(link), tasks, "{path}: {link}");
+            }
             for link in ["href=\"/trash\"", "href=\"/folders\"", "action=\"/search\""] {
                 assert_eq!(page.contains(link), notes, "{path}: {link}");
             }
@@ -435,9 +373,21 @@ async fn the_menu_has_only_the_modules_that_are_on() {
             true => StatusCode::OK,
             false => StatusCode::NOT_FOUND,
         };
-        assert_eq!(site.get("/lists", &site.owner).await.status(), status);
+        for path in ["/todos", "/lists"] {
+            let response = site.get(path, &site.owner).await;
+            assert_eq!(response.status(), status, "{path}");
+        }
         if !tasks {
             assert_eq!(site.get(UNKNOWN, &site.owner).await.status(), status);
+            // Both forms would change their task if the routes existed.
+            let list = new_list(&site, "Home", Shared).await;
+            let forms = add_both(&site, &list).await;
+            let before = states(&site).await;
+            for path in forms {
+                let refused = site.post(&path, &site.owner, &[]).await;
+                assert_eq!(refused.status(), status, "{path}");
+            }
+            assert_eq!(states(&site).await, before);
         }
     }
 }

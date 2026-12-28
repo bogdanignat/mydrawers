@@ -25,6 +25,7 @@ async fn anonymous_visitors_are_sent_to_sign_in() {
         "/folders",
         "/folders/x",
         "/trash",
+        "/todos",
         "/lists",
         "/lists/x",
     ] {

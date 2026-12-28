@@ -20,7 +20,7 @@ document.addEventListener("htmx:afterSwap", (event) => {
   document.querySelector("#sidebar [aria-current]")?.removeAttribute("aria-current");
 });
 
-// HTMX shows nothing when a form is refused. The page as it is now says why.
+// Reload after a refused POST so the page matches the server.
 document.addEventListener("htmx:responseError", (event) => {
   if (event.detail.requestConfig.verb === "post") location.reload();
 });
