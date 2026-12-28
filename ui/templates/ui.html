@@ -83,6 +83,15 @@
 {{ recorded.label }}{% if recorded.kind == crate::notes::model::ActorKind::Mcp %} (AI app){% endif %}
 {%- endmacro %}
 
+{# Who sees a note or a list. #}
+{% macro visibility(is_shared, is_owner, owner_name) %}
+{% if is_shared %}
+<span class="inline-flex max-w-full items-center gap-1 rounded-full border border-transparent bg-selected px-2 py-0.5 font-medium text-ink">{{ icons::icon("shared", "size-3.5") }}<span class="min-w-0">Shared by {% if is_owner %}you{% else %}{{ owner_name }}{% endif %}</span></span>
+{% else %}
+<span class="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-muted">{{ icons::icon("lock", "size-3.5") }}<span>Private</span></span>
+{% endif %}
+{% endmacro %}
+
 {# `app.js` shows the button, which needs it. #}
 {% macro copyable(id, what, text) %}
 <div class="rounded-md border border-line bg-surface">

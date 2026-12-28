@@ -1,9 +1,7 @@
 {% import "ui.html" as ui %}
 
 {% macro owner(info, user_id) %}
-{% if info.visibility == crate::notes::model::Visibility::Shared %}
-<span class="rounded-full bg-selected px-2 py-0.5 text-ink">Shared by {% if info.owner_id == user_id %}you{% else %}{{ info.owner_name }}{% endif %}</span>
-{% endif %}
+{{ ui::visibility(info.visibility == crate::notes::model::Visibility::Shared, info.owner_id == user_id, info.owner_name) }}
 {% endmacro %}
 
 {% macro edited(info) %}

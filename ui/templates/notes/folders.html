@@ -4,7 +4,7 @@
 
 {% block content %}
 {{ ui::heading("Folders") }}
-<p class="text-muted">Only you see your folders. Other people find your shared notes under Shared.</p>
+<p class="text-muted">Only you see your folders. Other people find your shared notes under All notes.</p>
 {% if !shell.folders.is_empty() %}
 <ul class="divide-y divide-line rounded-xl border border-line bg-surface">
   {% for folder in shell.folders %}
