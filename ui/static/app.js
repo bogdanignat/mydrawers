@@ -20,6 +20,11 @@ document.addEventListener("htmx:afterSwap", (event) => {
   document.querySelector("#sidebar [aria-current]")?.removeAttribute("aria-current");
 });
 
+// HTMX shows nothing when a form is refused. The page as it is now says why.
+document.addEventListener("htmx:responseError", (event) => {
+  if (event.detail.requestConfig.verb === "post") location.reload();
+});
+
 // A wide screen always shows the sidebar, which must not stay open there as a dialog over the page.
 const wide = matchMedia("(min-width: 64rem)");
 wide.addEventListener("change", () => {

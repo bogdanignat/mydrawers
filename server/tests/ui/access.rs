@@ -52,6 +52,8 @@ async fn anonymous_visitors_are_sent_to_sign_in() {
         "/folders/x/move",
         "/folders/x/delete",
         "/trash/empty",
+        "/tasks/x/complete",
+        "/tasks/x/reopen",
     ] {
         forms.push((path.to_owned(), Vec::new()));
     }
