@@ -6,7 +6,7 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::summary::ListSummary;
+use super::summary::{ListKind, ListSummary};
 use crate::{
     mcp::{
         caller::Caller,
@@ -38,6 +38,10 @@ struct CreateList {
     /// `shared` only if the user asked for it: all members can then see and change the list.
     #[serde(default)]
     visibility: Visibility,
+    /// `todo` for tasks and schedules, `checklist` for shopping, packing and other items to check off.
+    /// Defaults to `todo`.
+    #[serde(default)]
+    kind: ListKind,
     /// Titles of the first tasks, such as the things to buy.
     #[serde(default)]
     #[schemars(length(max = 50), inner(length(min = 1, max = 200)))]
@@ -52,6 +56,8 @@ struct UpdateList {
     expected_version: i64,
     #[schemars(length(min = 1, max = 100))]
     name: Option<String>,
+    /// `todo` or `checklist`, as in lists_create. The tasks stay as they are.
+    kind: Option<ListKind>,
     /// True hides the list and keeps its tasks as they are; false brings it back.
     archived: Option<bool>,
 }
@@ -98,8 +104,9 @@ impl Server {
         }))
     }
 
-    /// Create a list, for example for shopping, with its first tasks. Call lists_list first, to reuse
-    /// a list that already exists. The list is private unless visibility is `shared`.
+    /// Create a list with its first tasks: a `todo` for tasks and schedules, or a `checklist` for
+    /// shopping, packing and other items to check off. Call lists_list first, to reuse a list that
+    /// already exists. The list is private unless visibility is `shared`.
     #[tool(
         title = "Create a list",
         annotations(
@@ -120,13 +127,14 @@ impl Server {
             &caller.actor,
             &input.name,
             visibility,
+            input.kind.into(),
             input.items,
         )
         .await?;
         Ok(Json(ListSummary::new(&caller.actor, list)))
     }
 
-    /// Rename a list, archive it or bring it back. To share it, use lists_share.
+    /// Rename a list, change its kind, archive it or bring it back. To share it, use lists_share.
     #[tool(
         title = "Update a list",
         annotations(
@@ -141,13 +149,15 @@ impl Server {
         Extension(caller): Extension<Caller>,
         Parameters(input): Parameters<UpdateList>,
     ) -> Result<Json<ListSummary>, Failure> {
-        if input.name.is_none() && input.archived.is_none() {
-            return Err(
-                Error::Invalid("There is nothing to change: send a name or archived.").into(),
-            );
+        if input.name.is_none() && input.kind.is_none() && input.archived.is_none() {
+            return Err(Error::Invalid(
+                "There is nothing to change: send a name, a kind or archived.",
+            )
+            .into());
         }
         let update = ListUpdate {
             name: input.name,
+            kind: input.kind.map(Into::into),
             archived: input.archived,
         };
         let (id, version) = (&input.id, input.expected_version);

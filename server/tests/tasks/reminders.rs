@@ -197,8 +197,8 @@ async fn it_goes_when_there_is_nothing_left_to_remind_of() {
 
     assert_eq!(read(&family, member, EVENING).await.len(), 1);
     let archive = ListUpdate {
-        name: None,
         archived: Some(true),
+        ..ListUpdate::default()
     };
     lists::update(db, owner, &list, 1, archive).await.unwrap();
     assert!(read(&family, member, EVENING).await.is_empty());

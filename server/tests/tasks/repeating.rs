@@ -182,8 +182,8 @@ async fn days_are_marked_only_where_the_task_can_be_completed() {
         .await
         .unwrap();
     let archive = ListUpdate {
-        name: None,
         archived: Some(true),
+        ..ListUpdate::default()
     };
     lists::update(db, owner, &shared, 1, archive).await.unwrap();
     for task in [&mine, &ours] {

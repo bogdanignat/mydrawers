@@ -9,12 +9,22 @@ pub use crate::{
     repo::members::Person,
 };
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "lowercase")]
+pub enum ListKind {
+    #[default]
+    Todo,
+    /// Things to check off, such as a shopping list. The only kind that can be done.
+    Checklist,
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct List {
     pub id: String,
     pub owner_id: String,
     pub owner_name: String,
     pub name: String,
+    pub kind: ListKind,
     pub visibility: Visibility,
     pub version: i64,
     #[sqlx(flatten)]
@@ -22,14 +32,23 @@ pub struct List {
     pub last_actor_name: String,
     pub archived_at: Option<i64>,
     pub open_tasks: i64,
+    /// Open or done, without those in the trash.
+    pub total_tasks: i64,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+impl List {
+    pub fn is_done(&self) -> bool {
+        self.kind == ListKind::Checklist && self.total_tasks > 0 && self.open_tasks == 0
+    }
 }
 
 /// What is `None` stays as it is.
 #[derive(Debug, Default)]
 pub struct ListUpdate {
     pub name: Option<String>,
+    pub kind: Option<ListKind>,
     pub archived: Option<bool>,
 }
 

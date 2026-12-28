@@ -24,7 +24,14 @@ const UNKNOWN: &str = "/lists/0193f5a0-7c1e-7b52-8a4e-3f2d1c0b9a87";
 /// A list of the owner.
 async fn new_list(site: &Site, name: &str, visibility: Visibility) -> List {
     let family = &site.family;
-    let list = lists::create(family.db(), &family.owner, name, visibility, Vec::new());
+    let list = lists::create(
+        family.db(),
+        &family.owner,
+        name,
+        visibility,
+        Default::default(),
+        Vec::new(),
+    );
     list.await.unwrap()
 }
 
