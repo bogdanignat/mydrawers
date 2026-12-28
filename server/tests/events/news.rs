@@ -11,7 +11,7 @@ use mydrawers::{
     repo::event_subscriptions,
     tasks::{
         inbox, lists,
-        model::{Reminder, TaskUpdate, Visibility},
+        model::{ListKind, Reminder, TaskUpdate, Visibility},
         people, service,
     },
 };
@@ -45,7 +45,14 @@ const ELEVEN: i64 = 4_071_294_000;
 async fn remind_twice(setup: &Setup) {
     let (db, member) = (setup.family.db(), &setup.family.member);
     people::set_timezone(db, member, "UTC").await.unwrap();
-    let list = lists::create(db, member, "Own", Visibility::Private, Vec::new());
+    let list = lists::create(
+        db,
+        member,
+        "Own",
+        Visibility::Private,
+        ListKind::Todo,
+        Vec::new(),
+    );
     let list = list.await.unwrap().id;
     let remind = |title: &str, time: &str| TaskUpdate {
         title: Some(title.to_owned()),

@@ -6,7 +6,7 @@ use mydrawers::{
     tasks::{
         inbox, lists,
         model::{
-            Actor, State, TaskUpdate,
+            Actor, ListKind, State, TaskUpdate,
             Visibility::{Private, Shared},
         },
         people,
@@ -64,7 +64,15 @@ async fn a_disabled_user_writes_nothing() {
         .unwrap()
         .items
         .remove(0);
-    let own = lists::create(db, member, "Own", Private, vec!["Tea".to_owned()]).await;
+    let own = lists::create(
+        db,
+        member,
+        "Own",
+        Private,
+        ListKind::Todo,
+        vec!["Tea".to_owned()],
+    )
+    .await;
     let own = own.unwrap().id;
     let tea = open(&family, member, &own).await.unwrap().remove(0).id;
     assert!(members::disable(db, &member.user.id).await.unwrap());
@@ -72,6 +80,7 @@ async fn a_disabled_user_writes_nothing() {
     let before = (state(&family).await, rest(&family, member).await);
     for operation in [
         "rename",
+        "change the kind",
         "share",
         "unshare",
         "archive",
@@ -88,7 +97,7 @@ async fn a_disabled_user_writes_nothing() {
             assert_eq!(outcome(refused), "forbidden", "{operation}");
         }
     }
-    let created = lists::create(db, member, "New", Private, Vec::new()).await;
+    let created = lists::create(db, member, "New", Private, ListKind::Todo, Vec::new()).await;
     assert_eq!(outcome(created), "forbidden");
     let marked = mark(&family, member, &series, "2027-01-04", State::Done).await;
     assert_eq!(outcome(marked), "forbidden");

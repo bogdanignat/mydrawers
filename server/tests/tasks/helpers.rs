@@ -2,7 +2,8 @@ use chrono::Weekday;
 use mydrawers::tasks::{
     Error, Result, lists,
     model::{
-        Actor, Every, List, Occurrence, Repeat, State, Task, TaskFilter, TaskUpdate, Visibility,
+        Actor, Every, List, ListKind, Occurrence, Repeat, State, Task, TaskFilter, TaskUpdate,
+        Visibility,
     },
     occurrences, service,
 };
@@ -11,7 +12,8 @@ use crate::common::family::Family;
 
 pub async fn new_list(family: &Family, visibility: Visibility, items: &[&str]) -> List {
     let items = items.iter().map(|item| item.to_string()).collect();
-    let list = lists::create(family.db(), &family.owner, "Shopping", visibility, items).await;
+    let (db, owner) = (family.db(), &family.owner);
+    let list = lists::create(db, owner, "Shopping", visibility, ListKind::Todo, items).await;
     list.unwrap()
 }
 
