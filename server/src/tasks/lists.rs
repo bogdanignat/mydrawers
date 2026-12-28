@@ -7,7 +7,7 @@ use super::{
     access::{self, Operation},
     inbox::events,
     input,
-    model::{Actor, List, ListUpdate, TaskUpdate, Visibility},
+    model::{Actor, List, ListKind, ListUpdate, TaskUpdate, Visibility},
     repository::{changes, lists},
     service,
 };
@@ -21,11 +21,12 @@ pub async fn create(
     actor: &Actor,
     name: &str,
     visibility: Visibility,
+    kind: ListKind,
     items: Vec<String>,
 ) -> Result<List> {
     let name = input::list_name(name)?;
     let (mut tx, actor) = begin_write(db, actor).await?;
-    let id = lists::insert(&mut *tx, &actor, &name, visibility).await?;
+    let id = lists::insert(&mut *tx, &actor, &name, visibility, kind).await?;
     check_limit(&mut tx, &actor.user.id).await?;
     if !items.is_empty() {
         let list = access::find_list(&mut *tx, &actor, &id).await?;
@@ -62,12 +63,16 @@ pub async fn update(
         access::check(&actor, &old, Operation::Rename)?;
         new.name = input::list_name(&name)?;
     }
+    if let Some(kind) = update.kind {
+        access::check(&actor, &old, Operation::Rename)?;
+        new.kind = kind;
+    }
     if let Some(archived) = update.archived {
         access::check(&actor, &old, Operation::Archive)?;
         new.archived_at = archived.then(|| old.archived_at.unwrap_or_else(now));
     }
     access::check_version("list", old.version, expected_version)?;
-    if new.name == old.name && new.archived_at == old.archived_at {
+    if new.name == old.name && new.kind == old.kind && new.archived_at == old.archived_at {
         return Ok(old);
     }
     lists::save(&mut *tx, &actor, &new).await?;

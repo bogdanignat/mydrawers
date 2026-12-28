@@ -1,7 +1,7 @@
 use mydrawers::tasks::{
     lists,
     model::{
-        Field, ListUpdate, Status, TaskFilter, TaskUpdate,
+        Field, List, ListKind, ListUpdate, Status, TaskFilter, TaskUpdate,
         Visibility::{Private, Shared},
     },
     service,
@@ -80,7 +80,7 @@ async fn a_batch_is_written_whole_or_not_at_all() {
     }
     assert_eq!(open(&family, owner, &list).await.unwrap().len(), 2);
     let items = vec!["Milk".to_owned(), String::new()];
-    let refused = lists::create(db, owner, "Other", Private, items).await;
+    let refused = lists::create(db, owner, "Other", Private, ListKind::Todo, items).await;
     let message = refused.unwrap_err().to_string();
     assert!(message.starts_with("items[1]: The title"), "{message}");
     assert_eq!(lists::list(db, owner, true).await.unwrap().len(), 1);
@@ -106,7 +106,7 @@ async fn an_old_version_is_refused_and_only_one_concurrent_write_wins() {
 
     let rename = |name: &str| ListUpdate {
         name: Some(name.to_owned()),
-        archived: None,
+        ..ListUpdate::default()
     };
     let renamed = lists::update(db, owner, &list, 1, rename("Food")).await;
     assert_eq!(renamed.unwrap().version, 2);
@@ -170,15 +170,15 @@ async fn lists_and_open_tasks_are_limited() {
     }
 
     let archive = |archived| ListUpdate {
-        name: None,
         archived: Some(archived),
+        ..ListUpdate::default()
     };
     let archived = lists::update(db, owner, &list, 1, archive(true)).await;
     archived.unwrap();
     for _ in 0..100 {
         new_list(&family, Private, &[]).await;
     }
-    let one_more = lists::create(db, owner, "More", Private, Vec::new()).await;
+    let one_more = lists::create(db, owner, "More", Private, ListKind::Todo, Vec::new()).await;
     assert_eq!(outcome(one_more), "invalid");
     let back = lists::update(db, owner, &list, 2, archive(false)).await;
     assert_eq!(outcome(back), "invalid");
@@ -294,4 +294,66 @@ async fn a_field_is_changed_cleared_or_left_alone() {
     let cleared = service::update(db, owner, &id, 2, clear).await.unwrap();
     assert_eq!(cleared.content.details, "");
     assert_eq!(cleared.content.assigned_to, None);
+}
+
+async fn found(family: &Family, id: &str) -> List {
+    let all = lists::list(family.db(), &family.owner, true).await.unwrap();
+    all.into_iter().find(|list| list.id == id).unwrap()
+}
+
+fn to_kind(kind: ListKind) -> ListUpdate {
+    ListUpdate {
+        kind: Some(kind),
+        ..ListUpdate::default()
+    }
+}
+
+#[tokio::test]
+async fn the_kind_of_a_list_can_be_changed() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    let list = new_list(&family, Private, &[]).await.id;
+    // The second time changes nothing.
+    for _ in 0..2 {
+        let version = found(&family, &list).await.version;
+        let changed = lists::update(db, owner, &list, version, to_kind(ListKind::Checklist)).await;
+        let changed = changed.unwrap();
+        assert_eq!((changed.kind, changed.version), (ListKind::Checklist, 2));
+        assert_eq!(changed.name, "Shopping");
+    }
+    let old = lists::update(db, owner, &list, 1, to_kind(ListKind::Todo)).await;
+    assert_eq!(outcome(old), "conflict");
+    // Sharing writes the whole list.
+    let shared = lists::set_visibility(db, owner, &list, 2, Shared).await;
+    shared.unwrap();
+    assert_eq!(found(&family, &list).await.kind, ListKind::Checklist);
+}
+
+#[tokio::test]
+async fn only_a_checklist_with_all_its_items_checked_is_done() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    let list = lists::create(db, owner, "Bag", Private, ListKind::Checklist, Vec::new()).await;
+    let list = list.unwrap();
+    assert!(!list.is_done(), "empty");
+    let list = list.id;
+    let items = vec![titled("Socks"), titled("Tent")];
+    let items = service::create(db, owner, &list, items).await.unwrap();
+    let ids: Vec<_> = items.into_iter().map(|one| one.task.id).collect();
+    let (socks, tent) = ids.split_at(1);
+
+    for (ids, to, done) in [
+        (socks, Change::Complete, false),
+        (tent, Change::Complete, true),
+        (tent, Change::Reopen, false),
+        (tent, Change::Trash, true),
+        (socks, Change::Trash, false),
+        (socks, Change::Restore, true),
+    ] {
+        status::change(db, owner, ids, to).await.unwrap();
+        let list = found(&family, &list).await;
+        assert_eq!(list.is_done(), done, "{to:?}");
+    }
+    let todo = lists::update(db, owner, &list, 1, to_kind(ListKind::Todo)).await;
+    assert!(!todo.unwrap().is_done(), "a to-do list");
 }

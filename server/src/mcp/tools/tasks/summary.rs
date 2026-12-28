@@ -60,6 +60,33 @@ impl From<model::State> for State {
     }
 }
 
+#[derive(Clone, Copy, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[schemars(inline)]
+pub enum ListKind {
+    #[default]
+    Todo,
+    Checklist,
+}
+
+impl From<ListKind> for model::ListKind {
+    fn from(kind: ListKind) -> Self {
+        match kind {
+            ListKind::Todo => Self::Todo,
+            ListKind::Checklist => Self::Checklist,
+        }
+    }
+}
+
+impl From<model::ListKind> for ListKind {
+    fn from(kind: model::ListKind) -> Self {
+        match kind {
+            model::ListKind::Todo => Self::Todo,
+            model::ListKind::Checklist => Self::Checklist,
+        }
+    }
+}
+
 #[derive(Serialize, JsonSchema)]
 pub struct ListSummary {
     id: String,
@@ -67,11 +94,15 @@ pub struct ListSummary {
     /// Name of the user who owns the list.
     owner: String,
     owned_by_you: bool,
+    /// `todo`: tasks and schedules. `checklist`: things to check off, such as shopping.
+    kind: ListKind,
     /// `shared`: all members see the list and can change its tasks.
     visibility: Visibility,
     archived: bool,
     /// How many tasks are not done.
     open_tasks: i64,
+    /// Only a `checklist` can be done: it has items and all of them are checked.
+    done: bool,
     /// Grows with every change of the list itself. Needed by lists_update and lists_share.
     version: i64,
     /// Name of the user who made the last change.
@@ -84,6 +115,8 @@ impl ListSummary {
     pub fn new(actor: &Actor, list: List) -> Self {
         Self {
             owned_by_you: list.owner_id == actor.user.id,
+            kind: list.kind.into(),
+            done: list.is_done(),
             id: list.id,
             name: list.name,
             owner: list.owner_name,

@@ -1,3 +1,4 @@
+{% import "icons.html" as icons %}
 {% import "ui.html" as ui %}
 
 {% macro open_tasks(count) -%}
@@ -11,13 +12,71 @@
 </div>
 {% endmacro %}
 
-{% macro row(task) %}
-<li class="flex flex-wrap gap-x-3 gap-y-1 px-4 py-3 text-sm wrap-anywhere text-muted">
-  <p class="w-full text-base font-medium text-ink">{{ task.content.title }}</p>
-  {% if !task.content.details.is_empty() %}<p class="w-full whitespace-pre-wrap text-ink">{{ task.content.details }}</p>{% endif %}
-  {% if let Some(due) = crate::pages::lists::due(task.content) %}<span>{{ due }}</span>{% endif %}
-  {% if let Some(repeats) = crate::pages::lists::repeats(task.content) %}<span>{{ repeats }}</span>{% endif %}
-  {% if let Some(name) = task.assignee_name %}<span>Assigned to {{ name }}</span>{% endif %}
-  {% if let Some(at) = task.completed_at %}<span>Done{% if let Some(name) = task.completed_by_name %} by {{ name }}{% endif %}, {{ ui::time(at) }}</span>{% endif %}
+{% macro visibility(list, user_id) %}
+{% if list.visibility == crate::tasks::model::Visibility::Shared %}
+<span class="inline-flex max-w-full items-center gap-1 rounded-full bg-selected px-2 py-0.5 font-medium text-ink">{{ icons::icon("shared", "size-3.5") }}<span class="min-w-0">Shared by {% if list.owner_id == user_id %}you{% else %}{{ list.owner_name }}{% endif %}</span></span>
+{% else %}
+<span class="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-muted">{{ icons::icon("lock", "size-3.5") }}<span>Private</span></span>
+{% endif %}
+{% endmacro %}
+
+{% macro done_badge() %}
+<span class="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 font-medium text-on-accent">{{ icons::icon("check", "size-3.5") }}<span>Done</span></span>
+{% endmacro %}
+
+{# What is known about a list, under its name. #}
+{% macro about(list, user_id) %}
+<p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
+  {{ visibility(list, user_id) }}
+  {% if list.is_done() %}{{ done_badge() }}{% else %}<span>{{ open_tasks(list.open_tasks) }}</span>{% endif %}
+</p>
+{% endmacro %}
+
+{% macro card(list, user_id) %}
+<li class="relative space-y-1 px-4 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-hover">
+  <a class="font-medium break-words after:absolute after:inset-0{% if list.is_done() %} text-muted line-through{% endif %}" href="/lists/{{ list.id }}">{{ list.name }}</a>
+  {{ about(list, user_id) }}
+</li>
+{% endmacro %}
+
+{% macro filter_link(list, query, label, is_current) %}
+<a class="inline-flex min-h-11 items-center rounded-md px-3 text-sm hover:bg-hover aria-[current=page]:bg-selected aria-[current=page]:font-medium lg:min-h-9" href="/lists/{{ list.id }}{{ query }}"{% if is_current %} aria-current="page"{% endif %}>{{ label }}</a>
+{% endmacro %}
+
+{# The id keeps the focus on the button after HTMX has moved the task. `#list` itself stays, so that the answer
+   to a second quick click still has a place to go. #}
+{% macro mark(task, cursor, mine, action, outcome) %}
+<form class="-my-2.5 -ms-3 shrink-0" method="post" action="/tasks/{{ task.id }}/{{ action }}" hx-post="/tasks/{{ task.id }}/{{ action }}" hx-target="#list" hx-select="#list > *" hx-swap="innerHTML">
+  {% if let Some(cursor) = cursor %}<input type="hidden" name="cursor" value="{{ cursor }}">{% endif %}
+  {% if mine %}<input type="hidden" name="mine" value="1">{% endif %}
+  <button class="group inline-flex min-h-11 min-w-11 items-center justify-center rounded-md" type="submit" id="task-{{ task.id }}" aria-label="Mark {{ task.content.title }} as {{ outcome }}">
+    {% if task.completed_at.is_some() %}
+    <span class="flex size-5 items-center justify-center rounded border border-accent bg-accent text-on-accent group-hover:opacity-90">
+      <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+    </span>
+    {% else %}
+    <span class="size-5 rounded border border-control bg-surface group-hover:bg-hover"></span>
+    {% endif %}
+  </button>
+</form>
+{% endmacro %}
+
+{# Buttons are shown only for what the service would accept. #}
+{% macro row(task, user_id, cursor, mine) %}
+<li class="flex px-4 py-3 text-sm wrap-anywhere text-muted">
+  {% if !task.list_archived %}
+  {% if task.content.schedule.repeat.is_some() %}<span class="w-8 shrink-0"></span>
+  {% else if task.completed_at.is_some() %}{{ mark(task, cursor, mine, "reopen", "not done") }}
+  {% else %}{{ mark(task, cursor, mine, "complete", "done") }}{% endif %}
+  {% endif %}
+  <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+    <p class="w-full text-base font-medium {% if task.completed_at.is_some() %}text-muted line-through{% else %}text-ink{% endif %}">{{ task.content.title }}</p>
+    {% if !task.content.details.is_empty() %}<p class="w-full whitespace-pre-wrap text-ink">{{ task.content.details }}</p>{% endif %}
+    {% if let Some(due) = crate::pages::lists::words::due(task.content) %}<span>{{ due }}</span>{% endif %}
+    {% if let Some(repeats) = crate::pages::lists::words::repeats(task.content) %}<span>{{ repeats }}{% if !task.list_archived %} · mark a day from your AI app{% endif %}</span>{% endif %}
+    {% if task.content.assigned_to.as_ref() == Some(user_id) %}<span class="rounded-full bg-selected px-2 py-0.5 font-medium text-accent">Assigned to you</span>
+    {% else if let Some(name) = task.assignee_name %}<span class="rounded-full border border-line bg-canvas px-2 py-0.5 text-ink">Assigned to {{ name }}</span>{% endif %}
+    {% if let Some(at) = task.completed_at %}<span>Done{% if let Some(name) = task.completed_by_name %} by {{ name }}{% endif %}, {{ ui::time(at) }}</span>{% endif %}
+  </div>
 </li>
 {% endmacro %}

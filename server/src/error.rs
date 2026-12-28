@@ -101,15 +101,18 @@ impl From<notes::Error> for AppError {
     }
 }
 
-/// The pages of tasks only read, so only these refusals have a meaning here.
+/// A page changes one task at a time, so the place in the batch means nothing to its user.
 impl From<tasks::Error> for AppError {
     fn from(error: tasks::Error) -> Self {
         use tasks::Error::*;
         match error {
             ListNotFound | TaskNotFound => Self::NotFound,
             Forbidden => Self::Forbidden,
+            Conflict { .. } | NoTimezone | CannotBeAssigned | Repeats | Invalid(_) => {
+                Self::Refused(StatusCode::UNPROCESSABLE_ENTITY, error.to_string())
+            }
+            At { error, .. } => Self::from(*error),
             Internal(error) => Self::Internal(error),
-            other => Self::Internal(other.into()),
         }
     }
 }

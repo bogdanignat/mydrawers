@@ -18,7 +18,7 @@ use mydrawers::{
     secret::token_hash,
     tasks::{
         lists,
-        model::{Actor, List, TaskUpdate, Visibility},
+        model::{Actor, List, ListKind, TaskUpdate, Visibility},
     },
 };
 use rmcp::serde_json::{Value, from_slice, json};
@@ -171,7 +171,15 @@ impl Setup {
     /// Announced to the member and the admin.
     pub async fn share(&self, name: &str) -> List {
         let (db, owner) = (self.family.db(), &self.family.owner);
-        let shared = lists::create(db, owner, name, Visibility::Shared, Vec::new()).await;
+        let shared = lists::create(
+            db,
+            owner,
+            name,
+            Visibility::Shared,
+            ListKind::Todo,
+            Vec::new(),
+        )
+        .await;
         shared.unwrap()
     }
 

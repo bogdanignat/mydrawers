@@ -226,8 +226,8 @@ async fn it_shows_only_what_concerns_the_user() {
     let archived = new_list(&family, Shared, &[]).await.id;
     add_both(&archived, "Archived", None).await;
     let archive = ListUpdate {
-        name: None,
         archived: Some(true),
+        ..ListUpdate::default()
     };
     let update = lists::update(db, owner, &archived, 1, archive).await;
     update.unwrap();

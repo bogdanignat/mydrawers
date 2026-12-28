@@ -135,6 +135,46 @@ async fn a_shopping_list_goes_through_the_tools() {
 }
 
 #[tokio::test]
+async fn a_checklist_goes_through_the_tools() {
+    let family = Family::new().await;
+    let ana = Client::new(&family.app, &family.owner, "tasks:write").await;
+    let new = json!({ "name": "Plans", "items": ["Tent"] });
+    let list = ana.ok("lists_create", new).await;
+    assert_eq!(list["kind"], "todo");
+    let id = &list["id"];
+    let change = json!({ "id": id, "expected_version": 1, "kind": "checklist" });
+    let changed = ana.ok("lists_update", change).await;
+    assert_eq!(changed["kind"], "checklist");
+    assert_eq!(changed["done"], false);
+    let tasks = ana.ok("tasks_list", json!({ "list_id": id })).await;
+    let ids = json!({ "ids": [tasks["tasks"][0]["id"]] });
+    ana.ok("tasks_complete", ids).await;
+    let new = json!({ "name": "Packing", "kind": "checklist" });
+    assert_eq!(ana.ok("lists_create", new).await["kind"], "checklist");
+    let before = ana.ok("lists_list", json!({})).await;
+    assert_eq!(before["lists"][0]["done"], true);
+
+    let other = json!({ "id": id, "expected_version": 2, "kind": "other" });
+    for (tool, arguments, reason) in [
+        (
+            "lists_create",
+            json!({ "name": "x", "kind": "other" }),
+            "unknown variant",
+        ),
+        ("lists_update", other, "unknown variant"),
+        (
+            "lists_update",
+            json!({ "id": id, "expected_version": 2 }),
+            "nothing to change",
+        ),
+    ] {
+        let message = ana.refused(tool, arguments).await;
+        assert!(message.contains(reason), "{message}");
+    }
+    assert_eq!(ana.ok("lists_list", json!({})).await, before);
+}
+
+#[tokio::test]
 async fn members_are_only_ids_and_names_of_active_users() {
     let family = Family::new().await;
     let disable = "UPDATE users SET disabled_at = 1 WHERE role = 'admin'";

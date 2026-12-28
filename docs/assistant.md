@@ -35,6 +35,10 @@ Use your own words. Some examples:
 - **A reminder:** "Remind me on Friday at 9 to call the dentist."
 - **Your day:** "What do I have to do today?"
 
+You can also check things off by hand in mydrawers. **To-dos** has your lists of tasks and **Lists** has your
+checklists, such as shopping; a checklist with everything checked off moves to **Done**. In a shared list,
+**Mine** shows only what is assigned to you. A day of a task that repeats is marked from your AI app.
+
 ## 5. Be told what is new
 
 Reminders, lists that others share and tasks that they assign to you wait in your **inbox**. mydrawers itself

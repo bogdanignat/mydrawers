@@ -64,6 +64,32 @@ async fn tasks_are_added_to_a_database_that_has_notes() {
 }
 
 #[tokio::test]
+async fn lists_from_before_kinds_are_todo_lists() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("test.db");
+    let options = SqliteConnectOptions::new().filename(&path);
+    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
+    let old = old.unwrap();
+    sqlx::migrate!().run_to(6, &old).await.unwrap();
+    let data = "INSERT INTO users (id, email, name, role, created_at)
+            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
+        INSERT INTO task_lists (id, owner_id, name, visibility, version, last_actor_type,
+                                last_actor_id, last_actor_label, created_at, updated_at)
+            VALUES ('list', 'ana', 'Shopping', 'private', 1, 'user', 'ana', 'Ana', 0, 0)";
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    old.close().await;
+
+    let new = db::open(&path).await.unwrap();
+    let kept = "SELECT name || kind || version FROM task_lists";
+    assert_eq!(pragma(&new, kept).await, "Shoppingtodo1");
+    let update = async |sql: &'static str| sqlx::query(sql).execute(&new).await;
+    let known = update("UPDATE task_lists SET kind = 'checklist'").await;
+    assert!(known.is_ok());
+    let unknown = update("UPDATE task_lists SET kind = 'other'").await;
+    assert!(unknown.is_err());
+}
+
+#[tokio::test]
 async fn connections_use_the_expected_settings() {
     let app = TestApp::without_users(&[]).await;
     assert_eq!(pragma(&app.state.db, "PRAGMA journal_mode").await, "wal");

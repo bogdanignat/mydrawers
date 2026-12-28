@@ -48,7 +48,10 @@
       {{ nav_link("/", "All notes", "note") }}
       {{ nav_link("/?shared=1", "Shared", "shared") }}
       {% endif %}
-      {% if shell.has_tasks %}{{ nav_link("/lists", "Lists", "list") }}{% endif %}
+      {% if shell.has_tasks %}
+      {{ nav_link("/todos", "To-dos", "todo") }}
+      {{ nav_link("/lists", "Lists", "list") }}
+      {% endif %}
     </ul>
     {% if shell.has_notes %}
     <h2 class="mt-5 px-3 pb-1 text-sm font-medium text-muted">Folders</h2>

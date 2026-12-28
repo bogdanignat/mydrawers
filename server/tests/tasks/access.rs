@@ -1,7 +1,7 @@
 use mydrawers::tasks::{
     Error, Result, lists,
     model::{
-        Actor, ListUpdate,
+        Actor, ListKind, ListUpdate,
         Visibility::{Private, Shared},
     },
     service,
@@ -22,6 +22,7 @@ const NONE: &str = "not found";
 const RULES: &[(&str, [&str; 6])] = &[
     ("see the list", [OK, OK, OK, OK, NONE, NONE]),
     ("rename", [OK, OK, NO, NO, NONE, NONE]),
+    ("change the kind", [OK, OK, NO, NO, NONE, NONE]),
     ("share", [OK, OK, NO, NO, NONE, NONE]),
     ("unshare", [OK, OK, NO, OK, NONE, NONE]),
     ("archive", [OK, OK, NO, OK, NONE, NONE]),
@@ -52,8 +53,8 @@ pub async fn attempt(
     let set = |change| status::change(db, actor, std::slice::from_ref(&task_id), change);
     let update = |update| lists::update(db, actor, list, list_version, update);
     let archive = |archived| ListUpdate {
-        name: None,
         archived: Some(archived),
+        ..ListUpdate::default()
     };
     match operation {
         "see the list" => {
@@ -63,8 +64,19 @@ pub async fn attempt(
         }
         "rename" => {
             let name = Some("New".to_owned());
-            let archived = None;
-            update(ListUpdate { name, archived }).await.map(drop)
+            let rename = ListUpdate {
+                name,
+                ..ListUpdate::default()
+            };
+            update(rename).await.map(drop)
+        }
+        "change the kind" => {
+            let kind = Some(ListKind::Checklist);
+            let change = ListUpdate {
+                kind,
+                ..ListUpdate::default()
+            };
+            update(change).await.map(drop)
         }
         "share" => lists::set_visibility(db, actor, list, list_version, Shared)
             .await
@@ -99,7 +111,7 @@ async fn versions(family: &Family, list: &str, task: &str) -> (i64, i64) {
 /// Everything that an operation could change.
 pub async fn state(family: &Family) -> String {
     let sql = "SELECT concat(
-        (SELECT group_concat(concat_ws('|', id, name, visibility, version, archived_at))
+        (SELECT group_concat(concat_ws('|', id, name, kind, visibility, version, archived_at))
          FROM task_lists),
         (SELECT group_concat(concat_ws('|', id, title, version, completed_at, deleted_at))
          FROM tasks))";

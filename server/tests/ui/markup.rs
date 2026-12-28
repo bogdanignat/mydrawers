@@ -83,7 +83,14 @@ async fn hostile_text_is_shown_as_text_on_every_page() {
     let trashed = create(Visibility::Shared).await;
     trash::put(family.db(), &owner, &trashed).await.unwrap();
 
-    let list = lists::create(family.db(), &owner, HOSTILE, Visibility::Shared, Vec::new());
+    let list = lists::create(
+        family.db(),
+        &owner,
+        HOSTILE,
+        Visibility::Shared,
+        tasks::model::ListKind::Todo,
+        Vec::new(),
+    );
     let list = list.await.unwrap().id;
     let task = TaskUpdate {
         title: Some(HOSTILE.to_owned()),
