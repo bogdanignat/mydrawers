@@ -11,6 +11,7 @@ pub mod events;
 pub mod healthcheck;
 pub mod markdown;
 pub mod mcp;
+pub mod memory;
 pub mod notes;
 pub mod oauth;
 pub mod outbound;
