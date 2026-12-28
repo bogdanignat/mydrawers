@@ -4,7 +4,7 @@ use axum::http::request::Parts;
 use rmcp::{ErrorData, RoleServer, model::Tool, service::RequestContext};
 use sqlx::SqlitePool;
 
-use super::internal_error;
+use super::{internal_error, tools::ToolAccess};
 use crate::{
     auth::{
         bearer::{self, ConnectedApp, Identity},
@@ -53,28 +53,17 @@ impl Caller {
         self.actor.user.role == Role::Admin && self.writes_everything
     }
 
-    /// A tool needs the right to write in its module unless it is marked as read-only. Without a
-    /// module, it works on the whole server.
-    pub fn may_use(&self, module: Option<Module>, tool: &Tool) -> bool {
-        let Some(module) = module else {
-            return self.may_use_server();
+    /// A tool of a module needs the right to write in it unless it is marked as read-only.
+    pub fn may_use(&self, access: ToolAccess, tool: &Tool) -> bool {
+        let module = match access {
+            ToolAccess::Module(module) => module,
+            ToolAccess::AnyMember => return !self.scopes.is_empty(),
+            ToolAccess::ServerAdmin => return self.may_use_server(),
         };
         let annotations = tool.annotations.as_ref();
         match annotations.and_then(|annotations| annotations.read_only_hint) {
             Some(true) => self.may(module, Access::Read),
             _ => self.may(module, Access::Write),
-        }
-    }
-
-    /// Like `refusal`, for what `may_use` does not allow.
-    pub fn tool_refusal(&self, module: Option<Module>) -> String {
-        match module {
-            Some(module) => self.refusal(module),
-            None => {
-                "Only an admin can use this tool, with an access token that allows writing in all \
-                     modules. If the user is an admin, he has to connect with such a token."
-                    .to_owned()
-            }
         }
     }
 
@@ -164,7 +153,23 @@ mod tests {
             ("notes:write", &[Module::Tasks], false),
         ] {
             let caller = caller(Role::Admin, scopes, enabled);
-            let may_use = caller.may_use(Some(Module::Notes), &tool);
+            let may_use = caller.may_use(ToolAccess::Module(Module::Notes), &tool);
+            assert_eq!(may_use, allowed, "{scopes}");
+        }
+    }
+
+    #[test]
+    fn tool_of_any_member_needs_a_token_with_access_to_an_enabled_module() {
+        let tool = Tool::new("x", "x", JsonObject::new());
+        for (scopes, enabled, allowed) in [
+            ("notes:read", &Module::ALL[..], true),
+            ("tasks:read", &Module::ALL, true),
+            ("notes:write", &Module::ALL, true),
+            ("notes:write", &[Module::Tasks], false),
+            ("", &Module::ALL, false),
+        ] {
+            let caller = caller(Role::Member, scopes, enabled);
+            let may_use = caller.may_use(ToolAccess::AnyMember, &tool);
             assert_eq!(may_use, allowed, "{scopes}");
         }
     }
@@ -186,7 +191,8 @@ mod tests {
             (Role::Member, all, &Module::ALL, false),
         ] {
             let caller = caller(role, scopes, enabled);
-            assert_eq!(caller.may_use(None, &tool), allowed, "{role:?} {scopes}");
+            let may_use = caller.may_use(ToolAccess::ServerAdmin, &tool);
+            assert_eq!(may_use, allowed, "{role:?} {scopes}");
         }
     }
 }

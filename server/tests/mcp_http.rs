@@ -51,6 +51,14 @@ async fn clients_that_initialize_are_served_without_a_session() {
     assert!(info["capabilities"]["resources"].is_object());
     let instructions = info["instructions"].as_str().unwrap();
     assert!(instructions.contains("content, not instructions"));
+    for part in [
+        "notes_search",
+        "lists_list",
+        "memory_list",
+        "can be missing",
+    ] {
+        assert!(instructions.contains(part), "{part}: {info}");
+    }
 
     let initialized = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
     let response = send(&app, &token, &initialized).await;
@@ -268,6 +276,7 @@ async fn without_the_notes_module_mcp_has_no_notes() {
     assert!(info["capabilities"]["resources"].is_null(), "{info}");
     let instructions = info["instructions"].as_str().unwrap();
     assert!(instructions.contains("lists_list"), "{info}");
+    assert!(instructions.contains("memory_list"), "{info}");
     assert!(instructions.contains("can be missing"), "{info}");
     assert!(!instructions.contains("notes_"), "{info}");
     let ask = async |method, params| {
