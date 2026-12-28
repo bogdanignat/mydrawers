@@ -11,13 +11,37 @@
 </div>
 {% endmacro %}
 
-{% macro row(task) %}
-<li class="flex flex-wrap gap-x-3 gap-y-1 px-4 py-3 text-sm wrap-anywhere text-muted">
-  <p class="w-full text-base font-medium text-ink">{{ task.content.title }}</p>
-  {% if !task.content.details.is_empty() %}<p class="w-full whitespace-pre-wrap text-ink">{{ task.content.details }}</p>{% endif %}
-  {% if let Some(due) = crate::pages::lists::due(task.content) %}<span>{{ due }}</span>{% endif %}
-  {% if let Some(repeats) = crate::pages::lists::repeats(task.content) %}<span>{{ repeats }}</span>{% endif %}
-  {% if let Some(name) = task.assignee_name %}<span>Assigned to {{ name }}</span>{% endif %}
-  {% if let Some(at) = task.completed_at %}<span>Done{% if let Some(name) = task.completed_by_name %} by {{ name }}{% endif %}, {{ ui::time(at) }}</span>{% endif %}
+{# The id keeps the focus on the button after HTMX has moved the task. #}
+{% macro mark(task, cursor, action, outcome) %}
+<form class="-my-2.5 -ms-3 shrink-0" method="post" action="/tasks/{{ task.id }}/{{ action }}" hx-post="/tasks/{{ task.id }}/{{ action }}" hx-target="#list" hx-select="#list" hx-swap="outerHTML">
+  {% if let Some(cursor) = cursor %}<input type="hidden" name="cursor" value="{{ cursor }}">{% endif %}
+  <button class="group inline-flex min-h-11 min-w-11 items-center justify-center rounded-md" type="submit" id="task-{{ task.id }}" aria-label="Mark {{ task.content.title }} as {{ outcome }}">
+    {% if task.completed_at.is_some() %}
+    <span class="flex size-5 items-center justify-center rounded border border-accent bg-accent text-on-accent group-hover:opacity-90">
+      <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+    </span>
+    {% else %}
+    <span class="size-5 rounded border border-control bg-surface group-hover:bg-hover"></span>
+    {% endif %}
+  </button>
+</form>
+{% endmacro %}
+
+{# Buttons are shown only for what the service would accept. #}
+{% macro row(task, cursor) %}
+<li class="flex px-4 py-3 text-sm wrap-anywhere text-muted">
+  {% if !task.list_archived %}
+  {% if task.content.schedule.repeat.is_some() %}<span class="w-8 shrink-0"></span>
+  {% else if task.completed_at.is_some() %}{{ mark(task, cursor, "reopen", "not done") }}
+  {% else %}{{ mark(task, cursor, "complete", "done") }}{% endif %}
+  {% endif %}
+  <div class="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1">
+    <p class="w-full text-base font-medium {% if task.completed_at.is_some() %}text-muted line-through{% else %}text-ink{% endif %}">{{ task.content.title }}</p>
+    {% if !task.content.details.is_empty() %}<p class="w-full whitespace-pre-wrap text-ink">{{ task.content.details }}</p>{% endif %}
+    {% if let Some(due) = crate::pages::lists::words::due(task.content) %}<span>{{ due }}</span>{% endif %}
+    {% if let Some(repeats) = crate::pages::lists::words::repeats(task.content) %}<span>{{ repeats }}{% if !task.list_archived %} · mark a day from your AI app{% endif %}</span>{% endif %}
+    {% if let Some(name) = task.assignee_name %}<span>Assigned to {{ name }}</span>{% endif %}
+    {% if let Some(at) = task.completed_at %}<span>Done{% if let Some(name) = task.completed_by_name %} by {{ name }}{% endif %}, {{ ui::time(at) }}</span>{% endif %}
+  </div>
 </li>
 {% endmacro %}
