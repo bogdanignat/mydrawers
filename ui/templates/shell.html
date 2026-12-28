@@ -46,7 +46,6 @@
     <ul>
       {% if shell.has_notes %}
       {{ nav_link("/", "All notes", "note") }}
-      {{ nav_link("/?shared=1", "Shared", "shared") }}
       {% endif %}
       {% if shell.has_tasks %}
       {{ nav_link("/todos", "To-dos", "todo") }}

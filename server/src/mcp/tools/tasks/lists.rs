@@ -38,8 +38,8 @@ struct CreateList {
     /// `shared` only if the user asked for it: all members can then see and change the list.
     #[serde(default)]
     visibility: Visibility,
-    /// `todo` for tasks and schedules, `checklist` for shopping, packing and other items to check off.
-    /// Defaults to `todo`.
+    /// `todo` for tasks and schedules (shown under To-dos), `checklist` for shopping, packing and
+    /// other items to check off (shown under Lists). Defaults to `todo`.
     #[serde(default)]
     kind: ListKind,
     /// Titles of the first tasks, such as the things to buy.

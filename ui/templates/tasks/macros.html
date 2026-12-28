@@ -13,11 +13,7 @@
 {% endmacro %}
 
 {% macro visibility(list, user_id) %}
-{% if list.visibility == crate::tasks::model::Visibility::Shared %}
-<span class="inline-flex max-w-full items-center gap-1 rounded-full bg-selected px-2 py-0.5 font-medium text-ink">{{ icons::icon("shared", "size-3.5") }}<span class="min-w-0">Shared by {% if list.owner_id == user_id %}you{% else %}{{ list.owner_name }}{% endif %}</span></span>
-{% else %}
-<span class="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-muted">{{ icons::icon("lock", "size-3.5") }}<span>Private</span></span>
-{% endif %}
+{{ ui::visibility(list.visibility == crate::tasks::model::Visibility::Shared, list.owner_id == user_id, list.owner_name) }}
 {% endmacro %}
 
 {% macro done_badge() %}

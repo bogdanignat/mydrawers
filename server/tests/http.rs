@@ -4,7 +4,7 @@ use axum::{
     http::{StatusCode, header},
     response::Response,
 };
-use common::{HTTPS, TestApp};
+use common::{HTTPS, TestApp, text};
 
 async fn get(path: &str) -> Response {
     TestApp::without_users(&[]).await.get(path, "").await
@@ -21,6 +21,22 @@ async fn static_refuses_missing_files_and_path_traversal() {
         "/static/%2fetc%2fpasswd",
     ] {
         assert_eq!(get(path).await.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn pages_link_static_files_by_their_content() {
+    let page = text(get("/setup").await).await;
+    for name in ["app.css", "htmx.min.js", "app.js"] {
+        let start = format!("\"/static/{name}?v=");
+        let (_, rest) = page.split_once(&start).expect(name);
+        let version = rest.split('"').next().unwrap();
+        assert_eq!(version.len(), 16, "{name}");
+        let file = get(&format!("/static/{name}?v={version}")).await;
+        assert_eq!(file.status(), StatusCode::OK, "{name}");
+        assert_eq!(file.headers()[header::CACHE_CONTROL], "no-cache");
+        let etag = file.headers()[header::ETAG].to_str().unwrap();
+        assert!(etag.starts_with(&format!("\"{version}")), "{name}: {etag}");
     }
 }
 
