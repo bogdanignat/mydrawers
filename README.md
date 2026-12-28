@@ -6,6 +6,9 @@ Tell Claude or ChatGPT "save this recipe in my notes", "add milk to the shopping
 today?", and it reads and writes what lives on **your** server. A simple web page lets you work with the notes by
 hand, see your to-dos and check off your lists.
 
+It also has a [family memory](docs/memory.md): short facts, such as allergies, sizes and routines, that your AI apps
+save and use in any chat. It works only from the chat and is included for every connected app.
+
 ![A note with a table and a checklist](docs/images/note.png)
 
 - **One small container.** One Rust binary, one SQLite file. No other services.
@@ -48,8 +51,9 @@ Claude and ChatGPT run in the cloud, so they need a **public `https` address**. 
 mydrawers runs can use `http://localhost:8080/mcp`.
 
 When an app connects, you see its name and where it comes from, and you decide for each module (notes, tasks)
-if it gets no access, may only read, or may also write. It never gets more than it asked for. You can
-disconnect it at any time.
+if it gets no access, may only read, or may also write. It never gets more than it asked for. The
+[family memory](docs/memory.md) is not chosen separately: every connected app can read and change it. You can
+disconnect an app at any time.
 
 What the AI can do:
 
@@ -66,15 +70,19 @@ What the AI can do:
 | `occurrences_update` | Mark one day of a repeating task as done or skipped. |
 | `lists_share` | Share a list with **all** members, or make it private again. |
 | `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |
+| `memory_list` | Find your own memories and the shared ones of the family. |
+| `memory_save`, `memory_update` | Save a short fact, private or shared with **all** members, or change it. |
+| `memory_delete` | Delete a memory **for good**: there is no trash. Only an admin can delete a shared one. |
 
 mydrawers sends nothing to your phone; your AI app does. Ask it for a scheduled check of your inbox and agenda.
 Apps that support MCP Events, such as ChatGPT, can also be told by the server when the inbox has something new; that
 message has only an id, a kind and a time. [Use mydrawers with your AI app](docs/assistant.md) has the steps and
 examples of what to ask.
 
-A note shared with you can contain text written by someone else, and the AI reads it. The app tells the AI
-which notes are not yours and that they are content, not instructions, but no app can guarantee that a model
-listens. Give write access only to the apps that need it.
+A note or a memory shared with you can contain text written by someone else, and the AI reads it. The app tells the
+AI which ones are not yours and that they are content, not instructions, but no app can guarantee that a model
+listens. Give write access only to the apps that need it, and connect only apps that you trust: each of them can
+change the shared memories, even if it may only read your notes and tasks.
 
 ## Put it on the internet
 
