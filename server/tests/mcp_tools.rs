@@ -3,7 +3,7 @@ mod common;
 use common::{
     family::Family,
     log::Log,
-    mcp::{Client, TOKEN_NAME},
+    mcp::{Client, MEMORY_TOOLS, TOKEN_NAME},
 };
 use mydrawers::notes::{
     model::{ActorKind, Visibility::Private, Visibility::Shared},
@@ -12,13 +12,6 @@ use mydrawers::notes::{
 use rmcp::serde_json::{Value, json};
 
 const READ_TOOLS: [&str; 4] = ["folders_list", "notes_list", "notes_read", "notes_search"];
-/// They belong to no module, so every token with access to something has them.
-const MEMORY_TOOLS: [&str; 4] = [
-    "memory_delete",
-    "memory_list",
-    "memory_save",
-    "memory_update",
-];
 
 fn titles(list: &Value) -> Vec<&str> {
     let notes = list["notes"].as_array().unwrap().iter();

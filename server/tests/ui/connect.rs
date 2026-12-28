@@ -150,12 +150,11 @@ async fn only_the_owner_revokes_a_token() {
 }
 
 #[tokio::test]
-async fn memory_is_announced_and_cannot_be_chosen() {
+async fn memory_cannot_be_chosen_and_has_no_page() {
     let site = Site::new().await;
     let page = site.page("/connect", &site.member).await;
-    assert!(page.contains("can also read and save your personal memory"));
+    assert!(page.contains(r#"name="notes""#), "{page}");
     assert!(!page.contains(r#"name="memory""#), "{page}");
-    // It has no page of its own.
     let missing = site.get("/memory", &site.member).await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 }

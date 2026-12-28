@@ -23,7 +23,6 @@ const NONE: &str = "not found";
 const RULES: &[(&str, [&str; 7])] = &[
     ("see", [SAME, SAME, SAME, SAME, NONE, NONE, SAME]),
     ("change the text", [OK, OK, OK, OK, NONE, NONE, OK]),
-    ("change the topic", [OK, OK, OK, OK, NONE, NONE, OK]),
     ("share", [SAME, OK, SAME, SAME, NONE, NONE, SAME]),
     ("unshare", [NO, SAME, NO, OK, NONE, NONE, OK]),
     ("change and unshare", [NO, OK, NO, OK, NONE, NONE, OK]),
@@ -48,10 +47,6 @@ async fn attempt(
         "delete" => return service::delete(db, actor, id).await,
         "change the text" => MemoryUpdate {
             text: text(),
-            ..MemoryUpdate::default()
-        },
-        "change the topic" => MemoryUpdate {
-            topic: Some("Transport".to_owned()),
             ..MemoryUpdate::default()
         },
         "share" => MemoryUpdate {

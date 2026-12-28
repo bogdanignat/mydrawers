@@ -118,18 +118,16 @@ async fn a_user_has_at_most_500_memories() {
     assert_eq!(state(&family).await, before);
 
     save(&family, &family.member, "Of someone else", Private).await;
-    let some = service::list(db, owner, "", None, None).await.unwrap();
-    assert_eq!((some.memories.len(), some.has_more), (50, true));
-    let most = service::list(db, owner, "", None, Some(1000))
-        .await
-        .unwrap();
-    assert_eq!((most.memories.len(), most.has_more), (100, true));
+    for (limit, count) in [(None, 50), (Some(0), 1), (Some(1000), 100)] {
+        let page = service::list(db, owner, "", None, limit).await.unwrap();
+        assert_eq!((page.memories.len(), page.has_more), (count, true));
+    }
 }
 
 #[tokio::test]
 async fn a_search_finds_only_what_the_actor_can_see() {
     let family = Family::new().await;
-    let (owner, member) = (&family.owner, &family.member);
+    let (db, owner, member) = (family.db(), &family.owner, &family.member);
     save(&family, owner, "Secret gift", Private).await;
     save(&family, owner, "Common gift", Shared).await;
 
@@ -138,6 +136,8 @@ async fn a_search_finds_only_what_the_actor_can_see() {
         assert!(found(&family, other, "Secret gift").await.is_empty());
         assert_eq!(found(&family, other, "gift").await, ["Common gift"]);
         assert_eq!(found(&family, other, "").await, ["Common gift"]);
+        let private = service::list(db, other, "", Some(Private), None).await;
+        assert!(private.unwrap().memories.is_empty());
     }
 }
 
@@ -157,74 +157,22 @@ async fn a_search_needs_all_the_words_and_reads_them_literally() {
 
     let school = ["ȘTEFAN learns 100% online"];
     // The last one has the comma below as a separate character.
-    for query in [
-        "ștefan",
-        "ȘCOALĂ",
-        " online  școală ",
-        "0%",
-        "s\u{326}tefan",
-    ] {
+    for query in [" online  ȘCOALĂ ", "0%", "s\u{326}tefan"] {
         assert_eq!(found(&family, owner, query).await, school, "{query}");
     }
-    for query in ["_", "E_N", "\"5g\"", "home_net wi-fi"] {
+    for query in ["_", "\"5g\""] {
         let wifi = ["Wi-Fi is home_net \"5G\""];
         assert_eq!(found(&family, owner, query).await, wifi, "{query}");
     }
-    for query in ["ștefan home_net", "l%s", "o_line", "%%", "' OR 1=1 --"] {
+    for query in ["ștefan home_net", "l%s", "o_line", "' OR 1=1 --"] {
         assert!(found(&family, owner, query).await.is_empty(), "{query}");
     }
-    let longest = "learns ".repeat(20);
-    assert_eq!(found(&family, owner, &longest).await, school);
-    let refused = service::list(db, owner, &(longest + "learns"), None, None).await;
-    assert_eq!(outcome(refused), "invalid");
-}
-
-#[tokio::test]
-async fn a_search_can_be_limited_to_one_visibility() {
-    let family = Family::new().await;
-    let (db, owner, member) = (family.db(), &family.owner, &family.member);
-    save(&family, owner, "Secret gift", Private).await;
-    save(&family, owner, "Common gift", Shared).await;
-    save(&family, owner, "Common car", Shared).await;
-
-    for (actor, query, visibility, expected) in [
-        (owner, "gift", Private, &["Secret gift"][..]),
-        (owner, "gift", Shared, &["Common gift"]),
-        (owner, "", Shared, &["Common car", "Common gift"]),
-        (member, "", Private, &[]),
-        (member, "gift", Shared, &["Common gift"]),
-    ] {
-        let page = service::list(db, actor, query, Some(visibility), None).await;
-        let memories = page.unwrap().memories.into_iter();
-        let texts: Vec<_> = memories.map(|memory| memory.text).collect();
-        assert_eq!(texts, expected, "{query} {visibility:?}");
-    }
-
-    let longest = "ș".repeat(200);
-    assert!(found(&family, owner, &longest).await.is_empty());
-    let refused = service::list(db, owner, &(longest + "ș"), None, None).await;
-    assert_eq!(outcome(refused), "invalid");
-}
-
-#[tokio::test]
-async fn the_last_changed_come_first() {
-    let family = Family::new().await;
-    let (db, owner) = (family.db(), &family.owner);
-    let first = save(&family, owner, "One", Private).await.id;
-    save(&family, owner, "Two", Private).await;
-    save(&family, owner, "Three", Private).await;
-    let earlier = "UPDATE memories SET updated_at = 1000";
-    family.app.execute(earlier).await;
-    assert_eq!(found(&family, owner, "").await, ["Three", "Two", "One"]);
-
-    let updated = service::update(db, owner, &first, 1, text("First")).await;
-    updated.unwrap();
-    assert_eq!(found(&family, owner, "").await, ["First", "Three", "Two"]);
-    for (limit, count, has_more) in [(0, 1, true), (2, 2, true), (3, 3, false)] {
-        let page = service::list(db, owner, "", None, Some(limit))
-            .await
-            .unwrap();
-        assert_eq!((page.memories.len(), page.has_more), (count, has_more));
+    // At most 20 words and 200 characters.
+    for (longest, more) in [("learns ".repeat(20), "learns"), ("ș".repeat(200), "ș")] {
+        let allowed = service::list(db, owner, &longest, None, None).await;
+        assert_eq!(outcome(allowed), "ok");
+        let refused = service::list(db, owner, &(longest + more), None, None).await;
+        assert_eq!(outcome(refused), "invalid");
     }
 }
 

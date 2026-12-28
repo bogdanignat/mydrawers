@@ -17,6 +17,13 @@ use super::{TestApp, text};
 pub const MODERN: &str = "2026-07-28";
 pub const LEGACY: &str = "2025-11-25";
 pub const TOKEN_NAME: &str = "Assistant";
+/// They belong to no module, so every token with access to something has them.
+pub const MEMORY_TOOLS: [&str; 4] = [
+    "memory_delete",
+    "memory_list",
+    "memory_save",
+    "memory_update",
+];
 
 pub async fn token(db: &SqlitePool, user_id: &str, scopes: &str) -> String {
     let scopes = Scopes::parse(scopes).unwrap();

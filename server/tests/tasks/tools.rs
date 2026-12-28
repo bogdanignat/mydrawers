@@ -2,7 +2,10 @@ use mydrawers::tasks::model::Visibility::Private;
 use rmcp::serde_json::{Value, json};
 
 use crate::{
-    common::{family::Family, mcp::Client},
+    common::{
+        family::Family,
+        mcp::{Client, MEMORY_TOOLS},
+    },
     helpers::{new_list, open},
 };
 
@@ -13,13 +16,6 @@ const READ_TOOLS: [&str; 6] = [
     "members_list",
     "profile_read",
     "tasks_list",
-];
-/// They belong to no module, so every token with access to something has them.
-const MEMORY_TOOLS: [&str; 4] = [
-    "memory_delete",
-    "memory_list",
-    "memory_save",
-    "memory_update",
 ];
 const DESTRUCTIVE: [&str; 6] = [
     "lists_share",
@@ -78,16 +74,9 @@ async fn each_token_reaches_only_what_it_allows() {
     calls.push(("inbox_acknowledge", json!({ "ids": ["x"] })));
 
     let reader = Client::new(&family.app, &family.owner, "tasks:read").await;
-    assert_eq!(
-        sorted(reader.tool_names().await),
-        sorted(
-            [&READ_TOOLS[..], &MEMORY_TOOLS]
-                .concat()
-                .into_iter()
-                .map(str::to_owned)
-                .collect()
-        )
-    );
+    let mut visible = [&READ_TOOLS[..], &MEMORY_TOOLS].concat();
+    visible.sort();
+    assert_eq!(sorted(reader.tool_names().await), visible);
     for (tool, arguments) in &calls {
         let message = reader.refused(tool, arguments.clone()).await;
         assert!(message.contains("can only read tasks"), "{message}");
