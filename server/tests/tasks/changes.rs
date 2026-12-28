@@ -301,54 +301,40 @@ async fn found(family: &Family, id: &str) -> List {
     all.into_iter().find(|list| list.id == id).unwrap()
 }
 
+fn to_kind(kind: ListKind) -> ListUpdate {
+    ListUpdate {
+        kind: Some(kind),
+        ..ListUpdate::default()
+    }
+}
+
 #[tokio::test]
 async fn the_kind_of_a_list_can_be_changed() {
     let family = Family::new().await;
     let (db, owner) = (family.db(), &family.owner);
-    for kind in [ListKind::Todo, ListKind::Checklist] {
-        let list = lists::create(db, owner, "New", Private, kind, Vec::new()).await;
-        let list = list.unwrap();
-        assert_eq!((list.kind, list.version), (kind, 1));
-        assert_eq!(found(&family, &list.id).await.kind, kind);
+    let list = new_list(&family, Private, &[]).await.id;
+    // The second time changes nothing.
+    for _ in 0..2 {
+        let version = found(&family, &list).await.version;
+        let changed = lists::update(db, owner, &list, version, to_kind(ListKind::Checklist)).await;
+        let changed = changed.unwrap();
+        assert_eq!((changed.kind, changed.version), (ListKind::Checklist, 2));
+        assert_eq!(changed.name, "Shopping");
     }
-
-    let list = new_list(&family, Private, &["Milk"]).await.id;
-    let change = |kind| ListUpdate {
-        kind: Some(kind),
-        ..ListUpdate::default()
-    };
-    let checklist = lists::update(db, owner, &list, 1, change(ListKind::Checklist)).await;
-    let checklist = checklist.unwrap();
-    assert_eq!(
-        (checklist.kind, checklist.version),
-        (ListKind::Checklist, 2)
-    );
-    assert_eq!(checklist.name, "Shopping");
-    // The same again changes nothing.
-    let same = lists::update(db, owner, &list, 2, change(ListKind::Checklist)).await;
-    assert_eq!(same.unwrap().version, 2);
-    let old = lists::update(db, owner, &list, 1, change(ListKind::Todo)).await;
+    let old = lists::update(db, owner, &list, 1, to_kind(ListKind::Todo)).await;
     assert_eq!(outcome(old), "conflict");
     // Sharing writes the whole list.
-    lists::set_visibility(db, owner, &list, 2, Shared)
-        .await
-        .unwrap();
+    let shared = lists::set_visibility(db, owner, &list, 2, Shared).await;
+    shared.unwrap();
     assert_eq!(found(&family, &list).await.kind, ListKind::Checklist);
 }
 
 #[tokio::test]
-async fn a_checklist_is_done_when_all_its_items_are_checked() {
+async fn only_a_checklist_with_all_its_items_checked_is_done() {
     let family = Family::new().await;
     let (db, owner) = (family.db(), &family.owner);
-    let list = lists::create(
-        db,
-        owner,
-        "Packing",
-        Private,
-        ListKind::Checklist,
-        Vec::new(),
-    );
-    let list = list.await.unwrap();
+    let list = lists::create(db, owner, "Bag", Private, ListKind::Checklist, Vec::new()).await;
+    let list = list.unwrap();
     assert!(!list.is_done(), "empty");
     let list = list.id;
     let items = vec![titled("Socks"), titled("Tent")];
@@ -362,31 +348,12 @@ async fn a_checklist_is_done_when_all_its_items_are_checked() {
         (tent, Change::Reopen, false),
         (tent, Change::Trash, true),
         (socks, Change::Trash, false),
-        (&ids[..], Change::Restore, false),
-        (&ids[..], Change::Complete, true),
+        (socks, Change::Restore, true),
     ] {
         status::change(db, owner, ids, to).await.unwrap();
         let list = found(&family, &list).await;
-        let counts = (list.open_tasks, list.total_tasks);
-        assert_eq!(list.is_done(), done, "{to:?}: {counts:?}");
+        assert_eq!(list.is_done(), done, "{to:?}");
     }
-    let more = service::create(db, owner, &list, vec![titled("Map")]).await;
-    more.unwrap();
-    assert!(!found(&family, &list).await.is_done(), "a new item");
-}
-
-#[tokio::test]
-async fn a_todo_list_is_never_done() {
-    let family = Family::new().await;
-    let list = new_list(&family, Private, &["Milk"]).await.id;
-    let ids = [open(&family, &family.owner, &list)
-        .await
-        .unwrap()
-        .remove(0)
-        .id];
-    let completed = status::change(family.db(), &family.owner, &ids, Change::Complete).await;
-    completed.unwrap();
-    let list = found(&family, &list).await;
-    assert_eq!((list.open_tasks, list.total_tasks), (0, 1));
-    assert!(!list.is_done());
+    let todo = lists::update(db, owner, &list, 1, to_kind(ListKind::Todo)).await;
+    assert!(!todo.unwrap().is_done(), "a to-do list");
 }

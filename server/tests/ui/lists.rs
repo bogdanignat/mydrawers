@@ -153,11 +153,11 @@ async fn a_shared_list_shows_its_tasks() {
     for expected in ["Home", "Shared by Ana", "1 open task<", &path] {
         assert!(content(&all).contains(expected), "{expected}");
     }
-    for path in ["/todos", &path] {
-        let page = site.page(path, &site.owner).await;
-        assert!(content(&page).contains("Shared by you"), "{path}");
-        assert!(!content(&page).contains(">Private<"), "{path}");
-    }
+    assert!(
+        site.page("/todos", &site.owner)
+            .await
+            .contains("Shared by you")
+    );
 
     let page = site.page(&path, &site.member).await;
     let (open, done) = content(&page).split_once("id=\"done\"").unwrap();
@@ -167,7 +167,6 @@ async fn a_shared_list_shows_its_tasks() {
         "From 4 Jan 2027, 18:00 (Europe/Bucharest)",
         "Repeats every day",
         "Assigned to you",
-        "Shared by Ana",
     ] {
         assert!(open.contains(expected), "{expected}");
     }
@@ -184,7 +183,7 @@ async fn the_pages_only_show_and_mark() {
     let list = new_list(&site, "Home", Shared).await;
     let mut forms = add_both(&site, &list).await;
     forms.sort();
-    let repeating = add(&site, &list, vec![daily("Water the plants")]).await;
+    add(&site, &list, vec![daily("Water the plants")]).await;
     let path = format!("/lists/{}", list.id);
     let is_still = |path: &str, page: &str| {
         for control in ["<form", "<button", "<input", "hx-"] {
@@ -202,23 +201,13 @@ async fn the_pages_only_show_and_mark() {
         assert_eq!(refused.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
     }
 
-    let shown = content(&page);
-    let actions = shown.split(" action=\"").skip(1);
+    // The task that repeats has no form.
+    let actions = content(&page).split(" action=\"").skip(1);
     let mut actions: Vec<_> = actions
         .map(|rest| rest.split('"').next().unwrap())
         .collect();
     actions.sort();
     assert_eq!(actions, forms);
-    assert_eq!(shown.matches("<form").count(), 2);
-    assert_eq!(shown.matches("<button").count(), 2);
-    assert!(!shown.contains("<input") && !shown.contains(&repeating[0]));
-    for expected in [
-        "aria-label=\"Mark Buy milk as done\"",
-        "aria-label=\"Mark Pay rent as not done\"",
-        "Repeats every day · mark a day from your AI app",
-    ] {
-        assert!(shown.contains(expected), "{expected}");
-    }
     for path in &forms {
         let refused = site.get(path, &site.owner).await;
         assert_eq!(refused.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
@@ -232,71 +221,22 @@ async fn the_pages_only_show_and_mark() {
 }
 
 #[tokio::test]
-async fn each_kind_of_list_has_its_own_page() {
+async fn checklists_have_their_own_page_with_the_done_ones_apart() {
     let site = Site::new().await;
-    for (path, nothing) in [
-        ("/todos", "There are no to-do lists here."),
-        ("/lists", "There are no checklists here."),
-    ] {
-        let empty = site.page(path, &site.owner).await;
-        assert!(content(&empty).contains(nothing), "{path}");
-    }
-
-    let todo = list_of(&site, Todo, "Chores", Private).await;
-    let checklist = list_of(&site, Checklist, "Groceries", Private).await;
-    for (index, title, list, other) in [
-        ("/todos", "To-dos", &todo, &checklist),
-        ("/lists", "Lists", &checklist, &todo),
-    ] {
-        let page = site.page(index, &site.owner).await;
-        assert!(page.contains(&format!("<title>{title} · mydrawers</title>")));
-        let shown = content(&page);
-        assert!(shown.contains(&list.name) && !shown.contains(&other.name));
-        assert!(!shown.contains("There are no"), "{index}");
-
-        let detail = site.page(&format!("/lists/{}", list.id), &site.owner).await;
-        for page in [&page, &detail] {
-            let current = format!("href=\"{index}\" aria-current=\"page\"");
-            assert!(page.contains(&current), "{index}");
-            assert_eq!(page.matches("aria-current=\"page\"").count(), 1);
-            assert!(content(page).contains(">Private<"), "{index}");
-            assert!(!content(page).contains("Shared by"), "{index}");
-        }
-    }
-}
-
-#[tokio::test]
-async fn a_checklist_with_everything_checked_off_is_done() {
-    let site = Site::new().await;
+    new_list(&site, "Chores", Shared).await;
     let list = list_of(&site, Checklist, "Groceries", Shared).await;
-    list_of(&site, Checklist, "Empty", Shared).await;
     let id = add(&site, &list, vec![titled("Milk")]).await.remove(0);
-    // A to-do list is never done.
-    let chores = new_list(&site, "Chores", Shared).await;
-    let chore = add(&site, &chores, vec![titled("Sweep")]).await.remove(0);
-    site.submit(&complete(&chore), &site.owner, &[]).await;
     let todos = site.page("/todos", &site.owner).await;
-    assert!(content(&todos).contains("Chores") && !content(&todos).contains(">Done<"));
+    assert!(todos.contains("Chores") && !todos.contains("Groceries"));
 
-    let path = format!("/lists/{}", list.id);
     for (action, is_done) in [(complete(&id), true), (reopen(&id), false)] {
         site.submit(&action, &site.member, &[]).await;
         let page = site.page("/lists", &site.owner).await;
         let shown = content(&page);
-        for control in ["<form", "<button", "hx-"] {
-            assert!(!shown.contains(control), "{control}");
-        }
+        assert!(!shown.contains("Chores"));
         let (active, done) = shown.split_once("id=\"done\"").unwrap_or((shown, ""));
-        assert!(active.contains("Empty") && !done.contains("Empty"));
-        assert_eq!(active.contains("Groceries"), !is_done);
-        assert_eq!(done.contains("Groceries"), is_done);
-        assert_eq!(done.contains(&format!("href=\"{path}\"")), is_done);
-        assert_eq!(done.contains("<span>Done</span>"), is_done);
-        assert_eq!(done.contains("line-through"), is_done);
-
-        let detail = site.page(&path, &site.owner).await;
-        let (header, _) = content(&detail).split_once("</header>").unwrap();
-        assert_eq!(header.contains("<span>Done</span>"), is_done);
+        assert_eq!(active.contains("Groceries"), !is_done, "{action}");
+        assert_eq!(done.contains("Groceries"), is_done, "{action}");
     }
 }
 

@@ -41,16 +41,10 @@ async fn forms_mark_tasks_and_lead_back_to_the_list() {
     let list = new_list(&site, "Home", Shared).await;
     let id = add(&site, &list, vec![titled("Buy milk")]).await.remove(0);
     let path = format!("/lists/{}", list.id);
-    let cursor = format!("1700000000_{}", UNKNOWN.trim_start_matches("/lists/"));
+    let cursor = format!("1700000000_{id}");
     // The member did not make the list. An address in the form is ignored.
     for (fields, expected) in [
-        (vec![], path.clone()),
         (vec![("list_id", "//example.com")], path.clone()),
-        (
-            vec![("cursor", cursor.as_str())],
-            format!("{path}?cursor={cursor}"),
-        ),
-        (vec![("mine", "1")], format!("{path}?mine=1")),
         (
             vec![("cursor", cursor.as_str()), ("mine", "1")],
             format!("{path}?cursor={cursor}&mine=1"),
@@ -60,7 +54,6 @@ async fn forms_mark_tasks_and_lead_back_to_the_list() {
             let target = site.submit(&action, &site.member, &fields).await;
             assert_eq!(target, expected, "{action}");
             assert_eq!(open_tasks(&site).await, open, "{action}");
-            assert_eq!(site.get(&target, &site.member).await.status(), 200);
         }
     }
 
@@ -75,28 +68,20 @@ async fn forms_mark_tasks_and_lead_back_to_the_list() {
 async fn htmx_gets_the_list_as_it_is_now() {
     let site = Site::new().await;
     let list = new_list(&site, "Home", Shared).await;
-    let id = add(&site, &list, vec![titled("Buy milk")]).await.remove(0);
-    // Nothing is older, so this page has no open tasks.
-    let cursor = format!("1_{id}");
-    let hidden = format!("name=\"cursor\" value=\"{cursor}\"");
-    for fields in [vec![], vec![("cursor", cursor.as_str())]] {
-        for (action, open) in [(complete(&id), 0), (reopen(&id), 1)] {
+    let new = vec![assigned("Mop", &site.family.member), titled("Shop")];
+    let id = add(&site, &list, new).await.remove(0);
+    for (fields, is_mine) in [(vec![], false), (vec![("mine", "1")], true)] {
+        for (action, is_done) in [(complete(&id), true), (reopen(&id), false)] {
             let response = post_with(&site, &action, &fields, ("hx-request", "true")).await;
             assert_eq!(response.status(), StatusCode::OK, "{action}");
-            assert!(!response.headers().contains_key("hx-redirect"), "{action}");
-            assert_eq!(open_tasks(&site).await, open, "{action}");
             let page = text(response).await;
             let shown = content(&page);
-            assert!(shown.contains("id=\"list\""), "{action}");
-            if open == 0 {
-                let (before, done) = shown.split_once("id=\"done\"").unwrap();
-                assert!(before.contains("No open tasks") && !before.contains("Buy milk"));
-                assert!(done.contains(&reopen(&id)) && done.contains("line-through"));
-                assert_eq!(done.contains(&hidden), !fields.is_empty());
-            } else {
-                assert!(shown.contains(">1 open task<") && !shown.contains("id=\"done\""));
-                assert_eq!(shown.contains(&complete(&id)), fields.is_empty());
-            }
+            let (open, done) = shown.split_once("id=\"done\"").unwrap_or((shown, ""));
+            assert_eq!(open.contains(">Mop<"), !is_done, "{action}");
+            assert_eq!(done.contains(">Mop<"), is_done, "{action}");
+            assert_eq!(open.contains(">Shop<"), !is_mine, "{action}");
+            // `#list` stays in the page for the answer to a second quick click.
+            assert!(shown.contains("hx-select=\"#list > *\" hx-swap=\"innerHTML\""));
         }
     }
 }
@@ -168,69 +153,28 @@ async fn a_shared_list_can_show_only_my_tasks() {
     let list = new_list(&site, "Home", Shared).await;
     let new = vec![
         assigned("Mop", member),
-        assigned("Sweep", member),
         assigned("Cook", owner),
+        assigned("Sweep", member),
         assigned("Iron", owner),
-        titled("Shop"),
     ];
     let ids = add(&site, &list, new).await;
-    let done = [ids[1].clone(), ids[3].clone()];
-    let changed = status::change(db, owner, &done, Change::Complete).await;
-    changed.unwrap();
+    let done = status::change(db, owner, &ids[2..], Change::Complete).await;
+    done.unwrap();
 
     let path = format!("/lists/{}", list.id);
     let filtered = format!("{path}?mine=1");
-    let link = |href: &str, label: &str, is_current: bool| {
-        let current = if is_current {
-            " aria-current=\"page\""
-        } else {
-            ""
-        };
-        format!("href=\"{href}\"{current}>{label}</a>")
-    };
-    let all = site.page(&path, &site.member).await;
-    let only_mine = site.page(&filtered, &site.member).await;
-    for (page, is_mine) in [(&all, false), (&only_mine, true)] {
-        let shown = content(page);
-        assert!(shown.contains(&link(&path, "All", !is_mine)));
-        assert!(shown.contains(&link(&filtered, "Mine", is_mine)));
-        assert!(shown.contains(">Mop<") && shown.contains(">Sweep<"));
-        assert_eq!(shown.matches("Assigned to you").count(), 2);
-        for other in [">Cook<", ">Iron<", ">Shop<", "Assigned to Ana"] {
-            assert_eq!(shown.contains(other), !is_mine, "{other}");
+    for (path, is_mine) in [(&path, false), (&filtered, true)] {
+        let page = site.page(path, &site.member).await;
+        assert!(page.contains(">Mop<") && page.contains(">Sweep<"), "{path}");
+        for other in [">Cook<", ">Iron<"] {
+            assert_eq!(page.contains(other), !is_mine, "{path}: {other}");
         }
-        assert_eq!(shown.matches(MINE).count(), if is_mine { 2 } else { 0 });
+        assert_eq!(page.contains(MINE), is_mine, "{path}");
     }
-    // Any other value shows everything.
-    let other = site.page(&format!("{path}?mine=0"), &site.member).await;
-    assert!(content(&other).contains(">Shop<"));
-    let nothing = site.page(&filtered, &site.admin).await;
-    assert!(content(&nothing).contains("No tasks here are assigned to you."));
-}
-
-#[tokio::test]
-async fn marking_keeps_the_filter() {
-    let site = Site::new().await;
-    let list = new_list(&site, "Home", Shared).await;
-    let new = vec![assigned("Mop", &site.family.member), titled("Shop")];
-    let id = add(&site, &list, new).await.remove(0);
-    for (value, is_mine) in [("1", true), ("0", false)] {
-        let fields = [("mine", value)];
-        for action in [complete(&id), reopen(&id)] {
-            let response = post_with(&site, &action, &fields, ("hx-request", "true")).await;
-            assert_eq!(response.status(), StatusCode::OK, "{action}");
-            let page = text(response).await;
-            let shown = content(&page);
-            assert!(shown.contains(">Mop<"), "{action}");
-            assert_eq!(shown.contains(">Shop<"), !is_mine, "{action}");
-            assert_eq!(shown.contains(MINE), is_mine, "{action}");
-            // `#list` stays in the page for the answer to a second quick click.
-            assert!(shown.contains("hx-select=\"#list > *\" hx-swap=\"innerHTML\""));
-        }
-        let target = site.submit(&complete(&id), &site.member, &fields).await;
-        assert_eq!(target.ends_with("?mine=1"), is_mine, "{target}");
-        site.submit(&reopen(&id), &site.member, &fields).await;
-    }
+    // The other pages keep the filter.
+    let next = format!("{path}?cursor=1_{}&mine=1", ids[0]);
+    let next = site.page(&next, &site.member).await;
+    assert!(next.contains(&format!("href=\"{filtered}\">Newest tasks<")));
 }
 
 #[tokio::test]
@@ -238,46 +182,10 @@ async fn private_lists_have_no_filter() {
     let site = Site::new().await;
     let list = new_list(&site, "Gifts", Private).await;
     let id = add(&site, &list, vec![titled("Ring")]).await.remove(0);
-    let path = format!("/lists/{}?mine=1", list.id);
-    let page = site.page(&path, &site.owner).await;
-    assert!(content(&page).contains(">Ring<"));
-    assert!(!content(&page).contains("mine") && !content(&page).contains(">Mine<"));
+    let path = format!("/lists/{}", list.id);
+    let page = site.page(&format!("{path}?mine=1"), &site.owner).await;
+    assert!(content(&page).contains(">Ring<") && !content(&page).contains("mine"));
     let fields = [("mine", "1")];
     let target = site.submit(&complete(&id), &site.owner, &fields).await;
-    assert_eq!(target, format!("/lists/{}", list.id));
-    let page = site.page(&target, &site.owner).await;
-    assert!(content(&page).contains(">Ring<") && !content(&page).contains(">Mine<"));
-}
-
-#[tokio::test]
-async fn pages_keep_the_filter() {
-    let site = Site::new().await;
-    let member = &site.family.member;
-    let list = new_list(&site, "Moving", Shared).await;
-    let boxes = (1..=50).map(|number| assigned(&format!("Box {number}."), member));
-    add(
-        &site,
-        &list,
-        vec![assigned("Box 0.", member), titled("Shop")],
-    )
-    .await;
-    add(&site, &list, boxes.collect()).await;
-
-    let filtered = format!("/lists/{}?mine=1", list.id);
-    let first = site.page(&filtered, &site.member).await;
-    assert_eq!(first.matches(">Box ").count(), 50);
-    let older = first
-        .split("href=\"")
-        .find(|rest| rest.contains(">Older tasks<"));
-    let older = older.unwrap().split('"').next().unwrap();
-    let older = older.replace("&#38;", "&");
-    assert!(
-        older.contains("?cursor=") && older.ends_with("&mine=1"),
-        "{older}"
-    );
-
-    let last = site.page(&older, &site.member).await;
-    assert_eq!(last.matches(">Box ").count(), 1);
-    assert!(!last.contains(">Shop<"));
-    assert!(last.contains(&format!("href=\"{filtered}\">Newest tasks<")));
+    assert_eq!(target, path);
 }

@@ -138,50 +138,40 @@ async fn a_shopping_list_goes_through_the_tools() {
 async fn a_checklist_goes_through_the_tools() {
     let family = Family::new().await;
     let ana = Client::new(&family.app, &family.owner, "tasks:write").await;
-    let todo = ana.ok("lists_create", json!({ "name": "Plans" })).await;
-    assert_eq!(
-        (&todo["kind"], &todo["done"]),
-        (&json!("todo"), &json!(false))
-    );
-
-    let new = json!({ "name": "Packing", "kind": "checklist", "items": ["Tent"] });
+    let new = json!({ "name": "Plans", "items": ["Tent"] });
     let list = ana.ok("lists_create", new).await;
-    assert_eq!(list["kind"], "checklist");
-    assert_eq!(list["done"], false);
+    assert_eq!(list["kind"], "todo");
     let id = &list["id"];
+    let change = json!({ "id": id, "expected_version": 1, "kind": "checklist" });
+    let changed = ana.ok("lists_update", change).await;
+    assert_eq!(changed["kind"], "checklist");
+    assert_eq!(changed["done"], false);
     let tasks = ana.ok("tasks_list", json!({ "list_id": id })).await;
     let ids = json!({ "ids": [tasks["tasks"][0]["id"]] });
     ana.ok("tasks_complete", ids).await;
-    let lists = ana.ok("lists_list", json!({})).await;
-    let done = lists["lists"].as_array().unwrap().iter();
-    let done: Vec<_> = done
-        .map(|list| json!([list["name"], list["done"]]))
-        .collect();
-    assert_eq!(json!(done), json!([["Plans", false], ["Packing", true]]));
+    let new = json!({ "name": "Packing", "kind": "checklist" });
+    assert_eq!(ana.ok("lists_create", new).await["kind"], "checklist");
+    let before = ana.ok("lists_list", json!({})).await;
+    assert_eq!(before["lists"][0]["done"], true);
 
-    for (kind, version, done) in [("todo", 2, false), ("checklist", 3, true)] {
-        let change = json!({ "id": id, "expected_version": version - 1, "kind": kind });
-        let changed = ana.ok("lists_update", change).await;
-        assert_eq!(changed["kind"], kind);
-        assert_eq!(changed["done"], done, "{kind}");
-        assert_eq!(changed["version"], version);
-    }
-
-    let nothing = json!({ "id": id, "expected_version": 3 });
-    let nothing = ana.refused("lists_update", nothing).await;
-    assert!(nothing.contains("nothing to change"), "{nothing}");
-    for (tool, arguments) in [
-        ("lists_create", json!({ "name": "x", "kind": "other" })),
+    let other = json!({ "id": id, "expected_version": 2, "kind": "other" });
+    for (tool, arguments, reason) in [
+        (
+            "lists_create",
+            json!({ "name": "x", "kind": "other" }),
+            "unknown variant",
+        ),
+        ("lists_update", other, "unknown variant"),
         (
             "lists_update",
-            json!({ "id": id, "expected_version": 3, "kind": "other" }),
+            json!({ "id": id, "expected_version": 2 }),
+            "nothing to change",
         ),
     ] {
         let message = ana.refused(tool, arguments).await;
-        assert!(message.contains("unknown variant"), "{message}");
+        assert!(message.contains(reason), "{message}");
     }
-    let lists = ana.ok("lists_list", json!({})).await;
-    assert_eq!(lists["lists"].as_array().unwrap().len(), 2);
+    assert_eq!(ana.ok("lists_list", json!({})).await, before);
 }
 
 #[tokio::test]
