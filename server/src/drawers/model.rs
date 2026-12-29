@@ -14,6 +14,7 @@ pub struct Drawer {
     pub visibility: Visibility,
     #[sqlx(try_from = "String")]
     pub view_spec: ViewSpec,
+    pub item_count: i64,
     pub version: i64,
     #[sqlx(flatten)]
     pub last_actor: RecordedActor,

@@ -1,0 +1,186 @@
+use std::collections::BTreeMap;
+
+use rmcp::schemars::{self, JsonSchema};
+use serde::Serialize;
+
+use crate::{
+    drawers::model::{Actor, Drawer, Item, ViewSpec},
+    mcp::tools::summary::Visibility,
+};
+
+#[derive(Serialize, JsonSchema)]
+pub struct DrawerSummary {
+    id: String,
+    name: String,
+    /// `shared`: all members see the drawer and can change its items.
+    visibility: Visibility,
+    /// False if the drawer belongs to another member, who shared it.
+    owned_by_you: bool,
+    owner_name: String,
+    #[schemars(with = "schema::ViewSpec")]
+    view_spec: ViewSpec,
+    item_count: i64,
+    /// Grows with every change of the drawer itself. Needed by drawers_update.
+    version: i64,
+    /// The page of the drawer in the web app.
+    web_url: String,
+}
+
+impl DrawerSummary {
+    pub fn new(public_url: &str, actor: &Actor, drawer: Drawer) -> Self {
+        Self {
+            owned_by_you: drawer.owner_id == actor.user.id,
+            web_url: drawer_url(public_url, &drawer.id),
+            id: drawer.id,
+            name: drawer.name,
+            visibility: drawer.visibility.into(),
+            owner_name: drawer.owner_name,
+            view_spec: drawer.view_spec,
+            item_count: drawer.item_count,
+            version: drawer.version,
+        }
+    }
+}
+
+/// An item without its notes.
+#[derive(Serialize, JsonSchema)]
+pub struct ItemSummary {
+    id: String,
+    title: String,
+    /// The values of the drawer's fields, by key. A field without a value is left out.
+    fields: BTreeMap<String, String>,
+    /// As YYYY-MM-DD. Missing if the item has no date.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    due_on: Option<String>,
+    /// Grows with every change. Needed by drawer_items_update.
+    version: i64,
+    /// The page of the item in the web app, where the user can add files.
+    web_url: String,
+}
+
+impl ItemSummary {
+    pub fn new(public_url: &str, view_spec: &ViewSpec, item: Item) -> Self {
+        let web_url = item_url(public_url, &item);
+        let mut fields = item.content.fields.0;
+        // An item keeps the values of the fields that were removed from its drawer.
+        fields.retain(|key, _| view_spec.fields.iter().any(|field| field.key == *key));
+        Self {
+            id: item.id,
+            title: item.content.title,
+            fields,
+            due_on: item.content.due_on,
+            version: item.version,
+            web_url,
+        }
+    }
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct ItemDetails {
+    #[serde(flatten)]
+    item: ItemSummary,
+    drawer_id: String,
+    /// Empty if it has none.
+    notes: String,
+}
+
+impl ItemDetails {
+    pub fn new(public_url: &str, view_spec: &ViewSpec, mut item: Item) -> Self {
+        Self {
+            drawer_id: item.drawer_id.clone(),
+            notes: std::mem::take(&mut item.content.notes),
+            item: ItemSummary::new(public_url, view_spec, item),
+        }
+    }
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Deleted {
+    pub id: String,
+    pub deleted: bool,
+}
+
+pub fn drawer_url(public_url: &str, id: &str) -> String {
+    format!("{public_url}/drawers/{id}")
+}
+
+pub fn item_url(public_url: &str, item: &Item) -> String {
+    let drawer = drawer_url(public_url, &item.drawer_id);
+    format!("{drawer}/items/{}", item.id)
+}
+
+// What the model is told about the `ViewSpec` of the drawers module, which reads and checks it.
+#[expect(dead_code, reason = "only the schemas are used")]
+pub mod schema {
+    use super::{JsonSchema, schemars};
+
+    /// How the drawer is shown and which fields its items have.
+    #[derive(JsonSchema)]
+    #[schemars(inline, deny_unknown_fields)]
+    pub struct ViewSpec {
+        /// `shelf`: covers on a shelf, such as books. `gallery`: large pictures. `table`: rows with
+        /// `columns`, to compare values. `list`: simple rows.
+        layout: Layout,
+        /// Defaults to `slate`.
+        #[schemars(default)]
+        accent: Accent,
+        /// Every item also has a title, notes and a date, so do not add fields for them.
+        #[schemars(default, length(max = 12))]
+        fields: Vec<Field>,
+        /// Key of the field shown under the title.
+        subtitle: Option<String>,
+        /// Key of the field shown as a badge, such as a status.
+        badge: Option<String>,
+        /// Keys of the fields shown by the `table` layout, in their order.
+        #[schemars(default, length(max = 6))]
+        columns: Vec<String>,
+        /// What the date of an item means in this drawer, such as `Expires`.
+        #[schemars(length(min = 1, max = 30))]
+        due_label: Option<String>,
+    }
+
+    #[derive(JsonSchema)]
+    #[schemars(inline, rename_all = "lowercase")]
+    enum Layout {
+        Shelf,
+        Table,
+        List,
+        Gallery,
+    }
+
+    #[derive(Default, JsonSchema)]
+    #[schemars(inline, rename_all = "lowercase")]
+    enum Accent {
+        #[default]
+        Slate,
+        Amber,
+        Emerald,
+        Sky,
+        Rose,
+        Violet,
+    }
+
+    #[derive(JsonSchema)]
+    #[schemars(inline, deny_unknown_fields)]
+    struct Field {
+        /// Only a-z, 0-9 and _. Items keep their values under it, so do not change it later.
+        #[schemars(length(min = 1, max = 30))]
+        key: String,
+        /// The name that the user sees.
+        #[schemars(length(min = 1, max = 40))]
+        label: String,
+        kind: Kind,
+        /// The allowed values. Required for the kind `choice`, not allowed for the others.
+        #[schemars(default, length(max = 10), inner(length(min = 1, max = 40)))]
+        choices: Vec<String>,
+    }
+
+    #[derive(JsonSchema)]
+    #[schemars(inline, rename_all = "lowercase")]
+    enum Kind {
+        Text,
+        Number,
+        Date,
+        Choice,
+    }
+}

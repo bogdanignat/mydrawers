@@ -1,0 +1,49 @@
+//! The tools of the drawers module.
+
+#[expect(
+    clippy::module_inception,
+    reason = "the tools of the drawers themselves"
+)]
+mod drawers;
+mod items_change;
+mod items_find;
+mod summary;
+
+use rmcp::{
+    handler::server::tool::ToolRouter,
+    schemars::{self, JsonSchema},
+};
+use serde::Deserialize;
+
+use crate::{
+    drawers::{
+        Error, items,
+        model::{Actor, Drawer, Item},
+        service,
+    },
+    mcp::server::Server,
+};
+
+pub fn tools() -> ToolRouter<Server> {
+    Server::drawer_tools() + Server::drawer_item_find_tools() + Server::drawer_item_change_tools()
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ItemId {
+    drawer_id: String,
+    /// Id from drawer_items_list.
+    item_id: String,
+}
+
+impl Server {
+    /// The item, only if it is in this drawer: an item never moves to another one.
+    async fn drawer_item(&self, actor: &Actor, id: &ItemId) -> Result<(Drawer, Item), Error> {
+        let drawer = service::read(&self.db, actor, &id.drawer_id).await?;
+        let item = items::read(&self.db, actor, &id.item_id).await?;
+        match item.drawer_id == drawer.id {
+            true => Ok((drawer, item)),
+            false => Err(Error::NotFound("item")),
+        }
+    }
+}

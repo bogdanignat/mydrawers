@@ -14,6 +14,8 @@ macro_rules! select_visible {
         concat!(
             "SELECT drawers.id, drawers.owner_id, users.name AS owner_name, drawers.name,
                     drawers.visibility, drawers.view_spec, drawers.version,
+                    (SELECT COUNT(*) FROM drawer_items
+                     WHERE drawer_items.drawer_id = drawers.id) AS item_count,
                     drawers.last_actor_type AS actor_type, drawers.last_actor_id AS actor_id,
                     drawers.last_actor_label AS actor_label, drawers.created_at, drawers.updated_at
              FROM drawers JOIN users ON users.id = drawers.owner_id

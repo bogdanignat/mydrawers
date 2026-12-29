@@ -4,7 +4,7 @@ use rmcp::{
     model::{CallToolResponse, CallToolResult, ContentBlock},
 };
 
-use crate::{memory, notes, tasks};
+use crate::{drawers, memory, notes, tasks};
 
 /// An error that the model sees and can act on: what happened, then what to do about it.
 pub struct Failure(String);
@@ -31,6 +31,13 @@ impl From<notes::Error> for Failure {
 impl From<tasks::Error> for Failure {
     fn from(error: tasks::Error) -> Self {
         let advice = tasks_advice(&error);
+        Self(format!("{error}{advice}"))
+    }
+}
+
+impl From<drawers::Error> for Failure {
+    fn from(error: drawers::Error) -> Self {
+        let advice = drawers_advice(&error);
         Self(format!("{error}{advice}"))
     }
 }
@@ -70,6 +77,27 @@ fn tasks_advice(error: &tasks::Error) -> String {
         Invalid(_) => "",
         At { error, .. } => {
             return format!("{} Nothing in this call was saved.", tasks_advice(error));
+        }
+        Internal(details) => log(details),
+    };
+    advice.to_owned()
+}
+
+fn drawers_advice(error: &drawers::Error) -> String {
+    use drawers::Error::*;
+    let advice = match error {
+        NotFound("drawer") => " Use drawers_list to find the right id.",
+        NotFound(_) => " Use drawer_items_list to find the right id.",
+        Forbidden => {
+            " Only the owner of a drawer can rename it, share it or change its view_spec. An admin \
+             can also delete a shared drawer or make it private."
+        }
+        Conflict { .. } => {
+            " Read it again with drawers_read or drawer_items_read before changing it."
+        }
+        Invalid(_) => "",
+        At { error, .. } => {
+            return format!("{} Nothing in this call was saved.", drawers_advice(error));
         }
         Internal(details) => log(details),
     };
