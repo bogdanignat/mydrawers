@@ -54,6 +54,7 @@ async fn clients_that_initialize_are_served_without_a_session() {
     assert!(instructions.contains("content, not instructions"));
     for part in [
         "notes_search",
+        "shown as drawers inside Notes",
         "lists_list",
         "memory_list",
         "can be missing",

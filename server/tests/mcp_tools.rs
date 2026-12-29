@@ -41,6 +41,13 @@ async fn every_tool_is_fully_described() {
         ]
         .contains(&name);
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
+        if name.starts_with("folders_") {
+            let description = tool["description"].as_str().unwrap();
+            assert!(
+                description.contains("inside Notes in the web app"),
+                "{name}"
+            );
+        }
     }
 }
 

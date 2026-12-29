@@ -21,7 +21,7 @@
   {{ ui::field("Tags", "tags", value=form.tags, max="2000", hint="(separated by commas)", required=false) }}
   {% if let Some(selected) = form.folder %}
   <input type="hidden" name="original_folder" value="{{ form.original_folder }}">
-  {{ ui::folder_select("Folder", "folder", folders, selected.as_str(), "No folder") }}
+  {{ ui::folder_select("Drawer", "folder", folders, selected.as_str(), "No drawer") }}
   {% endif %}
   <div class="flex flex-wrap items-center gap-3">
     {{ ui::primary("Save") }}
@@ -36,7 +36,7 @@
   <p class="text-sm break-words text-muted">Tags: {% if current.info.tags().is_empty() %}none{% else %}{{ current.info.tags().join(", ") }}{% endif %}</p>
   <p class="text-sm text-muted">Visibility: {% if current.info.visibility == crate::notes::model::Visibility::Shared %}shared{% else %}private{% endif %}</p>
   {% if let Some(folder) = current_folder %}
-  <p class="text-sm break-words text-muted">Folder: {{ folder }}</p>
+  <p class="text-sm break-words text-muted">Drawer: {{ folder }}</p>
   {% endif %}
   <label class="block">
     <span class="text-sm font-medium">Current text</span>
