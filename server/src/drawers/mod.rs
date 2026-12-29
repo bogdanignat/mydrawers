@@ -1,7 +1,7 @@
 //! Drawers and their items. Everything goes through `service` and `items`, which decide what the
 //! actor may see and do.
 
-mod access;
+pub mod access;
 pub mod items;
 pub mod model;
 mod repository;

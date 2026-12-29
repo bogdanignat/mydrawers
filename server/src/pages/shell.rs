@@ -17,6 +17,8 @@ pub struct Shell {
     pub has_tasks: bool,
     /// The address of this page or of the one it belongs to, empty if there is none.
     pub current: String,
+    /// The address and the name of the drawer made by the family that this page is in.
+    pub custom_drawer: Option<(String, String)>,
     pub search: String,
     /// Whether results replace the content of the page while the user types.
     pub live_search: bool,
@@ -32,13 +34,17 @@ impl Shell {
             has_notes: modules.contains(&Module::Notes),
             has_tasks: modules.contains(&Module::Tasks),
             current: current.to_owned(),
+            custom_drawer: None,
             search: String::new(),
             live_search: true,
         })
     }
 
     /// The address and the name of the drawer that this page is in.
-    pub fn drawer(&self) -> Option<(&'static str, &'static str)> {
+    pub fn drawer(&self) -> Option<(&str, &str)> {
+        if let Some((href, name)) = &self.custom_drawer {
+            return Some((href, name));
+        }
         match self.current.split('?').next()? {
             NOTES | "/folders" | "/trash" => Some((NOTES, "Notes")),
             "/todos" => Some(("/todos", "To-dos")),

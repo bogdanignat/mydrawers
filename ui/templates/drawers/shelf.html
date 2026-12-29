@@ -1,0 +1,14 @@
+<ul class="grid grid-cols-2 gap-5 sm:grid-cols-3">
+  {% for item in items %}
+  <li class="relative min-w-0 space-y-3 rounded-xl border border-line bg-surface p-3 hover:bg-hover">
+    {# The place of the cover. #}
+    <div class="flex aspect-2/3 items-center justify-center rounded-md border border-ink/15 bg-drawer-{{ crate::pages::drawers::accent(drawer) }} text-muted shadow-md">{{ icons::icon("drawer", "size-10") }}</div>
+    <div class="space-y-1 text-sm break-words text-muted">
+      <a class="text-base font-medium text-ink after:absolute after:inset-0" href="{{ crate::pages::drawers::item_address(item) }}">{{ item.content.title }}</a>
+      {% if let Some(text) = subtitle(item) %}<p>{{ text }}</p>{% endif %}
+      {% if let Some(text) = badge(item) %}<p>{{ pill(text) }}</p>{% endif %}
+      {% if let Some(text) = due(item) %}<p>{{ text }}</p>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
