@@ -14,7 +14,7 @@ async fn sharing_leads_to_what_the_user_still_sees() {
     assert!(site.page(&path, &site.member).await.contains("Secret"));
     assert_eq!(site.submit(&unshare, &site.owner, &[]).await, path);
     site.submit(&share, &site.owner, &[]).await;
-    assert_eq!(site.submit(&unshare, &site.admin, &[]).await, "/");
+    assert_eq!(site.submit(&unshare, &site.admin, &[]).await, "/notes");
     let hidden = site.get(&path, &site.admin).await;
     assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
 }
@@ -26,13 +26,12 @@ async fn an_earlier_text_can_be_seen_and_restored() {
     let id = site.private().await.info.id;
     family.write(&family.owner, &id, "Changed").await.unwrap();
     let history = format!("/notes/{id}/history");
-    assert!(
-        site.page(&history, &site.owner)
-            .await
-            .contains("Version 1: Diary")
-    );
+    let breadcrumb = "href=\"/notes\">Notes</a>";
+    let page = site.page(&history, &site.owner).await;
+    assert!(page.contains("Version 1: Diary") && page.contains(breadcrumb));
     let old = format!("{history}/1");
     let page = site.page(&old, &site.owner).await;
+    assert!(page.contains(breadcrumb));
     assert!(
         page.contains("<p>Secret</p>") && page.contains("name=\"expected_version\" value=\"2\"")
     );

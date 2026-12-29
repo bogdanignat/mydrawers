@@ -92,6 +92,26 @@
 {% endif %}
 {% endmacro %}
 
+{# A link drawn as a drawer in its cabinet: the label with the number of things inside, then the handle.
+   `accent` is one of the `drawer` colors in `app.css`. #}
+{% macro drawer_card(href, label, icon, count, accent) %}
+<li>
+  <a class="group block rounded-2xl border border-line bg-hover p-2 inset-shadow-sm" href="{{ href }}">
+    <span class="flex min-h-44 flex-col items-center justify-between rounded-xl border border-ink/15 bg-drawer-{{ accent }} p-4 shadow-md group-hover:shadow-xl motion-safe:transition motion-safe:group-hover:translate-y-1">
+      <span class="flex w-full items-center gap-3 rounded-md border border-ink/15 bg-surface px-4 py-3">
+        {{ icons::icon(icon) }}
+        <span class="min-w-0 flex-1 truncate text-lg font-semibold">{{ label }}</span>
+        <span class="rounded-full bg-selected px-2.5 py-0.5 text-sm font-medium tabular-nums">{{ count }}</span>
+      </span>
+      <svg class="mb-3 h-9 w-32 text-muted drop-shadow-sm" viewBox="0 0 128 36" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">
+        <circle cx="14" cy="9" r="7" fill="currentColor"/><circle cx="114" cy="9" r="7" fill="currentColor"/>
+        <path d="M14 10v8q0 11 11 11h78q11 0 11-11v-8" stroke-width="7"/>
+      </svg>
+    </span>
+  </a>
+</li>
+{% endmacro %}
+
 {# `app.js` shows the button, which needs it. #}
 {% macro copyable(id, what, text) %}
 <div class="rounded-md border border-line bg-surface">

@@ -7,7 +7,7 @@ use axum::{
 use serde::Deserialize;
 
 use super::{
-    Segments, WebActor, chosen,
+    Segments, WebActor, chosen, folder_rows,
     folder_tree::{self, FolderRow},
 };
 use crate::{
@@ -23,6 +23,7 @@ const PATH: &str = "/folders";
 #[template(path = "notes/folders.html")]
 struct FoldersPage {
     shell: Shell,
+    folders: Vec<FolderRow>,
     /// What the user typed for the new folder.
     form: CreateForm,
     error: Option<&'static str>,
@@ -32,6 +33,7 @@ struct FoldersPage {
 #[template(path = "notes/folder.html")]
 struct FolderPage {
     shell: Shell,
+    folders: Vec<FolderRow>,
     id: String,
     path: String,
     name: String,
@@ -41,7 +43,7 @@ struct FolderPage {
 
 impl FolderPage {
     fn possible_parents(&self) -> Vec<&FolderRow> {
-        folder_tree::outside(&self.shell.folders, &self.id)
+        folder_tree::outside(&self.folders, &self.id)
     }
 }
 
@@ -67,6 +69,7 @@ pub async fn list(
 ) -> Result<Response, AppError> {
     render(&FoldersPage {
         shell: Shell::open(&state, &actor.user, PATH).await?,
+        folders: folder_rows(&state.db, &actor).await?,
         form: CreateForm::default(),
         error: None,
     })
@@ -83,6 +86,7 @@ pub async fn create(
         Err(Error::Invalid(error)) => {
             let page = render(&FoldersPage {
                 shell: Shell::open(&state, &actor.user, PATH).await?,
+                folders: folder_rows(&state.db, &actor).await?,
                 form,
                 error: Some(error),
             })?;
@@ -154,8 +158,8 @@ async fn page(
     id: &str,
     error: Option<&'static str>,
 ) -> Result<Response, AppError> {
-    let shell = Shell::open(state, &actor.user, PATH).await?;
-    let folder = shell.folders.iter().find(|folder| folder.id == id);
+    let folders = folder_rows(&state.db, actor).await?;
+    let folder = folders.iter().find(|folder| folder.id == id);
     let folder = folder.ok_or(AppError::NotFound)?;
     render(&FolderPage {
         id: folder.id.clone(),
@@ -163,6 +167,7 @@ async fn page(
         name: folder.name.clone(),
         parent_id: folder.parent_id.clone(),
         error,
-        shell,
+        shell: Shell::open(state, &actor.user, PATH).await?,
+        folders,
     })
 }

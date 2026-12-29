@@ -6,7 +6,9 @@ use axum::{
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
-use super::{Segments, WebActor, allows, chosen};
+use super::{
+    Segments, WebActor, allows, chosen, folder_rows, folder_tree::FolderRow, links::NOTES,
+};
 use crate::{
     AppState,
     error::AppError,
@@ -24,6 +26,7 @@ use crate::{
 #[template(path = "notes/read.html")]
 struct ReadPage {
     shell: Shell,
+    folders: Vec<FolderRow>,
     content: SafeHtml,
     can_share: bool,
     can_unshare: bool,
@@ -40,7 +43,8 @@ pub async fn show(
     let note = service::read(&state.db, &actor, &id).await?;
     let is_shared = note.info.visibility == Visibility::Shared;
     render(&ReadPage {
-        shell: Shell::open(&state, &actor.user, "").await?,
+        shell: Shell::open(&state, &actor.user, NOTES).await?,
+        folders: folder_rows(&state.db, &actor).await?,
         content: markdown::render_in_background(note.content_md).await?,
         can_share: !is_shared && allows(&actor, &note.info, Operation::Share),
         can_unshare: is_shared && allows(&actor, &note.info, Operation::Unshare),
@@ -76,7 +80,7 @@ async fn set_visibility(
     match service::read(db, actor, id).await {
         Ok(note) => Ok(back_to(&note.info)),
         // An admin no longer sees the note that he made private.
-        Err(Error::NotFound) => Ok(Redirect::to("/").into_response()),
+        Err(Error::NotFound) => Ok(Redirect::to(NOTES).into_response()),
         Err(error) => Err(error.into()),
     }
 }

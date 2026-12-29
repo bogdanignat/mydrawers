@@ -42,6 +42,17 @@ pub async fn active(
     .await
 }
 
+/// Without the trash.
+pub async fn count(db: impl SqliteExecutor<'_>, user_id: &str) -> sqlx::Result<i64> {
+    sqlx::query_scalar(concat!(
+        "SELECT COUNT(*) FROM notes WHERE notes.deleted_at IS NULL AND ",
+        visible!()
+    ))
+    .bind(user_id)
+    .fetch_one(db)
+    .await
+}
+
 /// The last deleted first. Admins also see the shared notes of others.
 pub async fn trashed(
     db: impl SqliteExecutor<'_>,

@@ -9,7 +9,10 @@ use axum::{
 };
 use serde::Deserialize;
 
-use super::{Segments, WebActor, allows, chosen, note_form::NoteForm, read::back_to};
+use super::{
+    Segments, WebActor, allows, chosen, folder_rows, folder_tree::FolderRow, links::NOTES,
+    note_form::NoteForm, read::back_to,
+};
 use crate::{
     AppState,
     error::AppError,
@@ -26,6 +29,7 @@ use crate::{
 #[template(path = "notes/edit.html")]
 struct EditPage {
     shell: Shell,
+    folders: Vec<FolderRow>,
     form: NoteForm,
     /// `None` for a note that does not exist yet.
     note_id: Option<String>,
@@ -38,7 +42,7 @@ struct EditPage {
 
 /// Typing in the search field must not replace a form with unsaved text.
 async fn shell(state: &AppState, actor: &Actor) -> notes::Result<Shell> {
-    let shell = Shell::open(state, &actor.user, "").await?;
+    let shell = Shell::open(state, &actor.user, NOTES).await?;
     Ok(Shell {
         live_search: false,
         ..shell
@@ -59,6 +63,7 @@ pub async fn new(
     let Query(query) = query?;
     render(&EditPage {
         shell: shell(&state, &actor).await?,
+        folders: folder_rows(&state.db, &actor).await?,
         form: NoteForm {
             folder: Some(query.folder),
             ..NoteForm::default()
@@ -100,6 +105,7 @@ pub async fn show(
     let folder = note.info.folder_id.clone().unwrap_or_default();
     render(&EditPage {
         shell: shell(&state, &actor).await?,
+        folders: folder_rows(&state.db, &actor).await?,
         form: NoteForm {
             tags: note.info.tags().join(", "),
             title: note.info.title,
@@ -159,15 +165,16 @@ async fn conflict(
         Err(error) => return Err(error.into()),
     };
     form.expected_version = current.info.version;
-    let shell = shell(state, actor).await?;
+    let folders = folder_rows(&state.db, actor).await?;
     let folder_id = current.info.folder_id.as_deref().unwrap_or_default();
     let tell_folder = allows(actor, &current.info, Operation::Move) && form.follow_move(folder_id);
     let current_folder = tell_folder.then(|| {
-        let folder = shell.folders.iter().find(|folder| folder.id == folder_id);
+        let folder = folders.iter().find(|folder| folder.id == folder_id);
         folder.map_or("none".to_owned(), |folder| folder.path.clone())
     });
     let page = render(&EditPage {
-        shell,
+        shell: shell(state, actor).await?,
+        folders,
         form,
         note_id: Some(current.info.id.clone()),
         error: Some("Your changes are not saved: the note was changed in the meantime.".to_owned()),
@@ -197,6 +204,7 @@ async fn refuse(
 ) -> Result<Response, AppError> {
     let page = render(&EditPage {
         shell: shell(state, actor).await?,
+        folders: folder_rows(&state.db, actor).await?,
         form,
         note_id,
         error: Some(error.to_owned()),

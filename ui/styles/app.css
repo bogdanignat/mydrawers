@@ -2,6 +2,7 @@
 @plugin "@tailwindcss/typography";
 @source "../templates";
 @source inline("depth-{0..7}");
+@source inline("bg-drawer-{sage,ochre,slate}");
 
 /* Every color of the UI: the light value, then the dark one. */
 @theme {
@@ -19,8 +20,10 @@
   --color-danger: light-dark(#a1281f, #f3a79e);
   --color-danger-surface: light-dark(#fcefec, #3b211e);
   --color-mark: light-dark(#f9e7a6, #5d4d18);
-  /* Behind the open menu. */
-  --color-scrim: rgb(0 0 0 / 0.4);
+  /* The fronts of the drawers on the dashboard. */
+  --color-drawer-sage: light-dark(#b9d0c4, #34493f);
+  --color-drawer-ochre: light-dark(#ecd3a1, #574423);
+  --color-drawer-slate: light-dark(#bccbdc, #33424f);
 }
 
 @layer base {

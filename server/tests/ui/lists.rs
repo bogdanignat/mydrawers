@@ -195,8 +195,7 @@ async fn the_pages_only_show_and_mark() {
     is_still("/todos", &index);
     let page = site.page(&path, &site.owner).await;
     for (path, page) in [("/todos", &index), (&path, &page)] {
-        let current = "href=\"/todos\" aria-current=\"page\"";
-        assert!(page.contains(current), "{path}");
+        assert!(page.contains("href=\"/todos\""), "{path}");
         let refused = site.post(path, &site.owner, &[("name", "x")]).await;
         assert_eq!(refused.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
     }
@@ -280,7 +279,7 @@ async fn long_lists_have_pages() {
 }
 
 #[tokio::test]
-async fn the_menu_has_only_the_modules_that_are_on() {
+async fn pages_have_only_the_modules_that_are_on() {
     for (modules, notes, tasks) in [
         (vec![Module::Notes, Module::Tasks], true, true),
         (vec![Module::Notes], true, false),
@@ -289,10 +288,20 @@ async fn the_menu_has_only_the_modules_that_are_on() {
         let mut site = Site::new().await;
         let config = &mut site.family.app.state.config;
         Arc::get_mut(config).unwrap().modules = modules;
-        // The first page exists whichever module it belongs to.
+        let dashboard = site.page("/", &site.owner).await;
+        for (link, is_on) in [("/notes", notes), ("/todos", tasks), ("/lists", tasks)] {
+            let link = format!("href=\"{link}\"");
+            assert_eq!(content(&dashboard).contains(&link), is_on, "{link}");
+        }
         let mut paths = vec!["/".to_owned(), "/connect".to_owned()];
+        if tasks {
+            paths.extend(["/todos", "/lists"].map(str::to_owned));
+        }
         if notes {
-            paths.extend(["/search?q=x", "/notes/new", "/folders", "/trash"].map(str::to_owned));
+            let list = site.page("/notes", &site.owner).await;
+            assert!(list.contains("href=\"/trash\"") && list.contains("href=\"/folders\""));
+            let pages = ["/notes", "/search?q=x", "/notes/new", "/folders", "/trash"];
+            paths.extend(pages.map(str::to_owned));
             let (family, id) = (&site.family, site.private().await.info.id);
             // Only a changed note has an earlier version to show.
             let changed = family.write(&family.owner, &id, "New").await;
@@ -302,12 +311,9 @@ async fn the_menu_has_only_the_modules_that_are_on() {
         }
         for path in paths {
             let page = site.page(&path, &site.owner).await;
-            for link in ["href=\"/todos\"", "href=\"/lists\""] {
-                assert_eq!(page.contains(link), tasks, "{path}: {link}");
-            }
-            for link in ["href=\"/trash\"", "href=\"/folders\"", "action=\"/search\""] {
-                assert_eq!(page.contains(link), notes, "{path}: {link}");
-            }
+            assert_eq!(page.contains("action=\"/search\""), notes, "{path}");
+            assert!(page.contains("href=\"/\""), "{path}");
+            assert!(!page.contains("sidebar"), "{path}");
         }
         let status = match tasks {
             true => StatusCode::OK,
