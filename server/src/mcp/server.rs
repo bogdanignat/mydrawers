@@ -24,11 +24,13 @@ use super::{
 };
 use crate::{config::Module, outbound::webhook::Post};
 
-static TOOLS: LazyLock<[(ToolAccess, ToolRouter<Server>); 4]> = LazyLock::new(tools::by_module);
+static TOOLS: LazyLock<[(ToolAccess, ToolRouter<Server>); 5]> = LazyLock::new(tools::by_module);
 
 #[derive(Clone)]
 pub struct Server {
     pub(super) db: SqlitePool,
+    /// Without a slash at the end, for links to the web app.
+    pub(super) public_url: Arc<str>,
     modules: Arc<[Module]>,
     callers: CallerSource,
     /// Sends the events. They are not supported without it.
@@ -39,12 +41,14 @@ impl Server {
     /// Clients can subscribe to events only with `post`.
     pub fn new(
         db: SqlitePool,
+        public_url: &str,
         modules: &[Module],
         callers: CallerSource,
         post: Option<Post>,
     ) -> Self {
         Self {
             db,
+            public_url: public_url.into(),
             modules: modules.into(),
             callers,
             // All events are about tasks.

@@ -5,6 +5,7 @@ mod common;
 
 mod access;
 mod changes;
+mod tools;
 mod view_spec;
 
 use common::family::Family;

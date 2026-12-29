@@ -60,6 +60,7 @@ fn service(state: &AppState) -> StreamableHttpService<Server, NeverSessionManage
         .with_allowed_hosts(hosts);
     let server = Server::new(
         state.db.clone(),
+        &state.config.public_url,
         &state.config.modules,
         CallerSource::HttpRequest,
         Some(state.post_webhook.clone()),
