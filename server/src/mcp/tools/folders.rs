@@ -48,7 +48,8 @@ struct CreateFolder {
 
 #[tool_router(router = folder_tools, vis = "pub(super)")]
 impl Server {
-    /// List all folders of the user, with their ids. Folders are personal: nobody else sees them.
+    /// List all folders of the user, shown as drawers inside Notes in the web app, with their ids.
+    /// Folders are personal: nobody else sees them.
     #[tool(
         title = "List folders",
         annotations(
@@ -67,7 +68,8 @@ impl Server {
         Ok(Json(FolderList { folders }))
     }
 
-    /// Create a folder. Call folders_list first, to reuse a folder that already exists.
+    /// Create a folder, shown as a drawer inside Notes in the web app. Call folders_list
+    /// first, to reuse a folder that already exists.
     #[tool(
         title = "Create a folder",
         annotations(
