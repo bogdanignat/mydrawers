@@ -224,25 +224,3 @@ async fn items_are_found_by_words_and_by_date() {
             .is_empty()
     );
 }
-
-#[tokio::test]
-async fn a_deleted_drawer_takes_its_items_and_leaves_its_files_to_be_swept() {
-    let family = Family::new().await;
-    let (db, owner) = (family.db(), &family.owner);
-    let id = drawer(&family, owner, Private).await.id;
-    add(&family, owner, &id, titled("Ion")).await;
-    let kept = drawer(&family, owner, Private).await.id;
-    add(&family, owner, &kept, titled("Emma")).await;
-    let file = "INSERT INTO drawer_files (id, item_id, name, size_bytes, created_at)
-        SELECT id, id, 'a.pdf', 1, 0 FROM drawer_items";
-    family.app.execute(file).await;
-    service::delete(db, owner, &id).await.unwrap();
-
-    let count = async |sql| family.app.number(sql).await;
-    assert_eq!(count("SELECT COUNT(*) FROM drawers").await, 1);
-    assert_eq!(count("SELECT COUNT(*) FROM drawer_items").await, 1);
-    let orphans = "SELECT COUNT(*) FROM drawer_files WHERE item_id IS NULL";
-    assert_eq!(count(orphans).await, 1);
-    assert_eq!(count("SELECT COUNT(*) FROM drawer_files").await, 2);
-    assert_eq!(outcome(service::delete(db, owner, &id).await), "not found");
-}

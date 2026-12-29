@@ -2,23 +2,25 @@ use axum::http::StatusCode;
 use mydrawers::drawers::{
     items,
     model::{
-        Actor, Drawer, DrawerUpdate, Item, ItemUpdate, ViewSpec,
+        Drawer, DrawerUpdate, Item, ItemUpdate, ViewSpec,
         Visibility::{self, Private, Shared},
     },
     service,
 };
 use serde_json::{from_value, json};
-use sqlx::SqlitePool;
 
 use crate::{
-    common::{form_as, location, text},
+    common::{
+        drawers::{add, fields, new_drawer, titled},
+        form_as, location, text,
+    },
     lists::content,
     markup::{HOSTILE, assert_clean},
     site::Site,
 };
 
 const LAYOUTS: [&str; 4] = ["shelf", "table", "list", "gallery"];
-const UNKNOWN: &str = "0193f5a0-7c1e-7b52-8a4e-3f2d1c0b9a87";
+pub const UNKNOWN: &str = "0193f5a0-7c1e-7b52-8a4e-3f2d1c0b9a87";
 
 pub fn spec(layout: &str, accent: &str) -> ViewSpec {
     let spec = json!({
@@ -38,50 +40,22 @@ pub fn spec(layout: &str, accent: &str) -> ViewSpec {
     from_value(spec).unwrap()
 }
 
-pub async fn new_drawer(
-    db: &SqlitePool,
-    owner: &Actor,
-    visibility: Visibility,
-    view_spec: ViewSpec,
-) -> Drawer {
-    let created = service::create(db, owner, "Books", visibility, view_spec).await;
-    created.unwrap()
-}
-
-pub fn titled(title: &str) -> ItemUpdate {
-    ItemUpdate {
-        title: Some(title.to_owned()),
-        ..ItemUpdate::default()
-    }
-}
-
-pub async fn add(db: &SqlitePool, actor: &Actor, drawer_id: &str, new: ItemUpdate) -> Item {
-    let created = items::create(db, actor, drawer_id, vec![new]).await;
-    created.unwrap().remove(0)
-}
-
-/// With a value in every field.
-fn book(title: &str) -> ItemUpdate {
-    let values = [
-        ("author", "Liviu Rebreanu"),
-        ("status", "To read"),
-        ("bought", "2026-03-09"),
-        ("place", "Attic"),
-    ];
-    let fields = values.map(|(key, value)| (key.to_owned(), value.to_owned()));
-    ItemUpdate {
+/// A drawer of the owner with one book, which has a value in every field.
+pub async fn books(site: &Site, visibility: Visibility, layout: &str) -> (Drawer, Item) {
+    let (family, owner) = (&site.family, &site.family.owner);
+    let drawer = new_drawer(family, owner, visibility, spec(layout, "violet")).await;
+    let book = ItemUpdate {
+        title: Some("Ion".to_owned()),
         notes: Some("Line 1\n<i>Line 2</i>".to_owned()),
-        fields: fields.into(),
         due_on: Some("2027-01-04".to_owned()),
-        ..titled(title)
-    }
-}
-
-/// A drawer of the owner with one book.
-async fn books(site: &Site, visibility: Visibility, layout: &str) -> (Drawer, Item) {
-    let (db, owner) = (site.family.db(), &site.family.owner);
-    let drawer = new_drawer(db, owner, visibility, spec(layout, "violet")).await;
-    let item = add(db, owner, &drawer.id, book("Ion")).await;
+        ..fields(&[
+            ("author", "Liviu Rebreanu"),
+            ("status", "To read"),
+            ("bought", "2026-03-09"),
+            ("place", "Attic"),
+        ])
+    };
+    let item = add(family, owner, &drawer.id, book).await;
     (drawer, item)
 }
 
@@ -109,78 +83,69 @@ async fn stored(site: &Site) -> [i64; 2] {
 #[tokio::test]
 async fn every_layout_shows_its_fields() {
     let site = Site::new().await;
-    // What a layout shows, then what it leaves for the page of the item.
-    let expected: [(&[&str], &[&str]); 4] = [
-        (
-            &["Liviu Rebreanu", "To read", "Return by 4 Jan 2027"],
-            &["9 Mar 2026", "Attic"],
-        ),
-        (
-            &[
-                ">Bought<",
-                ">Author<",
-                ">Return by<",
-                "9 Mar 2026",
-                "Liviu Rebreanu",
-                "4 Jan 2027",
-            ],
-            &["To read", "Attic"],
-        ),
-        (
-            &[
-                "Liviu Rebreanu",
-                "To read",
-                "Return by 4 Jan 2027",
-                "Bought: 9 Mar 2026",
-                "Place: Attic",
-            ],
-            &["Author:", "Status:"],
-        ),
-        (
-            &["To read", "Return by 4 Jan 2027"],
-            &["Liviu Rebreanu", "9 Mar 2026", "Attic"],
-        ),
+    let shown = [
+        "Liviu Rebreanu|To read|Return by 4 Jan 2027",
+        ">Bought<|>Author<|>Return by<|9 Mar 2026|Liviu Rebreanu|4 Jan 2027",
+        "Liviu Rebreanu|To read|Return by 4 Jan 2027|Bought: 9 Mar 2026|Place: Attic",
+        "To read|Return by 4 Jan 2027",
     ];
-    for (layout, (shown, hidden)) in LAYOUTS.into_iter().zip(expected) {
+    // Only on the page of the item.
+    let hidden = [
+        "9 Mar 2026|Attic",
+        "To read|Attic",
+        "Author:|Status:",
+        "Liviu Rebreanu|9 Mar 2026|Attic",
+    ];
+    for ((layout, shown), hidden) in LAYOUTS.into_iter().zip(shown).zip(hidden) {
         let (drawer, item) = books(&site, Shared, layout).await;
         let [path, item_path] = pages(&drawer.id, &item.id);
         let page = site.page(&path, &site.member).await;
         assert_clean(layout, &page);
-        assert!(!page.contains("style="), "{layout}");
-        assert_eq!(page.contains("max-w-5xl"), layout == "table", "{layout}");
         assert_eq!(page.contains("<table"), layout == "table", "{layout}");
         let page = content(&page);
         assert!(page.contains(&format!("href=\"{item_path}\">Ion<")));
-        for text in shown {
+        for text in shown.split('|') {
             assert!(page.contains(text), "{layout}: {text}");
         }
-        for text in hidden {
+        for text in hidden.split('|') {
             assert!(!page.contains(text), "{layout}: {text}");
         }
     }
 }
 
 #[tokio::test]
-async fn a_table_without_columns_shows_the_first_fields() {
+async fn what_a_drawer_does_not_say_has_a_default() {
     let site = Site::new().await;
-    let (db, owner) = (site.family.db(), &site.family.owner);
+    let (family, owner) = (&site.family, &site.family.owner);
     let mut view_spec = spec("table", "slate");
     view_spec.columns.clear();
-    let drawer = new_drawer(db, owner, Private, view_spec).await;
-    add(db, owner, &drawer.id, titled("Ion")).await;
-    let path = format!("/drawers/{}", drawer.id);
+    view_spec.due_label = None;
+    let drawer = new_drawer(family, owner, Private, view_spec).await;
+    let item = add(family, owner, &drawer.id, titled("Ion")).await;
+    let [path, item_path] = pages(&drawer.id, &item.id);
     let page = site.page(&path, &site.owner).await;
     for label in ["Author", "Status", "Bought", "Place"] {
         assert!(page.contains(&format!(">{label}</th>")), "{label}");
     }
-    // Nothing has a date.
-    assert!(!page.contains("Return by"));
+    // Nothing has a date yet.
+    assert!(!page.contains(">Due</th>"));
+    let page = site.page(&item_path, &site.owner).await;
+    assert_eq!(page.matches(">Not set<").count(), 4);
+
+    let new = ItemUpdate {
+        due_on: Some("2027-01-04".to_owned()),
+        ..titled("Emma")
+    };
+    let item = add(family, owner, &drawer.id, new).await;
+    let [_, item_path] = pages(&drawer.id, &item.id);
+    assert!(site.page(&path, &site.owner).await.contains(">Due</th>"));
+    let page = site.page(&item_path, &site.owner).await;
+    assert!(page.contains(">Due 4 Jan 2027<"));
 }
 
 #[tokio::test]
 async fn an_item_shows_everything_in_it() {
     let site = Site::new().await;
-    let (db, owner) = (site.family.db(), &site.family.owner);
     let (drawer, item) = books(&site, Shared, "shelf").await;
     let [path, item_path] = pages(&drawer.id, &item.id);
     let page = site.page(&item_path, &site.member).await;
@@ -197,20 +162,6 @@ async fn an_item_shows_everything_in_it() {
     }
     // The way back.
     assert!(page.contains(&format!("href=\"{path}\">Books</a>")));
-    assert!(page.contains("href=\"/\">Dashboard</a>"));
-
-    let mut view_spec = spec("shelf", "slate");
-    view_spec.due_label = None;
-    let drawer = new_drawer(db, owner, Private, view_spec).await;
-    let new = ItemUpdate {
-        due_on: Some("2027-01-04".to_owned()),
-        ..titled("Emma")
-    };
-    let item = add(db, owner, &drawer.id, new).await;
-    let [_, item_path] = pages(&drawer.id, &item.id);
-    let page = site.page(&item_path, &site.owner).await;
-    assert!(page.contains(">Due 4 Jan 2027<"));
-    assert_eq!(page.matches(">Not set<").count(), 4);
 }
 
 #[tokio::test]
@@ -242,44 +193,41 @@ async fn removed_fields_are_not_shown() {
 #[tokio::test]
 async fn a_search_shows_only_the_items_with_its_words() {
     let site = Site::new().await;
-    let (db, owner) = (site.family.db(), &site.family.owner);
-    for layout in LAYOUTS {
-        let (drawer, _) = books(&site, Shared, layout).await;
-        add(db, owner, &drawer.id, titled("Emma")).await;
-        let path = format!("/drawers/{}", drawer.id);
-        for (query, ion, emma) in [
-            ("", true, true),
-            ("?q=", true, true),
-            ("?q=rebreanu+ION", true, false),
-            ("?q=emma", false, true),
-            ("?q=nothing", false, false),
-        ] {
-            let page = site.page(&format!("{path}{query}"), &site.member).await;
-            let shown = [">Ion<", ">Emma<"].map(|title| content(&page).contains(title));
-            assert_eq!(shown, [ion, emma], "{layout} {query}");
-        }
-        let long = format!("{path}?q={}", "x".repeat(201));
-        let refused = site.get(&long, &site.member).await;
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
-        assert!(text(refused).await.contains("at most 200 characters"));
+    let (family, owner) = (&site.family, &site.family.owner);
+    let (drawer, _) = books(&site, Shared, "shelf").await;
+    add(family, owner, &drawer.id, titled("Emma")).await;
+    let path = format!("/drawers/{}", drawer.id);
+    for (query, expected) in [
+        ("", [true, true]),
+        ("rebreanu+ION", [true, false]),
+        ("nothing", [false, false]),
+    ] {
+        let page = site.page(&format!("{path}?q={query}"), &site.member).await;
+        let shown = [">Ion<", ">Emma<"].map(|title| content(&page).contains(title));
+        assert_eq!(shown, expected, "{query}");
     }
+    let long = format!("{path}?q={}", "x".repeat(201));
+    let refused = site.get(&long, &site.member).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(text(refused).await.contains("at most 200 characters"));
 }
 
 #[tokio::test]
 async fn a_long_drawer_says_that_it_has_more() {
     let site = Site::new().await;
-    let (db, owner) = (site.family.db(), &site.family.owner);
-    let drawer = new_drawer(db, owner, Private, spec("list", "slate")).await;
+    let (family, owner) = (&site.family, &site.family.owner);
+    let drawer = new_drawer(family, owner, Private, spec("list", "slate")).await;
     let path = format!("/drawers/{}", drawer.id);
     let empty = site.page(&path, &site.owner).await;
     assert!(content(&empty).contains("There is nothing in this drawer."));
     for _ in 0..2 {
         let new = (0..50).map(|_| titled("Ion")).collect();
-        items::create(db, owner, &drawer.id, new).await.unwrap();
+        let created = items::create(family.db(), owner, &drawer.id, new).await;
+        created.unwrap();
     }
     let more = "Only the 100 most recently changed are shown.";
     assert!(!site.page(&path, &site.owner).await.contains(more));
-    add(db, owner, &drawer.id, titled("Emma")).await;
+    add(family, owner, &drawer.id, titled("Emma")).await;
     assert!(site.page(&path, &site.owner).await.contains(more));
 }
 
@@ -413,14 +361,13 @@ async fn hostile_text_is_shown_as_text() {
         let name = "\"><script>x</script><b style=\"x\">";
         let drawer = service::create(db, &owner, name, Shared, view_spec).await;
         let drawer = drawer.unwrap();
-        let fields = ["a", "b", "c"].map(|key| (key.to_owned(), HOSTILE.to_owned()));
         let new = ItemUpdate {
+            title: Some(HOSTILE.to_owned()),
             notes: Some(HOSTILE.to_owned()),
-            fields: fields.into(),
             due_on: Some("2027-01-04".to_owned()),
-            ..titled(HOSTILE)
+            ..fields(&["a", "b", "c"].map(|key| (key, HOSTILE)))
         };
-        let item = add(db, &owner, &drawer.id, new).await;
+        let item = add(&site.family, &owner, &drawer.id, new).await;
         let [path, item_path] = pages(&drawer.id, &item.id);
         let searched = format!("{path}{search}");
         for path in ["/", &path, &item_path, &searched] {

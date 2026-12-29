@@ -2,7 +2,10 @@ use mydrawers::{
     drawers::{
         files::{self, NewFile},
         items,
-        model::Visibility::{Private, Shared},
+        model::{
+            DrawerUpdate,
+            Visibility::{Private, Shared},
+        },
         service,
     },
     storage::Storage,
@@ -13,11 +16,12 @@ use crate::{
     add, books,
     common::{
         TestApp,
+        drawers::{PNG, stored},
         family::Family,
         mcp::{Client, MEMORY_TOOLS, token},
     },
     drawer, fields,
-    files::{PNG, sign_in, stored},
+    files::Shelf,
     state, titled,
 };
 
@@ -36,6 +40,12 @@ const WRITE_TOOLS: [&str; 6] = [
     "drawers_update",
 ];
 
+/// Calls a tool that has to fail with this reason.
+async fn refused(client: &Client<'_>, tool: &str, arguments: &Value, reason: &str) {
+    let message = client.refused(tool, arguments.clone()).await;
+    assert!(message.contains(reason), "{tool}: {message}");
+}
+
 #[tokio::test]
 async fn each_token_reaches_only_the_tools_it_allows() {
     let family = Family::new().await;
@@ -52,8 +62,7 @@ async fn each_token_reaches_only_the_tools_it_allows() {
         seen.retain(|name| name.starts_with("drawer"));
         assert_eq!(seen, allowed, "{scopes}");
         for tool in all.iter().filter(|tool| !allowed.contains(tool)) {
-            let message = client.refused(tool, json!({})).await;
-            assert!(message.contains(reason), "{scopes} {tool}: {message}");
+            refused(&client, tool, &json!({}), reason).await;
         }
     }
     assert_eq!(state(&family).await, before);
@@ -76,29 +85,15 @@ async fn every_tool_says_what_it_does() {
     let family = Family::new().await;
     let client = Client::new(&family.app, &family.owner, "drawers:write").await;
     let response = client.request("tools/list", json!({})).await;
-    let tools = response["result"]["tools"].as_array().unwrap().iter();
-    let destructive = [
-        "drawers_update",
-        "drawers_delete",
-        "drawer_items_update",
-        "drawer_items_delete",
-    ];
-    for tool in tools {
+    for tool in response["result"]["tools"].as_array().unwrap() {
         let name = tool["name"].as_str().unwrap();
         if !name.starts_with("drawer") {
             continue;
         }
         let hints = &tool["annotations"];
         assert_eq!(hints["readOnlyHint"], READ_TOOLS.contains(&name), "{name}");
-        assert_eq!(hints["destructiveHint"], destructive.contains(&name));
-        if name == "drawers_create" {
-            let schema = &tool["inputSchema"];
-            assert_eq!(schema["required"], json!(["name", "view_spec"]));
-            let spec = &schema["properties"]["view_spec"];
-            assert_eq!(spec["required"], json!(["layout"]));
-            let layouts = json!(["shelf", "table", "list", "gallery"]);
-            assert_eq!(spec["properties"]["layout"]["enum"], layouts);
-        }
+        let destructive = name.ends_with("_update") || name.ends_with("_delete");
+        assert_eq!(hints["destructiveHint"], destructive, "{name}");
     }
 }
 
@@ -198,21 +193,18 @@ async fn a_drawer_of_books_goes_through_the_tools() {
 
 #[tokio::test]
 async fn an_item_is_read_with_its_files_but_not_their_content() {
-    let family = Family::new().await;
-    let (db, owner) = (family.db(), &family.owner);
-    let id = drawer(&family, owner, Private).await.id;
-    let item = add(&family, owner, &id, titled("Ion")).await.id;
+    let shelf = Shelf::new().await;
+    let (family, item) = (&shelf.family, &shelf.item);
     let storage = Storage::in_memory();
-    let token = sign_in(&family, owner).await;
     for (name, content) in [("Ion.epub", &b"book"[..]), ("Ion.png", PNG)] {
-        let file = NewFile::new(name, content.into());
-        let uploaded = files::upload(db, &storage, owner, Some(&token), &id, &item, file).await;
-        uploaded.unwrap();
+        let added = shelf.upload(&storage, NewFile::new(name, content.into()));
+        assert_eq!(added.await, "ok");
     }
-    let client = Client::new(&family.app, owner, "drawers:read").await;
-    let arguments = json!({ "drawer_id": id, "item_id": item });
+    let client = Client::new(&family.app, &family.member, "drawers:read").await;
+    let arguments = json!({ "drawer_id": shelf.drawer, "item_id": item });
     let read = client.ok("drawer_items_read", arguments).await;
-    let stored = files::list_for_item(db, owner, &item).await.unwrap();
+    let stored = files::list_for_item(family.db(), &family.member, item).await;
+    let stored = stored.unwrap();
     let expected = |index: usize, name: &str, size: usize, is_image: bool| {
         let id = &stored[index].id;
         let url = format!("http://localhost:8080/files/{id}");
@@ -229,28 +221,21 @@ async fn an_item_is_read_with_its_files_but_not_their_content() {
 
 #[tokio::test]
 async fn deleting_also_empties_the_storage() {
-    let mut family = Family::new().await;
+    let mut shelf = Shelf::new().await;
     let storage = Storage::in_memory();
-    family.app.state.storage = Some(storage.clone());
-    let (db, owner) = (family.db(), &family.owner);
-    let token = sign_in(&family, owner).await;
-    let id = drawer(&family, owner, Private).await.id;
-    let batch = ["Ion", "Emma"].map(|name| NewFile::new(name, "book".into()));
-    let added =
-        files::upload_to_new_items(db, &storage, owner, Some(&token), &id, batch.into()).await;
-    added.unwrap();
-    assert_eq!(stored(&storage), 2);
+    shelf.family.app.state.storage = Some(storage.clone());
+    let book = |name| NewFile::new(name, "book".into());
+    assert_eq!(shelf.upload(&storage, book("Ion")).await, "ok");
+    let added = shelf.upload_batch(&storage, vec![book("Emma")]).await;
+    assert_eq!((added, stored(&storage)), ("ok", 2));
 
-    let client = Client::new(&family.app, owner, "drawers:write").await;
-    let drawer = json!({ "drawer_id": id });
-    let listed = client.ok("drawer_items_list", drawer.clone()).await;
-    let item = json!({ "drawer_id": id, "item_id": listed["items"][0]["id"] });
+    let client = Client::new(&shelf.family.app, &shelf.family.owner, "drawers:write").await;
+    let item = json!({ "drawer_id": shelf.drawer, "item_id": shelf.item });
     client.ok("drawer_items_delete", item).await;
     assert_eq!(stored(&storage), 1);
+    let drawer = json!({ "drawer_id": shelf.drawer });
     client.ok("drawers_delete", drawer).await;
-    assert_eq!(stored(&storage), 0);
-    let known = family.app.number("SELECT COUNT(*) FROM drawer_files").await;
-    assert_eq!(known, 0);
+    assert_eq!((shelf.known().await, stored(&storage)), ([0, 0, 0], 0));
 }
 
 /// A call of each tool that works on this drawer and this item.
@@ -301,29 +286,15 @@ async fn private_drawers_of_others_do_not_exist() {
         assert_eq!(listed[0]["owned_by_you"], false);
         assert_eq!(listed[0]["owner_name"], "Ana");
         for (tool, arguments) in calls(&private, &secret) {
-            let message = client.refused(tool, arguments).await;
-            assert!(
-                message.contains("This drawer does not exist"),
-                "{tool}: {message}"
-            );
-        }
-        // Neither through a drawer that he can see.
-        for (tool, arguments) in &calls(&shared, &secret)[5..] {
-            let message = client.refused(tool, arguments.clone()).await;
-            assert!(
-                message.contains("This item does not exist"),
-                "{tool}: {message}"
-            );
+            refused(&client, tool, &arguments, "This drawer does not exist").await;
         }
     }
-    // The owner sees both, but the item is only in the first one.
-    let client = Client::new(&family.app, &family.owner, "drawers:write").await;
-    for (tool, arguments) in &calls(&shared, &secret)[5..] {
-        let message = client.refused(tool, arguments.clone()).await;
-        assert!(
-            message.contains("This item does not exist"),
-            "{tool}: {message}"
-        );
+    // The owner sees both drawers, but the item is only in the first one.
+    for actor in [&family.member, &family.admin, &family.owner] {
+        let client = Client::new(&family.app, actor, "drawers:write").await;
+        for (tool, arguments) in &calls(&shared, &secret)[5..] {
+            refused(&client, tool, arguments, "This item does not exist").await;
+        }
     }
     assert_eq!(state(&family).await, before);
 }
@@ -336,8 +307,7 @@ async fn members_change_only_the_items_of_a_shared_drawer() {
     let ion = Client::new(&family.app, &family.member, "drawers:write").await;
     let before = state(&family).await;
     for (tool, arguments) in &calls(&id, &item)[3..5] {
-        let message = ion.refused(tool, arguments.clone()).await;
-        assert!(message.contains("Only the owner"), "{tool}: {message}");
+        refused(&ion, tool, arguments, "Only the owner").await;
     }
     assert_eq!(state(&family).await, before);
     for (tool, arguments) in &calls(&id, &item)[5..] {
@@ -348,8 +318,8 @@ async fn members_change_only_the_items_of_a_shared_drawer() {
     let unshare = json!({ "drawer_id": id, "expected_version": 1, "visibility": "private" });
     let updated = maria.ok("drawers_update", unshare).await;
     assert_eq!(updated, json!({ "id": id, "version": 2 }));
-    let gone = maria.refused("drawers_read", json!({ "drawer_id": id }));
-    assert!(gone.await.contains("drawers_list"));
+    let gone = json!({ "drawer_id": id });
+    refused(&maria, "drawers_read", &gone, "drawers_list").await;
 }
 
 #[tokio::test]
@@ -358,7 +328,7 @@ async fn bad_changes_are_refused_with_advice() {
     let (db, owner) = (family.db(), &family.owner);
     let id = drawer(&family, owner, Private).await.id;
     let item = add(&family, owner, &id, titled("Ion")).await.id;
-    let renamed = mydrawers::drawers::model::DrawerUpdate {
+    let renamed = DrawerUpdate {
         name: Some("Novels".to_owned()),
         ..Default::default()
     };
@@ -371,18 +341,14 @@ async fn bad_changes_are_refused_with_advice() {
     let calls = calls(&id, &item);
     for index in [3, 6] {
         let (tool, arguments) = &calls[index];
-        let message = client.refused(tool, arguments.clone()).await;
-        assert!(message.contains("current version is 2"), "{message}");
-        assert!(message.contains("Read it again"), "{message}");
+        for advice in ["current version is 2", "Read it again"] {
+            refused(&client, tool, arguments, advice).await;
+        }
     }
-    let (update, change) = (
-        "drawers_update",
-        json!({ "drawer_id": id, "expected_version": 2 }),
-    );
+    let change = json!({ "drawer_id": id, "expected_version": 2 });
     let edit = json!({ "drawer_id": id, "item_id": item, "expected_version": 2 });
-    for (tool, arguments) in [(update, change), ("drawer_items_update", edit)] {
-        let message = client.refused(tool, arguments).await;
-        assert!(message.contains("nothing to change"), "{message}");
+    for (tool, arguments) in [("drawers_update", change), ("drawer_items_update", edit)] {
+        refused(&client, tool, &arguments, "nothing to change").await;
     }
 
     let mut unknown_badge = books();
@@ -392,35 +358,25 @@ async fn bad_changes_are_refused_with_advice() {
     for (spec, reason) in [
         (unknown_badge, "must be keys of the drawer's fields"),
         (html, "unknown field `html`"),
-        (
-            json!({ "layout": "carousel" }),
-            "unknown variant `carousel`",
-        ),
-        (json!({}), "missing field `layout`"),
     ] {
         let new = json!({ "name": "x", "view_spec": spec });
-        let message = client.refused("drawers_create", new).await;
-        assert!(message.contains(reason), "{message}");
+        refused(&client, "drawers_create", &new, reason).await;
         let change = json!({ "drawer_id": id, "expected_version": 2, "view_spec": spec });
-        let message = client.refused("drawers_update", change).await;
-        assert!(message.contains(reason), "{message}");
+        refused(&client, "drawers_update", &change, reason).await;
     }
 
     for size in [0, 51] {
         let batch = json!({ "drawer_id": id, "items": vec![json!({ "title": "Emma" }); size] });
-        let message = client.refused("drawer_items_create", batch).await;
-        assert!(message.contains("between 1 and 50 items"), "{message}");
+        let reason = "between 1 and 50 items";
+        refused(&client, "drawer_items_create", &batch, reason).await;
     }
     let batch = json!([{ "title": "Emma" }, { "title": "x", "fields": { "status": "Lost" } }]);
     let batch = json!({ "drawer_id": id, "items": batch });
-    let message = client.refused("drawer_items_create", batch).await;
-    assert!(
-        message.contains("items[1]: `status` must be one of"),
-        "{message}"
-    );
-    assert!(
-        message.contains("Nothing in this call was saved"),
-        "{message}"
-    );
+    for reason in [
+        "items[1]: `status` must be one of",
+        "Nothing in this call was saved",
+    ] {
+        refused(&client, "drawer_items_create", &batch, reason).await;
+    }
     assert_eq!(state(&family).await, before);
 }

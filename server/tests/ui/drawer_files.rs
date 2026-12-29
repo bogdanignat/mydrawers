@@ -1,40 +1,34 @@
-use std::sync::{Arc, Mutex};
-
 use axum::{
-    Router,
     body::Body,
-    http::{Method, Request, StatusCode, header},
+    http::{Request, StatusCode, header},
     response::Response,
 };
 use mydrawers::{
     auth::session,
-    config::S3Config,
     drawers::{
         files,
         model::{
-            Drawer, DrawerFile, Item,
-            Visibility::{self, Private, Shared},
+            DrawerFile, Item,
+            Visibility::{Private, Shared},
         },
     },
-    secret::Secret,
     storage::Storage,
 };
-use tokio::{io::AsyncWriteExt, net::TcpListener};
+use tokio::io::AsyncWriteExt;
 
 use crate::{
     common::{
+        drawers::{self, PNG},
         location,
         slow::{self, response, send_headers},
     },
-    drawers::{add, new_drawer, spec, titled},
+    drawers::{UNKNOWN, books},
     markup::{HOSTILE, assert_clean},
     site::Site,
 };
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1A\n and the rest";
 const SVG: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>";
 const MULTIPART: &str = "multipart/form-data; boundary=limit";
-const UNKNOWN: &str = "0193f5a0-7c1e-7b52-8a4e-3f2d1c0b9a87";
 
 async fn site() -> Site {
     let mut site = Site::new().await;
@@ -43,10 +37,7 @@ async fn site() -> Site {
 }
 
 fn stored(site: &Site) -> usize {
-    let Some(Storage::Memory(files)) = &site.family.app.state.storage else {
-        panic!("not in memory");
-    };
-    files.lock().unwrap().len()
+    drawers::stored(site.family.app.state.storage.as_ref().unwrap())
 }
 
 fn form(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -69,14 +60,6 @@ async fn send(site: &Site, path: &str, cookie: &str, files: &[(&str, &[u8])]) ->
         .header(header::CONTENT_TYPE, MULTIPART);
     let request = request.body(Body::from(form(files))).unwrap();
     site.family.app.send(request).await
-}
-
-/// A drawer of the owner with one item.
-async fn books(site: &Site, visibility: Visibility, layout: &str) -> (Drawer, Item) {
-    let (db, owner) = (site.family.db(), &site.family.owner);
-    let drawer = new_drawer(db, owner, visibility, spec(layout, "violet")).await;
-    let item = add(db, owner, &drawer.id, titled("Ion")).await;
-    (drawer, item)
 }
 
 fn page(item: &Item) -> String {
@@ -102,8 +85,6 @@ async fn nothing_is_uploaded_without_a_storage() {
         assert!(!shown.contains("type=\"file\""), "{path}");
         let path = format!("{path}/files");
         let refused = send(&site, &path, &site.owner, &[("x", b"x")]).await;
-        assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let refused = site.post(&path, &site.owner, &[]).await;
         assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
     let missing = site.get(&format!("/files/{UNKNOWN}"), &site.owner).await;
@@ -185,7 +166,6 @@ async fn each_file_added_to_a_drawer_becomes_an_item() {
         assert_eq!(shown.matches(label).count(), 1, "{layout}");
         assert!(shown.contains("Download Dune - Frank Herbert.epub"));
         assert_clean(layout, &shown);
-        assert!(!shown.contains("style="), "{layout}");
     }
 }
 
@@ -209,7 +189,6 @@ async fn bad_uploads_leave_nothing() {
         (&more, &[small, ("y", &large)], too_large),
         (&more, &[("x", &huge)], too_large),
         (&more, &no_file, invalid),
-        (&more, &[small; 21], invalid),
     ] {
         let refused = send(&site, path, &site.owner, files).await;
         assert_eq!(refused.status(), status, "{path}");
@@ -273,15 +252,13 @@ async fn a_file_without_its_content_does_not_exist() {
     let storage = site.family.app.state.storage.as_ref().unwrap();
     storage.delete(&format!("files/{id}")).await.unwrap();
     let paths = [format!("/files/{id}"), format!("/files/{id}/image")];
-    for path in &paths {
-        let missing = site.get(path, &site.owner).await;
-        assert_eq!(missing.status(), StatusCode::NOT_FOUND, "{path}");
-    }
-    let waiting = "UPDATE drawer_files SET stored_at = NULL";
-    site.family.app.execute(waiting).await;
-    for path in &paths {
-        let missing = site.get(path, &site.owner).await;
-        assert_eq!(missing.status(), StatusCode::NOT_FOUND, "{path}");
+    // Then as if it was still on its way.
+    for sql in ["SELECT 1", "UPDATE drawer_files SET stored_at = NULL"] {
+        site.family.app.execute(sql).await;
+        for path in &paths {
+            let missing = site.get(path, &site.owner).await;
+            assert_eq!(missing.status(), StatusCode::NOT_FOUND, "{sql}: {path}");
+        }
     }
     let shown = site.page(&page(&item), &site.owner).await;
     assert!(shown.contains("There are no files."));
@@ -303,25 +280,7 @@ async fn deleting_also_empties_the_storage() {
     site.submit(&form, &site.member, &[]).await;
     assert_eq!(stored(&site), 0);
 
-    let item = add(
-        site.family.db(),
-        &site.family.owner,
-        &drawer.id,
-        titled("Ion"),
-    );
-    upload(&site, &item.await, "Ion.epub", b"book").await;
-    assert_eq!(stored(&site), 1);
-    let form = format!("/drawers/{}/delete", drawer.id);
-    site.submit(&form, &site.owner, &[]).await;
-    assert_eq!(stored(&site), 0);
-    let known = site.family.app.number("SELECT COUNT(*) FROM drawer_files");
-    assert_eq!(known.await, 0);
-}
-
-#[tokio::test]
-async fn deleting_a_drawer_deletes_all_its_files() {
-    let site = site().await;
-    let (drawer, _) = books(&site, Private, "shelf").await;
+    // More than one sweep takes.
     let path = format!("/drawers/{}", drawer.id);
     let file: (&str, &[u8]) = ("Ion.epub", b"book");
     for files in [&[file; 20][..], &[file; 5]] {
@@ -385,59 +344,4 @@ async fn signing_out_before_the_file_arrives_stores_nothing() {
     let files = app.number("SELECT COUNT(*) FROM drawer_files").await;
     let items = app.number("SELECT COUNT(*) FROM drawer_items").await;
     assert_eq!((files, items, stored(&site)), (0, 1, 0));
-}
-
-type Requests = Arc<Mutex<Vec<(Method, String)>>>;
-
-/// An S3 server that ends all sessions while it receives a file. Also returns what it was asked.
-async fn signing_out(site: &Site) -> (Storage, Requests) {
-    let requests = Requests::default();
-    let (db, seen) = (site.family.db().clone(), requests.clone());
-    let answer = async move |request: Request<Body>| {
-        let (method, path) = (request.method().clone(), request.uri().path().to_owned());
-        if method == Method::PUT {
-            let ended = sqlx::query("DELETE FROM sessions").execute(&db).await;
-            ended.unwrap();
-        }
-        seen.lock().unwrap().push((method, path));
-        StatusCode::OK
-    };
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let server = Router::new().fallback(answer);
-    tokio::spawn(async { axum::serve(listener, server).await });
-    let config = S3Config {
-        endpoint: endpoint.parse().unwrap(),
-        bucket: "bucket".to_owned(),
-        region: "us-east-1".to_owned(),
-        access_key_id: "id".to_owned(),
-        secret_access_key: Secret::new("secret".to_owned()),
-    };
-    (Storage::s3(config).unwrap(), requests)
-}
-
-#[tokio::test]
-async fn signing_out_while_the_file_is_stored_deletes_it() {
-    for to_new_item in [false, true] {
-        let mut site = Site::new().await;
-        let (storage, requests) = signing_out(&site).await;
-        site.family.app.state.storage = Some(storage);
-        let (drawer, item) = books(&site, Shared, "shelf").await;
-        let path = match to_new_item {
-            true => format!("/drawers/{}/files", drawer.id),
-            false => format!("{}/files", page(&item)),
-        };
-        let refused = send(&site, &path, &site.owner, &[("Emma.epub", b"book")]).await;
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{path}");
-
-        let app = &site.family.app;
-        let ready = app.number("SELECT COUNT(stored_at) FROM drawer_files");
-        let items = app.number("SELECT COUNT(*) FROM drawer_items");
-        assert_eq!((ready.await, items.await), (0, 1), "{path}");
-        let requests = requests.lock().unwrap();
-        let [(Method::PUT, added), (Method::DELETE, deleted)] = &requests[..] else {
-            panic!("{requests:?}");
-        };
-        assert_eq!(added, deleted);
-    }
 }

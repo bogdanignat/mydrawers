@@ -9,11 +9,13 @@ mod files;
 mod tools;
 mod view_spec;
 
-use common::family::Family;
+use common::{
+    drawers::{add, fields, new_drawer, titled},
+    family::Family,
+};
 use mydrawers::drawers::{
-    Error, Result, items,
-    model::{Actor, Drawer, Item, ItemUpdate, ViewSpec, Visibility},
-    service,
+    Error, Result,
+    model::{Actor, Drawer, ViewSpec, Visibility},
 };
 use serde_json::{Value, from_value, json};
 
@@ -71,28 +73,5 @@ fn books() -> Value {
 }
 
 async fn drawer(family: &Family, owner: &Actor, visibility: Visibility) -> Drawer {
-    let created = service::create(family.db(), owner, "Books", visibility, spec(books()));
-    created.await.unwrap()
-}
-
-fn titled(title: &str) -> ItemUpdate {
-    ItemUpdate {
-        title: Some(title.to_owned()),
-        ..ItemUpdate::default()
-    }
-}
-
-fn fields(values: &[(&str, &str)]) -> ItemUpdate {
-    let values = values.iter();
-    ItemUpdate {
-        fields: values
-            .map(|(key, value)| (key.to_string(), value.to_string()))
-            .collect(),
-        ..ItemUpdate::default()
-    }
-}
-
-async fn add(family: &Family, actor: &Actor, drawer_id: &str, new: ItemUpdate) -> Item {
-    let created = items::create(family.db(), actor, drawer_id, vec![new]).await;
-    created.unwrap().remove(0)
+    new_drawer(family, owner, visibility, spec(books())).await
 }

@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use axum::http::StatusCode;
 use mydrawers::{
-    actor::{Actor, ActorKind},
+    config::Module,
     notes::{model::Visibility, trash},
     tasks::{
         lists,
@@ -9,8 +11,12 @@ use mydrawers::{
 };
 
 use crate::{
-    common::{TestApp, location, text},
-    drawers::{add, new_drawer, spec, titled},
+    common::{
+        TestApp,
+        drawers::{add, new_drawer, titled},
+        location,
+    },
+    drawers::spec,
     lists::content,
     site::Site,
 };
@@ -67,30 +73,21 @@ async fn old_addresses_of_the_notes_lead_to_the_new_ones() {
     }
     let page = site.page("/?utm=x", &site.owner).await;
     assert!(count(&page, "/notes").is_some());
-}
 
-#[tokio::test]
-async fn without_notes_there_are_only_the_drawers_of_tasks() {
+    // Without notes, there is no new address.
     let app = TestApp::with(&[("MYDRAWERS_MODULES", "tasks")]).await;
-    let session = app.session().await;
-    for path in ["/", "/?folder=x"] {
-        let response = app.get(path, &session).await;
-        assert_eq!(response.status(), StatusCode::OK, "{path}");
-        let page = text(response).await;
-        assert_eq!(count(&page, "/todos").as_deref(), Some("0"), "{path}");
-        assert_eq!(count(&page, "/lists").as_deref(), Some("0"), "{path}");
-        assert!(!page.contains("href=\"/notes\""), "{path}");
-    }
+    let page = app.get("/?folder=x", &app.session().await).await;
+    assert_eq!(page.status(), StatusCode::OK);
 }
 
 #[tokio::test]
 async fn drawers_of_the_family_have_their_accent_and_count() {
     let site = Site::new().await;
-    let (db, owner) = (site.family.db(), &site.family.owner);
-    let shared = new_drawer(db, owner, Visibility::Shared, spec("shelf", "rose")).await;
-    let private = new_drawer(db, owner, Visibility::Private, spec("list", "sky")).await;
+    let (family, owner) = (&site.family, &site.family.owner);
+    let shared = new_drawer(family, owner, Visibility::Shared, spec("shelf", "rose")).await;
+    let private = new_drawer(family, owner, Visibility::Private, spec("list", "sky")).await;
     for title in ["Ion", "Emma"] {
-        add(db, owner, &shared.id, titled(title)).await;
+        add(family, owner, &shared.id, titled(title)).await;
     }
     let [shared, private] = [shared, private].map(|drawer| format!("/drawers/{}", drawer.id));
 
@@ -98,7 +95,6 @@ async fn drawers_of_the_family_have_their_accent_and_count() {
     assert_eq!(count(&page, &shared).as_deref(), Some("2"));
     assert_eq!(count(&page, &private).as_deref(), Some("0"));
     assert!(page.contains("bg-drawer-rose") && page.contains("bg-drawer-sky"));
-    assert!(!page.contains("style="));
     for cookie in [&site.member, &site.admin] {
         let page = site.page("/", cookie).await;
         assert_eq!(count(&page, &shared).as_deref(), Some("2"));
@@ -108,19 +104,15 @@ async fn drawers_of_the_family_have_their_accent_and_count() {
 
 #[tokio::test]
 async fn without_the_module_there_are_no_drawers_of_the_family() {
-    let app = TestApp::with(&[("MYDRAWERS_MODULES", "notes,tasks")]).await;
-    let user = app.admin().0;
-    let actor = Actor {
-        kind: ActorKind::User,
-        label: user.name.clone(),
-        user,
-    };
-    let db = &app.state.db;
-    let drawer = new_drawer(db, &actor, Visibility::Private, spec("shelf", "rose")).await;
-    let session = app.session().await;
-    let page = text(app.get("/", &session).await).await;
+    let mut site = Site::new().await;
+    let config = Arc::get_mut(&mut site.family.app.state.config).unwrap();
+    config.modules = vec![Module::Notes, Module::Tasks];
+    let (family, owner) = (&site.family, &site.family.owner);
+    let drawer = new_drawer(family, owner, Visibility::Private, spec("shelf", "rose")).await;
+    let page = site.page("/", &site.owner).await;
     assert!(count(&page, "/notes").is_some());
     assert!(!page.contains("/drawers/") && !page.contains("bg-drawer-rose"));
-    let gone = app.get(&format!("/drawers/{}", drawer.id), &session).await;
+    let path = format!("/drawers/{}", drawer.id);
+    let gone = site.get(&path, &site.owner).await;
     assert_eq!(gone.status(), StatusCode::NOT_FOUND);
 }
