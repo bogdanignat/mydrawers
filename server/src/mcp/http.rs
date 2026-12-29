@@ -128,6 +128,7 @@ mod tests {
             db: db::open(&directory.path().join("test.db")).await.unwrap(),
             fetch_document: fetch::from_internet(),
             post_webhook: webhook::to_internet(),
+            storage: None,
         };
         let request = Request::post("/mcp")
             .header(HOST, "localhost:8080")

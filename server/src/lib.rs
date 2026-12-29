@@ -20,6 +20,7 @@ pub mod repo;
 pub mod secret;
 mod security;
 pub mod serve;
+pub mod storage;
 pub mod tasks;
 
 use std::sync::Arc;
@@ -35,6 +36,7 @@ use config::{Config, Module};
 use error::AppError;
 use oauth::fetch::Fetch;
 use outbound::webhook::Post;
+use storage::Storage;
 
 const FORM_LIMIT: usize = 16 * 1024;
 
@@ -46,6 +48,8 @@ pub struct AppState {
     pub fetch_document: Fetch,
     /// Sends the events of MCP.
     pub post_webhook: Post,
+    /// The content of files, only if a storage is configured.
+    pub storage: Option<Storage>,
 }
 
 pub fn app(state: AppState) -> Router {
