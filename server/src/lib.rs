@@ -87,11 +87,16 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         true => pages::lists::routes(),
         false => Router::new(),
     };
+    let drawers = match state.config.modules.contains(&Module::Drawers) {
+        true => pages::drawers::routes(),
+        false => Router::new(),
+    };
     Router::new()
         .route("/", get(pages::dashboard))
         .merge(google)
         .merge(notes)
         .merge(lists)
+        .merge(drawers)
         .route("/account", get(pages::account::show))
         .route("/account/name", post(pages::account::rename))
         .route("/account/password", post(pages::account::change_password))

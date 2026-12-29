@@ -14,5 +14,8 @@
   {{ ui::drawer_card("/todos", "To-dos", "todo", todos, "ochre") }}
   {{ ui::drawer_card("/lists", "Lists", "list", checklists, "slate") }}
   {% endif %}
+  {% for (drawer, count) in drawers %}
+  {{ ui::drawer_card(crate::pages::drawers::address(drawer.id), drawer.name, crate::pages::drawers::icon(drawer), count, crate::pages::drawers::accent(drawer)) }}
+  {% endfor %}
 </ul>
 {% endblock %}

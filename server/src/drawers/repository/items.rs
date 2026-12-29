@@ -135,6 +135,22 @@ pub async fn count(db: impl SqliteExecutor<'_>, drawer_id: &str) -> sqlx::Result
         .await
 }
 
+/// Of each drawer that the user can see and that has items.
+pub async fn counts(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+) -> sqlx::Result<Vec<(String, i64)>> {
+    sqlx::query_as(concat!(
+        "SELECT drawer_id, COUNT(*) FROM drawer_items
+         JOIN drawers ON drawers.id = drawer_items.drawer_id WHERE ",
+        visible!(),
+        " GROUP BY drawer_id"
+    ))
+    .bind(user_id)
+    .fetch_all(db)
+    .await
+}
+
 fn search_key(content: &Content) -> String {
     let mut text = format!("{} {}", content.title, content.notes);
     for value in content.fields.0.values() {

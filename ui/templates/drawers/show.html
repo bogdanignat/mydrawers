@@ -1,0 +1,45 @@
+{% extends "shell.html" %}
+{% import "tasks/macros.html" as tasks %}
+
+{# The layouts included below use it too. #}
+{% macro pill(text) %}
+<span class="inline-block max-w-full truncate rounded-full bg-selected px-2 py-0.5 align-bottom font-medium text-ink">{{ text }}</span>
+{% endmacro %}
+
+{% block title %}{{ drawer.name }} · mydrawers{% endblock %}
+
+{% block width %}{% if drawer.view_spec.layout == crate::drawers::view_spec::Layout::Table %}max-w-5xl{% else %}max-w-3xl{% endif %}{% endblock %}
+
+{% block content %}
+<header class="space-y-3">
+  {{ ui::heading(drawer.name) }}
+  <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
+    {{ ui::visibility(drawer.visibility == crate::drawers::model::Visibility::Shared, drawer.owner_id == shell.user_id, drawer.owner_name) }}
+  </p>
+  {% if !items.is_empty() || !query.is_empty() %}
+  <form class="flex max-w-xl flex-wrap items-center gap-2" action="{{ crate::pages::drawers::address(drawer.id) }}" role="search" aria-label="This drawer">
+    <input class="block min-h-11 min-w-0 flex-1 rounded-md border border-control bg-surface px-3 lg:min-h-9" type="search" name="q" value="{{ query }}" maxlength="200" placeholder="Search this drawer" aria-label="Search this drawer" autocomplete="off">
+    {{ ui::button("Search") }}
+    {% if !query.is_empty() %}{{ ui::link(crate::pages::drawers::address(drawer.id), "Show all") }}{% endif %}
+  </form>
+  {% endif %}
+</header>
+{% if error.is_some() %}
+{{ ui::failure(error) }}
+{% else if !items.is_empty() %}
+{% match drawer.view_spec.layout %}
+{% when crate::drawers::view_spec::Layout::Shelf %}{% include "drawers/shelf.html" %}
+{% when crate::drawers::view_spec::Layout::Table %}{% include "drawers/table.html" %}
+{% when crate::drawers::view_spec::Layout::List %}{% include "drawers/list.html" %}
+{% when crate::drawers::view_spec::Layout::Gallery %}{% include "drawers/gallery.html" %}
+{% endmatch %}
+{% if has_more %}<p class="text-sm text-muted">Only the {{ items.len() }} most recently changed are shown. Search to find the others.</p>{% endif %}
+{% else if query.is_empty() %}
+{{ tasks::from_the_app("There is nothing in this drawer. Items are added from your AI app.") }}
+{% else %}
+<p class="py-10 text-center break-words text-muted">Nothing found for “{{ query }}”.</p>
+{% endif %}
+{% if can_delete %}
+{{ ui::confirm(format!("/drawers/{}/delete", self.drawer.id), "Delete drawer", "The drawer and everything in it cannot be brought back.", "Delete this drawer forever") }}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "shell.html" %}
+
+{% block title %}{{ item.content.title }} · mydrawers{% endblock %}
+
+{% block content %}
+<article class="space-y-6">
+  <header class="space-y-3 border-b border-line pb-5">
+    {{ ui::heading(item.content.title) }}
+    <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
+      {% if let Some(due) = due %}<span class="font-medium text-ink">{{ due }}</span>{% endif %}
+      <span>changed by {{ ui::actor(item.last_actor) }}, {{ ui::time(item.updated_at) }}</span>
+    </p>
+  </header>
+  {% if !drawer.view_spec.fields.is_empty() %}
+  <dl class="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+    {% for field in drawer.view_spec.fields %}
+    <div class="wrap-anywhere">
+      <dt class="text-sm text-muted">{{ field.label }}</dt>
+      <dd>{% if let Some(text) = crate::pages::drawers::value(item, field) %}{{ text }}{% else %}<span class="text-muted">Not set</span>{% endif %}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+  {% endif %}
+  {% if !item.content.notes.is_empty() %}
+  <section class="space-y-2" aria-labelledby="notes">
+    <h2 class="text-sm font-medium text-muted" id="notes">Notes</h2>
+    <p class="max-w-[70ch] wrap-anywhere whitespace-pre-wrap">{{ item.content.notes }}</p>
+  </section>
+  {% endif %}
+  <section class="space-y-2" aria-labelledby="files">
+    <h2 class="text-sm font-medium text-muted" id="files">Files</h2>
+    <p class="text-sm text-muted">There are no files.</p>
+  </section>
+</article>
+{{ ui::confirm(format!("/drawers/{}/items/{}/delete", self.item.drawer_id, self.item.id), "Delete", "It cannot be brought back.", "Delete this forever") }}
+{% endblock %}

@@ -7,6 +7,7 @@ mod access;
 mod account;
 mod connect;
 mod dashboard;
+mod drawers;
 mod editing;
 mod files;
 mod folders;

@@ -1,6 +1,7 @@
 pub mod access;
 pub mod account;
 pub mod connect;
+pub mod drawers;
 pub mod family;
 pub mod google;
 pub mod htmx;
@@ -25,6 +26,8 @@ use crate::{
     AppState,
     actor::{Actor, ActorKind},
     auth::extract::CurrentUser,
+    config::Module,
+    drawers::model::Drawer,
     error::AppError,
     notes::service as note_service,
     repo::users::User,
@@ -43,6 +46,8 @@ struct Dashboard {
     notes: i64,
     todos: usize,
     checklists: usize,
+    /// Those that the family made, with the number of items in each.
+    drawers: Vec<(Drawer, i64)>,
 }
 
 pub async fn dashboard(
@@ -65,6 +70,10 @@ pub async fn dashboard(
         true => task_lists::list(&state.db, &actor, false).await?,
         false => Vec::new(),
     };
+    let drawers = match state.config.modules.contains(&Module::Drawers) {
+        true => drawers::on_dashboard(&state.db, &actor).await?,
+        false => Vec::new(),
+    };
     // Their pages show the done ones apart, so they do not count.
     let active = |kind| {
         let of_kind = lists.iter().filter(|list| list.kind == kind);
@@ -75,6 +84,7 @@ pub async fn dashboard(
         notes,
         todos: active(ListKind::Todo),
         checklists: active(ListKind::Checklist),
+        drawers,
     })
 }
 

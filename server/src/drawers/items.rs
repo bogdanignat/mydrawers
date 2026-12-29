@@ -1,6 +1,8 @@
 //! Adding, finding, changing and deleting the items of a drawer. Every change raises the item's
 //! version.
 
+use std::collections::HashMap;
+
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{
@@ -71,6 +73,12 @@ pub async fn list(
     let has_more = items.len() > limit as usize;
     items.truncate(limit as usize);
     Ok(ItemPage { items, has_more })
+}
+
+/// How many items each drawer that the actor sees has, by its id, without the empty ones.
+pub async fn counts(db: &SqlitePool, actor: &Actor) -> Result<HashMap<String, i64>> {
+    let counts = items::counts(db, &actor.user.id).await?;
+    Ok(counts.into_iter().collect())
 }
 
 /// Refused if the item is no longer at `expected_version`.
