@@ -32,7 +32,7 @@ async fn there_is_no_export_of_all_notes() {
     let site = Site::new().await;
     let response = site.get("/export", &site.owner).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    assert!(!site.page("/", &site.owner).await.contains("Export"));
+    assert!(!site.page("/notes", &site.owner).await.contains("Export"));
 }
 
 #[tokio::test]
@@ -46,7 +46,7 @@ async fn the_trash_is_restored_and_emptied() {
         count.await
     };
 
-    assert_eq!(site.submit(&put, owner, &[]).await, "/");
+    assert_eq!(site.submit(&put, owner, &[]).await, "/notes");
     let restore = format!("/trash/{id}/restore");
     assert_eq!(
         site.submit(&restore, owner, &[]).await,

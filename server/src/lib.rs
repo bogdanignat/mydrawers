@@ -77,13 +77,14 @@ fn browser_routes(state: AppState) -> Router<AppState> {
             pages::notes::routes(),
             pages::notes::editor_routes(state.clone()),
         ),
-        false => (Router::new().route("/", get(pages::home)), Router::new()),
+        false => (Router::new(), Router::new()),
     };
     let lists = match state.config.modules.contains(&Module::Tasks) {
         true => pages::lists::routes(),
         false => Router::new(),
     };
     Router::new()
+        .route("/", get(pages::dashboard))
         .merge(google)
         .merge(notes)
         .merge(lists)

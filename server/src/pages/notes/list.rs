@@ -5,13 +5,13 @@ use axum::{
 };
 use serde::Deserialize;
 
-use super::{WebActor, links};
+use super::{WebActor, folder_rows, folder_tree::FolderRow, links};
 use crate::{
     AppState,
     error::AppError,
     notes::{
         cursor::Cursor,
-        model::{Listed, NoteFilter, NoteInfo},
+        model::{Listed, NoteFilter, NoteInfo, TagCount},
         service,
     },
     pages::{render, shell::Shell},
@@ -23,6 +23,8 @@ const PAGE: u32 = 30;
 #[template(path = "notes/list.html")]
 struct ListPage {
     shell: Shell,
+    folders: Vec<FolderRow>,
+    tags: Vec<TagCount>,
     heading: String,
     folder_id: Option<String>,
     notes: Vec<NoteInfo>,
@@ -56,10 +58,10 @@ pub async fn show(
         .collect();
     let first_page = links::list(filters.iter().copied());
 
-    let shell = Shell::open(&state, &actor.user, &first_page).await?;
+    let folders = folder_rows(&state.db, &actor).await?;
     let heading = match (&query.folder, &query.tag, &query.shared) {
         (Some(id), ..) => {
-            let folder = shell.folders.iter().find(|folder| folder.id == *id);
+            let folder = folders.iter().find(|folder| folder.id == *id);
             folder.ok_or(AppError::NotFound)?.path.clone()
         }
         (None, Some(tag), _) => format!("#{tag}"),
@@ -83,7 +85,9 @@ pub async fn show(
         links::list(filters.iter().copied().chain([("cursor", next.as_str())]))
     });
     render(&ListPage {
-        shell,
+        shell: Shell::open(&state, &actor.user, &first_page).await?,
+        folders,
+        tags: service::tags(&state.db, &actor).await?,
         heading,
         folder_id: query.folder,
         notes: page.notes,

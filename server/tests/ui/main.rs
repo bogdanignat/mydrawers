@@ -6,6 +6,7 @@ mod common;
 mod access;
 mod account;
 mod connect;
+mod dashboard;
 mod editing;
 mod files;
 mod folders;

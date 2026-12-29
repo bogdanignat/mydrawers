@@ -60,6 +60,11 @@ pub async fn list(
     Ok(NotePage { notes, next })
 }
 
+/// How many notes the actor can see, without the trash.
+pub async fn count(db: &SqlitePool, actor: &Actor) -> Result<i64> {
+    Ok(lists::count(db, &actor.user.id).await?)
+}
+
 /// The tags of the notes the actor can see, in alphabetical order.
 pub async fn tags(db: &SqlitePool, actor: &Actor) -> Result<Vec<TagCount>> {
     Ok(lists::tags(db, &actor.user.id).await?)

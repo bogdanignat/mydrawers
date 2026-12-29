@@ -1,0 +1,18 @@
+{% extends "shell.html" %}
+
+{% block title %}Dashboard · mydrawers{% endblock %}
+
+{% block width %}max-w-5xl{% endblock %}
+
+{% block content %}
+{{ ui::heading("Dashboard") }}
+<ul class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+  {% if shell.has_notes %}
+  {{ ui::drawer_card("/notes", "Notes", "note", notes, "sage") }}
+  {% endif %}
+  {% if shell.has_tasks %}
+  {{ ui::drawer_card("/todos", "To-dos", "todo", todos, "ochre") }}
+  {{ ui::drawer_card("/lists", "Lists", "list", checklists, "slate") }}
+  {% endif %}
+</ul>
+{% endblock %}
