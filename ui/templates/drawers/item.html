@@ -1,0 +1,58 @@
+{% extends "shell.html" %}
+
+{% block title %}{{ item.content.title }} · mydrawers{% endblock %}
+
+{% block content %}
+<article class="space-y-6">
+  <header class="space-y-3 border-b border-line pb-5">
+    {{ ui::heading(item.content.title) }}
+    <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
+      {% if let Some(due) = due %}<span class="font-medium text-ink">{{ due }}</span>{% endif %}
+      <span>changed by {{ ui::actor(item.last_actor) }}, {{ ui::time(item.updated_at) }}</span>
+    </p>
+  </header>
+  {% if !drawer.view_spec.fields.is_empty() %}
+  <dl class="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+    {% for field in drawer.view_spec.fields %}
+    <div class="wrap-anywhere">
+      <dt class="text-sm text-muted">{{ field.label }}</dt>
+      <dd>{% if let Some(text) = crate::pages::drawers::value(item, field) %}{{ text }}{% else %}<span class="text-muted">Not set</span>{% endif %}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+  {% endif %}
+  {% if !item.content.notes.is_empty() %}
+  <section class="space-y-2" aria-labelledby="notes">
+    <h2 class="text-sm font-medium text-muted" id="notes">Notes</h2>
+    <p class="max-w-[70ch] wrap-anywhere whitespace-pre-wrap">{{ item.content.notes }}</p>
+  </section>
+  {% endif %}
+  <section class="space-y-2" aria-labelledby="files">
+    <h2 class="text-sm font-medium text-muted" id="files">Files</h2>
+    {% if files.is_empty() %}
+    <p class="text-sm text-muted">There are no files.</p>
+    {% else %}
+    <ul class="space-y-3">
+      {% for file in files %}
+      <li class="space-y-3 rounded-xl border border-line bg-surface p-4">
+        {% if file.image_type.is_some() %}<img class="max-h-96 max-w-full rounded-md" src="/files/{{ file.id }}/image" alt="{{ file.name }}" loading="lazy">{% endif %}
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p class="min-w-0 flex-1 wrap-anywhere">{{ file.name }} <span class="text-sm whitespace-nowrap text-muted">{{ crate::pages::drawers::files::size(file.size_bytes) }}</span></p>
+          {{ ui::link(format!("/files/{}", file.id), "Download") }}
+        </div>
+        {{ ui::confirm(format!("/drawers/{}/items/{}/files/{}/delete", self.item.drawer_id, self.item.id, file.id), "Delete file", "It cannot be brought back.", "Delete this file forever") }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if has_storage %}
+    <form class="flex max-w-xl flex-wrap items-center gap-2" method="post" action="{{ crate::pages::drawers::item_address(item) }}/files" enctype="multipart/form-data" aria-label="Add a file">
+      <input class="block min-h-11 min-w-0 flex-1 rounded-md border border-control bg-surface px-3 py-2 text-sm" type="file" name="file" required aria-label="File" aria-describedby="file-hint">
+      {{ ui::button("Upload") }}
+      <p class="w-full text-sm text-muted" id="file-hint">A picture is also shown as the cover. At most 25 MB, and 10 files for an item.</p>
+    </form>
+    {% endif %}
+  </section>
+</article>
+{{ ui::confirm(format!("/drawers/{}/items/{}/delete", self.item.drawer_id, self.item.id), "Delete", "It cannot be brought back.", "Delete this forever") }}
+{% endblock %}

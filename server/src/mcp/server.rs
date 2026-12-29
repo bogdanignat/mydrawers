@@ -22,33 +22,41 @@ use super::{
     events, instructions, note_view, resources,
     tools::{self, ToolAccess},
 };
-use crate::{config::Module, outbound::webhook::Post};
+use crate::{config::Module, outbound::webhook::Post, storage::Storage};
 
-static TOOLS: LazyLock<[(ToolAccess, ToolRouter<Server>); 4]> = LazyLock::new(tools::by_module);
+static TOOLS: LazyLock<[(ToolAccess, ToolRouter<Server>); 5]> = LazyLock::new(tools::by_module);
 
 #[derive(Clone)]
 pub struct Server {
     pub(super) db: SqlitePool,
+    /// Without a slash at the end, for links to the web app.
+    pub(super) public_url: Arc<str>,
     modules: Arc<[Module]>,
     callers: CallerSource,
     /// Sends the events. They are not supported without it.
     post: Option<Post>,
+    /// Of the files of items. The tools only delete from it.
+    pub(super) storage: Option<Storage>,
 }
 
 impl Server {
     /// Clients can subscribe to events only with `post`.
     pub fn new(
         db: SqlitePool,
+        public_url: &str,
         modules: &[Module],
         callers: CallerSource,
         post: Option<Post>,
+        storage: Option<Storage>,
     ) -> Self {
         Self {
             db,
+            public_url: public_url.into(),
             modules: modules.into(),
             callers,
             // All events are about tasks.
             post: post.filter(|_| modules.contains(&Module::Tasks)),
+            storage,
         }
     }
 

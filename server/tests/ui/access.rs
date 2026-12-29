@@ -20,6 +20,8 @@ async fn anonymous_visitors_are_sent_to_sign_in() {
     let mut pages = note_pages(&note.info.id);
     for page in [
         "/",
+        "/?folder=x",
+        "/notes",
         "/search?q=soup",
         "/notes/new",
         "/folders",
@@ -92,7 +94,7 @@ async fn private_notes_of_others_do_not_exist() {
             let expected = text(site.post(&unknown, cookie, fields).await).await;
             assert_eq!(page, expected, "{path}");
         }
-        for path in ["/", "/search?q=secret", "/trash"] {
+        for path in ["/", "/notes", "/search?q=secret", "/trash"] {
             assert!(!site.page(path, cookie).await.contains("Diary"), "{path}");
         }
     }
@@ -112,7 +114,7 @@ async fn folders_of_others_do_not_exist() {
     let folder = folders::create(family.db(), &family.owner, None, "Taxes");
     let id = folder.await.unwrap().id;
     for cookie in [&site.member, &site.admin] {
-        for path in [format!("/?folder={id}"), format!("/folders/{id}")] {
+        for path in [format!("/notes?folder={id}"), format!("/folders/{id}")] {
             let response = site.get(&path, cookie).await;
             assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
         }
@@ -156,7 +158,7 @@ async fn without_the_module_there_are_no_notes_pages() {
     let mut app = TestApp::new().await;
     Arc::get_mut(&mut app.state.config).unwrap().modules = vec![Module::Tasks];
     let cookie = app.session().await;
-    for path in ["/search?q=x", "/notes/new", "/folders", "/trash"] {
+    for path in ["/notes", "/search?q=x", "/notes/new", "/folders", "/trash"] {
         let response = app.get(path, &cookie).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
     }

@@ -14,24 +14,9 @@ function showLocalTimes(root) {
 showLocalTimes(document);
 document.addEventListener("htmx:load", (event) => showLocalTimes(event.detail.elt));
 
-// The sidebar still marks the list that the search results have replaced.
-document.addEventListener("htmx:afterSwap", (event) => {
-  if (event.detail.target.id !== "main") return;
-  document.querySelector("#sidebar [aria-current]")?.removeAttribute("aria-current");
-});
-
 // Reload after a refused POST so the page matches the server.
 document.addEventListener("htmx:responseError", (event) => {
   if (event.detail.requestConfig.verb === "post") location.reload();
-});
-
-// A wide screen always shows the sidebar, which must not stay open there as a dialog over the page.
-const wide = matchMedia("(min-width: 64rem)");
-wide.addEventListener("change", () => {
-  const sidebar = document.getElementById("sidebar");
-  if (!wide.matches || !sidebar) return;
-  sidebar.close();
-  sidebar.hidePopover();
 });
 
 // A second click must not send the same form again, unless the first was stopped and nothing came.

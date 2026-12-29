@@ -10,7 +10,7 @@ use super::{
 use crate::actor::begin_write;
 
 const MAX_DEPTH: usize = 8;
-const TOO_DEEP: Error = Error::Invalid("Folders can be nested at most 8 levels deep.");
+const TOO_DEEP: Error = Error::Invalid("Drawers can be nested at most 8 levels deep.");
 
 pub async fn list(db: &SqlitePool, actor: &Actor) -> Result<Vec<Folder>> {
     Ok(folders::list(db, &actor.user.id).await?)
@@ -62,7 +62,7 @@ pub async fn move_to(
         let all = folders::list(&mut *tx, &actor.user.id).await?;
         let parents = path(&all, &parent);
         if parents.iter().any(|parent| parent.id == id) {
-            return Err(Error::Invalid("A folder cannot be moved into itself."));
+            return Err(Error::Invalid("A drawer cannot be moved into itself."));
         }
         if parents.len() + height(&all, id) > MAX_DEPTH {
             return Err(TOO_DEEP);
@@ -79,7 +79,7 @@ pub async fn delete(db: &SqlitePool, actor: &Actor, id: &str) -> Result<()> {
     let (mut tx, actor) = begin_write(db, actor).await?;
     find(&mut *tx, &actor, id).await?;
     if !folders::is_empty(&mut *tx, id).await? {
-        return Err(Error::Invalid("Only an empty folder can be deleted."));
+        return Err(Error::Invalid("Only an empty drawer can be deleted."));
     }
     folders::delete(&mut *tx, id).await?;
     tx.commit().await?;
@@ -114,7 +114,7 @@ fn height(all: &[Folder], id: &str) -> usize {
 fn name_taken(error: sqlx::Error) -> Error {
     match error.as_database_error() {
         Some(database) if database.is_unique_violation() => {
-            Error::Invalid("There is already a folder with this name here.")
+            Error::Invalid("There is already a drawer with this name here.")
         }
         _ => error.into(),
     }

@@ -13,10 +13,12 @@ use crate::{
     auth::bootstrap,
     config::{Config, Module},
     db,
+    drawers::files,
     events::worker,
     oauth::fetch,
     outbound::webhook,
     repo::oauth_states,
+    storage::Storage,
 };
 
 /// How long open requests and webhooks may take to finish after a stop signal.
@@ -28,6 +30,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let (stop, mut stopping) = watch::channel(false);
 
+    let storage = config.s3.clone().map(Storage::s3).transpose()?;
     let db = db::open(&config.database_path).await?;
     bootstrap::run(&db, &config).await?;
     // Expired sign-ins still hold secrets in clear, and no later one may come to clean them up.
@@ -42,10 +45,16 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         db: db.clone(),
         fetch_document: fetch::from_internet(),
         post_webhook: webhook::to_internet(),
+        storage,
     };
     let has_events = state.config.modules.contains(&Module::Tasks);
     let events = worker::run(db.clone(), state.post_webhook.clone(), stopping.clone());
     let mut events = has_events.then(|| tokio::spawn(events));
+    // Not before listening, because the storage may be slow to answer.
+    let sweep = {
+        let (db, storage) = (db.clone(), state.storage.clone());
+        tokio::spawn(async move { files::sweep_all(&db, storage.as_ref()).await })
+    };
     let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
     let server = axum::serve(listener, service).with_graceful_shutdown(async move {
         select! {
@@ -81,6 +90,8 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         events.abort();
         let _ = events.await;
     }
+    sweep.abort();
+    let _ = sweep.await;
     db::close(&db, litestream).await;
     Ok(result?)
 }

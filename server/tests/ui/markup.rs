@@ -101,14 +101,15 @@ async fn hostile_text_is_shown_as_text_on_every_page() {
     let created = tasks::service::create(family.db(), &owner, &list, vec![task]).await;
     created.unwrap();
 
-    let home = site.page("/", &site.owner).await;
-    let tag = home.split("href=\"/?tag=").nth(1).unwrap();
+    let notes = site.page("/notes", &site.owner).await;
+    let tag = notes.split("href=\"/notes?tag=").nth(1).unwrap();
     let tag = tag.split('"').next().unwrap();
     for path in [
         "/".to_owned(),
-        "/?shared=1".to_owned(),
-        format!("/?folder={folder}"),
-        format!("/?tag={tag}"),
+        "/notes".to_owned(),
+        "/notes?shared=1".to_owned(),
+        format!("/notes?folder={folder}"),
+        format!("/notes?tag={tag}"),
         "/search?q=needle".to_owned(),
         "/search?q=%22%3E%3Cscript%3Ealert(1)%3C/script%3E%3Cb%20style=x%3E".to_owned(),
         "/notes/new".to_owned(),

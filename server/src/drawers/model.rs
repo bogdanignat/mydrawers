@@ -1,0 +1,125 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+pub use super::view_spec::ViewSpec;
+pub use crate::actor::{Actor, RecordedActor, Visibility};
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Drawer {
+    pub id: String,
+    pub owner_id: String,
+    pub owner_name: String,
+    pub name: String,
+    pub visibility: Visibility,
+    #[sqlx(try_from = "String")]
+    pub view_spec: ViewSpec,
+    pub item_count: i64,
+    pub version: i64,
+    #[sqlx(flatten)]
+    pub last_actor: RecordedActor,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// What is `None` stays as it is.
+#[derive(Debug, Default)]
+pub struct DrawerUpdate {
+    pub name: Option<String>,
+    pub visibility: Option<Visibility>,
+    pub view_spec: Option<ViewSpec>,
+}
+
+/// The value of each field that has one, by its key. Also has the values of fields that were removed
+/// from the drawer, so show only the ones in its `view_spec`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fields(pub BTreeMap<String, String>);
+
+impl TryFrom<String> for Fields {
+    type Error = serde_json::Error;
+
+    fn try_from(json: String) -> Result<Self, Self::Error> {
+        serde_json::from_str(&json)
+    }
+}
+
+/// What the members write in an item.
+#[derive(Debug, Clone, Default, PartialEq, Eq, sqlx::FromRow)]
+pub struct Content {
+    pub title: String,
+    pub notes: String,
+    #[sqlx(try_from = "String")]
+    pub fields: Fields,
+    pub due_on: Option<String>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Item {
+    pub id: String,
+    pub drawer_id: String,
+    #[sqlx(flatten)]
+    pub content: Content,
+    pub version: i64,
+    #[sqlx(flatten)]
+    pub last_actor: RecordedActor,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Also describes a new item. What is missing stays as it is.
+#[derive(Debug, Default)]
+pub struct ItemUpdate {
+    pub title: Option<String>,
+    pub notes: Option<String>,
+    /// Only the fields that change. An empty value removes the one that was there.
+    pub fields: BTreeMap<String, String>,
+    /// An empty one removes the date.
+    pub due_on: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct ItemFilter {
+    /// Words that the item must have, all of them, in any order.
+    pub query: String,
+    /// Only the items due before this day.
+    pub due_before: Option<String>,
+    pub limit: Option<u32>,
+}
+
+/// The types of images that every browser shows and that cannot have scripts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "lowercase")]
+pub enum ImageType {
+    Jpeg,
+    Png,
+    Webp,
+    Gif,
+}
+
+impl ImageType {
+    pub fn content_type(self) -> &'static str {
+        match self {
+            Self::Jpeg => "image/jpeg",
+            Self::Png => "image/png",
+            Self::Webp => "image/webp",
+            Self::Gif => "image/gif",
+        }
+    }
+}
+
+/// A file of an item, without its content.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct DrawerFile {
+    pub id: String,
+    pub item_id: String,
+    pub name: String,
+    pub size_bytes: i64,
+    /// Only for images that can be shown.
+    pub image_type: Option<ImageType>,
+}
+
+#[derive(Debug)]
+pub struct ItemPage {
+    pub items: Vec<Item>,
+    pub has_more: bool,
+}

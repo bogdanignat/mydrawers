@@ -1,0 +1,181 @@
+use serde_json::json;
+use sqlx::SqliteExecutor;
+use uuid::Uuid;
+
+use super::visible;
+use crate::{
+    actor::fold,
+    db::now,
+    drawers::model::{Actor, Content, Item},
+};
+
+/// The columns of `Item`.
+macro_rules! select {
+    () => {
+        "SELECT drawer_items.id, drawer_items.drawer_id, drawer_items.title, drawer_items.notes,
+                drawer_items.fields, drawer_items.due_on, drawer_items.version,
+                drawer_items.last_actor_type AS actor_type, drawer_items.last_actor_id AS actor_id,
+                drawer_items.last_actor_label AS actor_label, drawer_items.created_at,
+                drawer_items.updated_at
+         FROM drawer_items"
+    };
+}
+
+pub async fn find(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+    id: &str,
+) -> sqlx::Result<Option<Item>> {
+    sqlx::query_as(concat!(
+        select!(),
+        " JOIN drawers ON drawers.id = drawer_items.drawer_id WHERE drawer_items.id = ?2 AND ",
+        visible!()
+    ))
+    .bind(user_id)
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Those in a drawer that the user can see, which the caller has checked, with all the words, which
+/// must be folded, and due before this day, if given. The last changed first.
+pub async fn matching(
+    db: impl SqliteExecutor<'_>,
+    drawer_id: &str,
+    words: &[String],
+    due_before: Option<&str>,
+    limit: u32,
+) -> sqlx::Result<Vec<Item>> {
+    sqlx::query_as(concat!(
+        select!(),
+        " WHERE drawer_id = ?1
+          AND NOT EXISTS (SELECT 1 FROM json_each(?2) AS word
+                          WHERE instr(drawer_items.search_key, word.value) = 0)
+          AND (?3 IS NULL OR due_on < ?3)
+          ORDER BY updated_at DESC, drawer_items.id DESC LIMIT ?4"
+    ))
+    .bind(drawer_id)
+    .bind(json!(words).to_string())
+    .bind(due_before)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
+/// Version 1 of an item. Returns its id.
+pub async fn insert(
+    db: impl SqliteExecutor<'_>,
+    actor: &Actor,
+    drawer_id: &str,
+    content: &Content,
+) -> sqlx::Result<String> {
+    let id = Uuid::now_v7().to_string();
+    sqlx::query(
+        "INSERT INTO drawer_items
+             (id, drawer_id, title, notes, fields, due_on, search_key, version, last_actor_type,
+              last_actor_id, last_actor_label, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?11)",
+    )
+    .bind(&id)
+    .bind(drawer_id)
+    .bind(&content.title)
+    .bind(&content.notes)
+    .bind(json!(content.fields).to_string())
+    .bind(&content.due_on)
+    .bind(search_key(content))
+    .bind(actor.kind)
+    .bind(&actor.user.id)
+    .bind(&actor.label)
+    .bind(now())
+    .execute(db)
+    .await?;
+    Ok(id)
+}
+
+/// Writes the content of an item as its next version.
+pub async fn update(
+    db: impl SqliteExecutor<'_>,
+    actor: &Actor,
+    id: &str,
+    content: &Content,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE drawer_items SET title = ?, notes = ?, fields = ?, due_on = ?, search_key = ?,
+             version = version + 1, updated_at = ?, last_actor_type = ?, last_actor_id = ?,
+             last_actor_label = ?
+         WHERE id = ?",
+    )
+    .bind(&content.title)
+    .bind(&content.notes)
+    .bind(json!(content.fields).to_string())
+    .bind(&content.due_on)
+    .bind(search_key(content))
+    .bind(now())
+    .bind(actor.kind)
+    .bind(&actor.user.id)
+    .bind(&actor.label)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn delete(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM drawer_items WHERE id = ?")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Deletes an item that this user has just added, only if nobody has changed it or added files to it.
+/// His own file that was not stored does not count.
+pub async fn delete_untouched(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+    id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "DELETE FROM drawer_items
+         WHERE id = ?1 AND version = 1
+           AND NOT EXISTS (SELECT 1 FROM drawer_files
+                           WHERE item_id = ?1 AND (stored_at IS NOT NULL OR uploaded_by IS NOT ?2))",
+    )
+    .bind(id)
+    .bind(user_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn count(db: impl SqliteExecutor<'_>, drawer_id: &str) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM drawer_items WHERE drawer_id = ?")
+        .bind(drawer_id)
+        .fetch_one(db)
+        .await
+}
+
+/// Of each drawer that the user can see and that has items.
+pub async fn counts(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+) -> sqlx::Result<Vec<(String, i64)>> {
+    sqlx::query_as(concat!(
+        "SELECT drawer_id, COUNT(*) FROM drawer_items
+         JOIN drawers ON drawers.id = drawer_items.drawer_id WHERE ",
+        visible!(),
+        " GROUP BY drawer_id"
+    ))
+    .bind(user_id)
+    .fetch_all(db)
+    .await
+}
+
+fn search_key(content: &Content) -> String {
+    let mut text = format!("{} {}", content.title, content.notes);
+    for value in content.fields.0.values() {
+        text.push(' ');
+        text.push_str(value);
+    }
+    fold(&text)
+}

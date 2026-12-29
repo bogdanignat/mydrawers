@@ -60,9 +60,11 @@ fn service(state: &AppState) -> StreamableHttpService<Server, NeverSessionManage
         .with_allowed_hosts(hosts);
     let server = Server::new(
         state.db.clone(),
+        &state.config.public_url,
         &state.config.modules,
         CallerSource::HttpRequest,
         Some(state.post_webhook.clone()),
+        state.storage.clone(),
     );
     StreamableHttpService::new(move || Ok(server.clone()), Arc::default(), config)
 }
@@ -128,6 +130,7 @@ mod tests {
             db: db::open(&directory.path().join("test.db")).await.unwrap(),
             fetch_document: fetch::from_internet(),
             post_webhook: webhook::to_internet(),
+            storage: None,
         };
         let request = Request::post("/mcp")
             .header(HOST, "localhost:8080")

@@ -1,0 +1,46 @@
+# Used by scripts/test-storage.sh, on top of docker-compose.dev.yml. All files are in memory and disappear
+# with the container. The service is not named `rustfs`, so that it never replaces the one of the app.
+services:
+  dev:
+    depends_on:
+      storage-test:
+        condition: service_healthy
+    environment:
+      MYDRAWERS_S3_ENDPOINT: http://storage-test:9000
+      MYDRAWERS_S3_BUCKET: test-files
+      MYDRAWERS_S3_ACCESS_KEY_ID: test-key
+      MYDRAWERS_S3_SECRET_ACCESS_KEY: test-secret
+
+  # The same image and settings as `rustfs` in docker-compose.yml.
+  storage-test:
+    image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    platform: linux/amd64
+    entrypoint:
+      - sh
+      - -c
+      - |
+        cp -R /etc/rustfs/bootstrap /tmp/bootstrap
+        case "$$BUCKET" in ''|*[!a-z0-9.-]*) echo 'invalid MYDRAWERS_S3_BUCKET' >&2; exit 1;; esac
+        printf '["%s"]' "$$BUCKET" > /tmp/bootstrap/buckets.json
+        exec /etc/rustfs/entrypoint.sh rustfs
+    environment:
+      BUCKET: test-files
+      RUSTFS_ACCESS_KEY: test-key
+      RUSTFS_SECRET_KEY: test-secret
+      RUSTFS_BOOTSTRAP_DIR: /tmp/bootstrap
+      RUSTFS_BOOTSTRAP_ENDPOINT: http://127.0.0.1:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /data:uid=10001,gid=10001,mode=0700
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # The server is ready before the bucket is there.
+      test: ["CMD", "test", "-d", "/data/test-files"]
+      interval: 1s
+      retries: 60

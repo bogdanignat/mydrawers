@@ -2,6 +2,8 @@
 
 use url::form_urlencoded::Serializer;
 
+pub const NOTES: &str = "/notes";
+
 pub fn folder(id: &str) -> String {
     list([("folder", id)])
 }
@@ -15,7 +17,7 @@ pub fn list<'a>(filters: impl IntoIterator<Item = (&'a str, &'a str)>) -> String
         .extend_pairs(filters)
         .finish();
     match query.as_str() {
-        "" => "/".to_owned(),
-        _ => format!("/?{query}"),
+        "" => NOTES.to_owned(),
+        _ => format!("{NOTES}?{query}"),
     }
 }

@@ -1,13 +1,10 @@
 //! What signed-in users see around the content of every page.
 
-use super::{
-    actor,
-    notes::folder_tree::{self, FolderRow},
-};
+use super::notes::links::NOTES;
 use crate::{
     AppState,
     config::Module,
-    notes::{self, folders, model::TagCount, service},
+    notes,
     repo::users::{Role, User},
 };
 
@@ -15,39 +12,44 @@ pub struct Shell {
     pub user_id: String,
     pub user_name: String,
     pub is_admin: bool,
-    /// The search, the folders and the tags are only for the Notes module.
+    /// The search is only for the Notes module.
     pub has_notes: bool,
     pub has_tasks: bool,
-    pub folders: Vec<FolderRow>,
-    pub tags: Vec<TagCount>,
-    /// The address of the sidebar link that leads to this page, if there is one.
+    /// The address of this page or of the one it belongs to, empty if there is none.
     pub current: String,
+    /// The address and the name of the drawer made by the family that this page is in.
+    pub custom_drawer: Option<(String, String)>,
     pub search: String,
     /// Whether results replace the content of the page while the user types.
     pub live_search: bool,
 }
 
 impl Shell {
-    /// With the links of the modules that are on.
     pub async fn open(state: &AppState, user: &User, current: &str) -> notes::Result<Self> {
         let modules = &state.config.modules;
-        let mut shell = Self {
+        Ok(Self {
             user_id: user.id.clone(),
             user_name: user.name.clone(),
             is_admin: user.role == Role::Admin,
             has_notes: modules.contains(&Module::Notes),
             has_tasks: modules.contains(&Module::Tasks),
-            folders: Vec::new(),
-            tags: Vec::new(),
             current: current.to_owned(),
+            custom_drawer: None,
             search: String::new(),
             live_search: true,
-        };
-        if shell.has_notes {
-            let actor = actor(user.clone());
-            shell.folders = folder_tree::rows(&folders::list(&state.db, &actor).await?);
-            shell.tags = service::tags(&state.db, &actor).await?;
+        })
+    }
+
+    /// The address and the name of the drawer that this page is in.
+    pub fn drawer(&self) -> Option<(&str, &str)> {
+        if let Some((href, name)) = &self.custom_drawer {
+            return Some((href, name));
         }
-        Ok(shell)
+        match self.current.split('?').next()? {
+            NOTES | "/folders" | "/trash" => Some((NOTES, "Notes")),
+            "/todos" => Some(("/todos", "To-dos")),
+            "/lists" => Some(("/lists", "Lists")),
+            _ => None,
+        }
     }
 }

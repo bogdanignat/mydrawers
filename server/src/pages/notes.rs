@@ -16,6 +16,7 @@ use axum::{
     Router, middleware,
     routing::{get, post},
 };
+use sqlx::SqlitePool;
 
 use super::{Segments, WebActor};
 use crate::{
@@ -23,10 +24,12 @@ use crate::{
     auth::extract::CurrentUser,
     body,
     notes::{
+        self,
         access::{self, Operation},
         model::{Actor, NoteInfo},
     },
 };
+use folder_tree::FolderRow;
 
 /// Enough for the longest content when all of it is line breaks, each sent as `%0D%0A`.
 /// Axum's own limit for a form is the same.
@@ -46,7 +49,7 @@ pub fn editor_routes(state: AppState) -> Router<AppState> {
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/", get(list::show))
+        .route(links::NOTES, get(list::show))
         .route("/search", get(search::show))
         .route("/notes/{id}", get(read::show))
         .route("/notes/{id}/download", get(files::download))
@@ -69,6 +72,12 @@ pub fn routes() -> Router<AppState> {
         .route("/trash/empty", post(trash::empty))
         .route("/trash/{id}/restore", post(trash::restore))
         .route("/trash/{id}/delete", post(trash::purge))
+}
+
+/// The user's folders, in the order of the tree.
+async fn folder_rows(db: &SqlitePool, actor: &Actor) -> notes::Result<Vec<FolderRow>> {
+    let folders = notes::folders::list(db, actor).await?;
+    Ok(folder_tree::rows(&folders))
 }
 
 /// Buttons are shown only for what the service would accept.

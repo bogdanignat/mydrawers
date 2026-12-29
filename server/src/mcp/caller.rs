@@ -179,11 +179,12 @@ mod tests {
         // Marked as read-only, which must not make it available to more users.
         let annotations = ToolAnnotations::new().read_only(true);
         let tool = Tool::new("x", "x", JsonObject::new()).with_annotations(annotations);
-        let all = "notes:write tasks:write";
+        let all = "notes:write tasks:write drawers:write";
         for (role, scopes, enabled, allowed) in [
             (Role::Admin, all, &Module::ALL[..], true),
             (Role::Admin, "tasks:write", &[Module::Tasks], true),
             (Role::Admin, "notes:write", &[Module::Tasks], false),
+            (Role::Admin, "notes:write tasks:write", &Module::ALL, false),
             (Role::Admin, "notes:write tasks:read", &Module::ALL, false),
             (Role::Admin, "notes:write", &Module::ALL, false),
             (Role::Admin, "", &Module::ALL, false),

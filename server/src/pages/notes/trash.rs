@@ -4,7 +4,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 
-use super::{Segments, WebActor, allows, read::back_to};
+use super::{Segments, WebActor, allows, links::NOTES, read::back_to};
 use crate::{
     AppState,
     error::AppError,
@@ -57,7 +57,7 @@ pub async fn put(
     Segments(id): Segments<String>,
 ) -> Result<Response, AppError> {
     trash::put(&state.db, &actor, &id).await?;
-    Ok(Redirect::to("/").into_response())
+    Ok(Redirect::to(NOTES).into_response())
 }
 
 pub async fn restore(

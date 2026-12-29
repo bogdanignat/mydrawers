@@ -5,7 +5,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use super::{Segments, WebActor, read::back_to};
+use super::{Segments, WebActor, links::NOTES, read::back_to};
 use crate::{
     AppState,
     error::AppError,
@@ -43,7 +43,7 @@ pub async fn list(
     render(&HistoryPage {
         note: service::read(&state.db, &actor, &id).await?.info,
         revisions: revisions::list(&state.db, &actor, &id).await?,
-        shell: Shell::open(&state, &actor.user, "").await?,
+        shell: Shell::open(&state, &actor.user, NOTES).await?,
     })
 }
 
@@ -55,7 +55,7 @@ pub async fn show(
     let note = service::read(&state.db, &actor, &id).await?.info;
     let revision = revisions::read(&state.db, &actor, &id, version).await?;
     render(&RevisionPage {
-        shell: Shell::open(&state, &actor.user, "").await?,
+        shell: Shell::open(&state, &actor.user, NOTES).await?,
         note,
         version,
         title: revision.title,

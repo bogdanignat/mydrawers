@@ -6,6 +6,7 @@ mod backup;
 mod body;
 pub mod config;
 pub mod db;
+pub mod drawers;
 pub mod error;
 pub mod events;
 pub mod healthcheck;
@@ -20,6 +21,7 @@ pub mod repo;
 pub mod secret;
 mod security;
 pub mod serve;
+pub mod storage;
 pub mod tasks;
 
 use std::sync::Arc;
@@ -35,6 +37,7 @@ use config::{Config, Module};
 use error::AppError;
 use oauth::fetch::Fetch;
 use outbound::webhook::Post;
+use storage::Storage;
 
 const FORM_LIMIT: usize = 16 * 1024;
 
@@ -46,6 +49,8 @@ pub struct AppState {
     pub fetch_document: Fetch,
     /// Sends the events of MCP.
     pub post_webhook: Post,
+    /// The content of files, only if a storage is configured.
+    pub storage: Option<Storage>,
 }
 
 pub fn app(state: AppState) -> Router {
@@ -76,16 +81,25 @@ fn browser_routes(state: AppState) -> Router<AppState> {
             pages::notes::routes(),
             pages::notes::editor_routes(state.clone()),
         ),
-        false => (Router::new().route("/", get(pages::home)), Router::new()),
+        false => (Router::new(), Router::new()),
     };
     let lists = match state.config.modules.contains(&Module::Tasks) {
         true => pages::lists::routes(),
         false => Router::new(),
     };
+    let (drawers, uploads) = match state.config.modules.contains(&Module::Drawers) {
+        true => (
+            pages::drawers::routes(),
+            pages::drawers::upload_routes(state.clone()),
+        ),
+        false => (Router::new(), Router::new()),
+    };
     Router::new()
+        .route("/", get(pages::dashboard))
         .merge(google)
         .merge(notes)
         .merge(lists)
+        .merge(drawers)
         .route("/account", get(pages::account::show))
         .route("/account/name", post(pages::account::rename))
         .route("/account/password", post(pages::account::change_password))
@@ -108,8 +122,9 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         .route("/logout", post(pages::login::logout))
         .route("/setup", get(pages::setup::show).post(pages::setup::submit))
         .route_layer(middleware::map_request_with_state(FORM_LIMIT, body::read))
-        // After the layer above, because it reads longer forms with its own limit.
+        // After the layer above, because they read longer forms with their own limits.
         .merge(editor)
+        .merge(uploads)
         .route_layer(middleware::from_fn_with_state(state, csrf::protect))
         .route_layer(middleware::from_fn(pages::htmx::redirect_the_whole_page))
         .route_layer(middleware::map_response(security::forbid_storing))

@@ -1,0 +1,20 @@
+<div class="overflow-x-auto rounded-xl border border-line bg-surface">
+  <table class="w-full text-start text-sm">
+    <thead class="border-b border-line text-muted">
+      <tr>
+        <th class="px-4 py-3 text-start font-medium" scope="col">Title</th>
+        {% for field in columns() %}<th class="px-4 py-3 text-start font-medium" scope="col">{{ field.label }}</th>{% endfor %}
+        {% if has_dates() %}<th class="px-4 py-3 text-start font-medium" scope="col">{{ crate::pages::drawers::due_label(drawer.view_spec) }}</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-line">
+      {% for item in items %}
+      <tr class="hover:bg-hover">
+        <th class="min-w-40 px-4 text-start font-medium" scope="row"><a class="flex min-h-11 items-center gap-3 underline-offset-4 hover:underline" href="{{ crate::pages::drawers::item_address(item) }}">{% if let Some(file) = cover(item) %}{{ picture(file, "size-9 shrink-0 rounded-md") }}{% endif %}{{ item.content.title }}</a>{% if let Some(file) = main_file(item) %}{{ download(file) }}{% endif %}</th>
+        {% for field in columns() %}<td class="min-w-28 px-4 py-3">{% if let Some(text) = crate::pages::drawers::value(item, field) %}{{ text }}{% endif %}</td>{% endfor %}
+        {% if has_dates() %}<td class="px-4 py-3 whitespace-nowrap">{% if let Some(date) = item.content.due_on %}{{ crate::pages::drawers::day(date) }}{% endif %}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

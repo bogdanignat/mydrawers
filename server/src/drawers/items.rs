@@ -1,0 +1,158 @@
+//! Adding, finding, changing and deleting the items of a drawer. Every change raises the item's
+//! version.
+
+use std::collections::HashMap;
+
+use sqlx::{SqliteConnection, SqlitePool};
+
+use super::{
+    Error, Result, access, invalid,
+    model::{Actor, Content, Item, ItemFilter, ItemPage, ItemUpdate, ViewSpec},
+    repository::items,
+    view_spec::is_date,
+};
+use crate::actor::{begin_write, fold, line};
+
+const MAX_ITEMS_PER_DRAWER: i64 = 1000;
+const MAX_BATCH_CREATE: usize = 50;
+const MAX_NOTES_CHARS: usize = 2000;
+const DEFAULT_PAGE: u32 = 30;
+const MAX_PAGE: u32 = 100;
+const MAX_QUERY_CHARS: usize = 200;
+const MAX_QUERY_WORDS: usize = 20;
+
+/// All or none.
+pub async fn create(
+    db: &SqlitePool,
+    actor: &Actor,
+    drawer_id: &str,
+    new: Vec<ItemUpdate>,
+) -> Result<Vec<Item>> {
+    if !(1..=MAX_BATCH_CREATE).contains(&new.len()) {
+        return Err(invalid("Send between 1 and 50 items at once."));
+    }
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let drawer = access::find_drawer(&mut *tx, &actor, drawer_id).await?;
+    let mut created = Vec::with_capacity(new.len());
+    for (index, new) in new.iter().enumerate() {
+        let content = apply(&drawer.view_spec, &Content::default(), new);
+        let content = content.map_err(|error| Error::At {
+            index,
+            error: Box::new(error),
+        })?;
+        let id = items::insert(&mut *tx, &actor, drawer_id, &content).await?;
+        created.push(access::find_item(&mut *tx, &actor, &id).await?);
+    }
+    check_limit(&mut tx, drawer_id).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+pub async fn read(db: &SqlitePool, actor: &Actor, id: &str) -> Result<Item> {
+    access::find_item(db, actor, id).await
+}
+
+/// The last changed first, at most `MAX_PAGE`.
+pub async fn list(
+    db: &SqlitePool,
+    actor: &Actor,
+    drawer_id: &str,
+    filter: &ItemFilter,
+) -> Result<ItemPage> {
+    let words = words(&filter.query)?;
+    let due_before = filter.due_before.as_deref();
+    if due_before.is_some_and(|day| !is_date(day)) {
+        return Err(invalid(BAD_DATE));
+    }
+    let limit = filter.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
+    // One transaction, so the drawer cannot become private between the two queries.
+    let mut tx = db.begin().await?;
+    access::find_drawer(&mut *tx, actor, drawer_id).await?;
+    // One more than asked for, to know if there are others.
+    let mut items = items::matching(&mut *tx, drawer_id, &words, due_before, limit + 1).await?;
+    let has_more = items.len() > limit as usize;
+    items.truncate(limit as usize);
+    Ok(ItemPage { items, has_more })
+}
+
+/// How many items each drawer that the actor sees has, by its id, without the empty ones.
+pub async fn counts(db: &SqlitePool, actor: &Actor) -> Result<HashMap<String, i64>> {
+    let counts = items::counts(db, &actor.user.id).await?;
+    Ok(counts.into_iter().collect())
+}
+
+/// Refused if the item is no longer at `expected_version`.
+pub async fn update(
+    db: &SqlitePool,
+    actor: &Actor,
+    id: &str,
+    expected_version: i64,
+    update: ItemUpdate,
+) -> Result<Item> {
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    let item = access::find_item(&mut *tx, &actor, id).await?;
+    access::check_version("item", item.version, expected_version)?;
+    let drawer = access::find_drawer(&mut *tx, &actor, &item.drawer_id).await?;
+    let content = apply(&drawer.view_spec, &item.content, &update)?;
+    if content == item.content {
+        return Ok(item);
+    }
+    items::update(&mut *tx, &actor, id, &content).await?;
+    let updated = access::find_item(&mut *tx, &actor, id).await?;
+    tx.commit().await?;
+    Ok(updated)
+}
+
+/// For good: there is no trash and no history.
+pub async fn delete(db: &SqlitePool, actor: &Actor, id: &str) -> Result<()> {
+    let (mut tx, actor) = begin_write(db, actor).await?;
+    access::find_item(&mut *tx, &actor, id).await?;
+    items::delete(&mut *tx, id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+const BAD_DATE: &str = "A date must be a real day, as YYYY-MM-DD.";
+
+/// `old` with the changes, validated.
+fn apply(view_spec: &ViewSpec, old: &Content, update: &ItemUpdate) -> Result<Content> {
+    // Also when it is missing: a new item cannot be without one.
+    let title = update.title.as_ref().unwrap_or(&old.title);
+    let title = line(title, 200)
+        .ok_or_else(|| invalid("The title must have between 1 and 200 characters, on one line."))?;
+    let notes = update.notes.as_ref().unwrap_or(&old.notes);
+    if notes.chars().count() > MAX_NOTES_CHARS {
+        return Err(invalid("The notes can have at most 2000 characters."));
+    }
+    let due_on = match &update.due_on {
+        None => old.due_on.clone(),
+        Some(day) if day.is_empty() => None,
+        Some(day) if is_date(day) => Some(day.clone()),
+        Some(_) => return Err(invalid(BAD_DATE)),
+    };
+    Ok(Content {
+        title,
+        notes: notes.clone(),
+        fields: view_spec.apply(&old.fields, &update.fields)?,
+        due_on,
+    })
+}
+
+fn words(query: &str) -> Result<Vec<String>> {
+    if query.chars().count() > MAX_QUERY_CHARS {
+        return Err(invalid("The search can have at most 200 characters."));
+    }
+    let words: Vec<_> = query.split_whitespace().map(fold).collect();
+    match words.len() {
+        ..=MAX_QUERY_WORDS => Ok(words),
+        _ => Err(invalid("The search can have at most 20 words.")),
+    }
+}
+
+/// Call it after the change that adds items.
+async fn check_limit(tx: &mut SqliteConnection, drawer_id: &str) -> Result<()> {
+    match items::count(tx, drawer_id).await? {
+        ..=MAX_ITEMS_PER_DRAWER => Ok(()),
+        _ => Err(invalid("A drawer can have at most 1000 items.")),
+    }
+}

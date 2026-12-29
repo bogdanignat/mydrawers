@@ -8,13 +8,14 @@
   {{ ui::heading(heading) }}
   <div class="flex gap-2">
     {% if let Some(id) = folder_id %}
-    {{ ui::link(format!("/folders/{id}"), "Edit folder") }}
+    {{ ui::link(format!("/folders/{id}"), "Edit drawer") }}
     {{ ui::primary_link(format!("/notes/new?folder={id}"), "New note") }}
     {% else %}
     {{ ui::primary_link("/notes/new", "New note") }}
     {% endif %}
   </div>
 </div>
+{% include "notes/nav.html" %}
 {% if notes.is_empty() %}
 <p class="py-10 text-center text-muted">There are no notes here.</p>
 {% else %}

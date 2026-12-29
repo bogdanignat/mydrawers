@@ -122,8 +122,8 @@ async fn without_a_known_scope_the_user_has_to_choose() {
         for response in [shown, other_account, unchanged] {
             let page = text(response).await;
             let selected = page.matches(r#"value="none" selected"#).count();
-            assert_eq!(selected, 2, "{page}");
-            assert_eq!(page.matches(r#"<option value="read">"#).count(), 2);
+            assert_eq!(selected, 3, "{page}");
+            assert_eq!(page.matches(r#"<option value="read">"#).count(), 3);
             assert!(!page.contains(r#"value="write""#), "{page}");
         }
 

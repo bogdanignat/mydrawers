@@ -17,9 +17,11 @@ One Rust binary, one SQLite file, one container.
 - `server/src/config.rs`: all `MYDRAWERS_*` variables, `GOOGLE_CLIENT_ID` and
   `GOOGLE_CLIENT_SECRET`, parsed once at startup into a typed struct.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
-- `server/src/notes/`, `server/src/tasks/`: the modules, each with its access rules, services and
-  repository. `server/src/actor.rs`: what they and `memory` share. The web pages of tasks show them and mark
-  them as done.
+- `server/src/notes/`, `server/src/tasks/`, `server/src/drawers/`: the modules, each with its access rules, services
+  and repository. `server/src/actor.rs`: what they and `memory` share. The web pages of tasks show them and mark
+  them as done; those of drawers show them, delete and add files. `docs/drawers.md`: drawers, for users.
+- `server/src/storage/`: the optional S3 bucket with the content of the files in drawers, used only through
+  `drawers::files`. `docs/files.md`: setup, limits and backup.
 - `server/src/memory/`: short, durable facts about the family. Only through MCP, without web pages; not a module, so
   it is always on. `docs/memory.md`: how it works, for users, with a skill to copy.
 - `server/src/tasks/inbox/`: what each user has to be told. Changes of lists and tasks write to it in their
@@ -55,6 +57,8 @@ docker compose -f docker-compose.dev.yml run --rm --workdir /work/server dev car
 docker compose up --build
 # Litestream: restore after a sudden and a normal stop, with a local S3 server
 scripts/test-litestream.sh
+# Files: write, read and delete on a local S3 server
+scripts/test-storage.sh
 # Worker: types, tsc, tests
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/cloudflare:/work" -w /work node:24 \
   sh -c 'npm ci && npm run check'
@@ -72,9 +76,10 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
   `if config.modules.contains(...)`; an unknown module name stops the startup.
 - No important state in memory: the container can be stopped at any time and scaled to zero.
 - SQL lives only in repositories (`server/src/repo/`, `server/src/notes/repository/`,
-  `server/src/tasks/repository/`, `server/src/memory/repository.rs`) and migrations; `VACUUM INTO` is in `backup.rs`.
-  Transactions that write start with `db::begin_write`; in `notes`, `tasks` and `memory`, those of a user start with
-  `actor::begin_write`, which reads his rights again: use the actor it returns. A released migration is
+  `server/src/tasks/repository/`, `server/src/drawers/repository/`, `server/src/memory/repository.rs`) and
+  migrations; `VACUUM INTO` is in `backup.rs`.
+  Transactions that write start with `db::begin_write`; in `notes`, `tasks`, `drawers` and `memory`, those of a user
+  start with `actor::begin_write`, which reads his rights again: use the actor it returns. A released migration is
   never edited; add a new one.
 - Routes that use the session cookie go in `browser_routes`, behind the CSRF check; the others go
   directly in `app`.

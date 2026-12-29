@@ -6,7 +6,7 @@ services:
     ports:
       - "${MYDRAWERS_HOST_IP:-127.0.0.1}:${MYDRAWERS_HOST_PORT:-8080}:8080"
     environment:
-      MYDRAWERS_MODULES: ${MYDRAWERS_MODULES:-notes,tasks}
+      MYDRAWERS_MODULES: ${MYDRAWERS_MODULES:-notes,tasks,drawers}
       MYDRAWERS_PUBLIC_URL: ${MYDRAWERS_PUBLIC_URL:-http://localhost:${MYDRAWERS_HOST_PORT:-8080}}
       MYDRAWERS_ADMIN_EMAIL: ${MYDRAWERS_ADMIN_EMAIL:-}
       MYDRAWERS_ADMIN_PASSWORD: ${MYDRAWERS_ADMIN_PASSWORD:-}
@@ -20,6 +20,14 @@ services:
       LITESTREAM_PATH: ${LITESTREAM_PATH:-mydrawers}
       LITESTREAM_ACCESS_KEY_ID: ${LITESTREAM_ACCESS_KEY_ID:-}
       LITESTREAM_SECRET_ACCESS_KEY: ${LITESTREAM_SECRET_ACCESS_KEY:-}
+      MYDRAWERS_S3_ENDPOINT: ${MYDRAWERS_S3_ENDPOINT:-}
+      MYDRAWERS_S3_BUCKET: ${MYDRAWERS_S3_BUCKET:-}
+      MYDRAWERS_S3_REGION: ${MYDRAWERS_S3_REGION:-}
+      MYDRAWERS_S3_ACCESS_KEY_ID: ${MYDRAWERS_S3_ACCESS_KEY_ID:-}
+      MYDRAWERS_S3_SECRET_ACCESS_KEY: ${MYDRAWERS_S3_SECRET_ACCESS_KEY:-}
+    networks:
+      - default
+      - files
     volumes:
       - data:/data
     read_only: true
@@ -33,5 +41,54 @@ services:
     # Longer than Litestream's 30 seconds for closing the app and copying the last changes.
     stop_grace_period: 40s
 
+  # Optional storage for files, only with `docker compose --profile files up`: see .env.example.
+  rustfs:
+    profiles: [files]
+    image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    platform: linux/amd64
+    # The image creates the buckets listed in this file, without public access.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        cp -R /etc/rustfs/bootstrap /tmp/bootstrap
+        case "$$BUCKET" in ''|*[!a-z0-9.-]*) echo 'invalid MYDRAWERS_S3_BUCKET' >&2; exit 1;; esac
+        printf '["%s"]' "$$BUCKET" > /tmp/bootstrap/buckets.json
+        exec /etc/rustfs/entrypoint.sh rustfs
+    environment:
+      BUCKET: ${MYDRAWERS_S3_BUCKET:-}
+      # It does not start with empty keys.
+      RUSTFS_ACCESS_KEY: ${MYDRAWERS_S3_ACCESS_KEY_ID:-}
+      RUSTFS_SECRET_KEY: ${MYDRAWERS_S3_SECRET_ACCESS_KEY:-}
+      RUSTFS_BOOTSTRAP_DIR: /tmp/bootstrap
+      RUSTFS_BOOTSTRAP_ENDPOINT: http://127.0.0.1:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      # Empty: to the container's log.
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+    networks:
+      - files
+    volumes:
+      - files:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health/ready"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
+networks:
+  # Without a way out: only the app reaches the storage.
+  files:
+    internal: true
+
 volumes:
   data:
+  files:

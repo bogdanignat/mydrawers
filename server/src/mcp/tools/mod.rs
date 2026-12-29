@@ -2,6 +2,7 @@
 
 mod backup;
 mod change;
+mod drawers;
 mod failure;
 mod find;
 mod folders;
@@ -46,7 +47,7 @@ impl ToolAccess {
 }
 
 /// Every tool is here, under the access it needs.
-pub fn by_module() -> [(ToolAccess, ToolRouter<Server>); 4] {
+pub fn by_module() -> [(ToolAccess, ToolRouter<Server>); 5] {
     let notes = Server::folder_tools()
         + Server::find_tools()
         + Server::read_tools()
@@ -54,6 +55,7 @@ pub fn by_module() -> [(ToolAccess, ToolRouter<Server>); 4] {
     [
         (ToolAccess::Module(Module::Notes), notes),
         (ToolAccess::Module(Module::Tasks), tasks::tools()),
+        (ToolAccess::Module(Module::Drawers), drawers::tools()),
         (ToolAccess::AnyMember, Server::memory_tools()),
         (ToolAccess::ServerAdmin, Server::backup_tools()),
     ]

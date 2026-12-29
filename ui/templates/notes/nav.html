@@ -1,0 +1,35 @@
+{% macro nav_link(href, label, icon, depth=0) %}
+<li class="depth-{{ depth }} max-w-full">
+  <a class="flex min-h-11 items-center gap-3 rounded-md px-3 hover:bg-hover aria-[current=page]:bg-selected aria-[current=page]:font-medium lg:min-h-9" href="{{ href }}"{% if *href == shell.current %} aria-current="page"{% endif %}>
+    {{ icons::icon(icon) }}<span class="truncate">{{ label }}</span>
+  </a>
+</li>
+{% endmacro %}
+
+<nav class="space-y-3 rounded-xl border border-line bg-surface p-3" aria-label="Notes">
+  <ul class="flex flex-wrap gap-1">
+    {{ nav_link("/notes", "All notes", "note") }}
+    {{ nav_link("/folders", "Manage drawers", "folder") }}
+    {{ nav_link("/trash", "Trash", "trash") }}
+  </ul>
+  {% if !folders.is_empty() %}
+  <div class="border-t border-line pt-3">
+    <h2 class="px-3 pb-1 text-sm font-medium text-muted">Drawers</h2>
+    <ul class="max-h-60 overflow-y-auto p-1">
+      {% for folder in folders %}
+      {{ nav_link(crate::pages::notes::links::folder(folder.id), folder.name, "folder", folder.depth) }}
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if !tags.is_empty() %}
+  <div class="border-t border-line pt-3">
+    <h2 class="px-3 pb-1 text-sm font-medium text-muted">Tags</h2>
+    <ul class="flex max-h-40 flex-wrap gap-1 overflow-y-auto p-1">
+      {% for tag in tags %}
+      {{ nav_link(crate::pages::notes::links::tag(tag.tag), tag.tag, "tag") }}
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+</nav>

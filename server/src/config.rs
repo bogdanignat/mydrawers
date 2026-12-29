@@ -31,6 +31,8 @@ pub struct Config {
     pub oauth_dcr: bool,
     /// Litestream replicates the database and runs its checkpoints.
     pub litestream: bool,
+    /// Where the content of files is kept.
+    pub s3: Option<S3Config>,
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +45,16 @@ pub struct GoogleConfig {
     pub metadata_lifetime: Duration,
 }
 
+#[derive(Debug, Clone)]
+pub struct S3Config {
+    /// Origin only. Plain http is allowed: the server can be in the same private network.
+    pub endpoint: Url,
+    pub bucket: String,
+    pub region: String,
+    pub access_key_id: String,
+    pub secret_access_key: Secret,
+}
+
 const GOOGLE_ISSUER: &str = "https://accounts.google.com";
 /// Google announces new signing keys long before it uses them.
 const GOOGLE_METADATA_LIFETIME: Duration = Duration::from_secs(60 * 60);
@@ -51,16 +63,18 @@ const GOOGLE_METADATA_LIFETIME: Duration = Duration::from_secs(60 * 60);
 pub enum Module {
     Notes,
     Tasks,
+    Drawers,
 }
 
 impl Module {
-    pub const ALL: [Self; 2] = [Self::Notes, Self::Tasks];
+    pub const ALL: [Self; 3] = [Self::Notes, Self::Tasks, Self::Drawers];
 
     /// In `MYDRAWERS_MODULES`, in the names of scopes and in forms.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Notes => "notes",
             Self::Tasks => "tasks",
+            Self::Drawers => "drawers",
         }
     }
 }
@@ -69,7 +83,7 @@ impl Module {
 pub enum ConfigError {
     #[error("{0} is not valid UTF-8")]
     NotUnicode(&'static str),
-    #[error("MYDRAWERS_MODULES: unknown module `{0}` (available: notes, tasks)")]
+    #[error("MYDRAWERS_MODULES: unknown module `{0}` (available: notes, tasks, drawers)")]
     UnknownModule(String),
     #[error("MYDRAWERS_BIND: `{0}` is not an IP address with a port, e.g. 0.0.0.0:8080")]
     InvalidBind(String),
@@ -87,6 +101,17 @@ pub enum ConfigError {
     IncompleteGoogle,
     #[error("MYDRAWERS_OAUTH_DCR: `{0}` is neither true nor false")]
     InvalidOauthDcr(String),
+    #[error(
+        "set all of MYDRAWERS_S3_ENDPOINT, MYDRAWERS_S3_BUCKET, MYDRAWERS_S3_ACCESS_KEY_ID and \
+         MYDRAWERS_S3_SECRET_ACCESS_KEY, or no MYDRAWERS_S3_* variable"
+    )]
+    IncompleteS3,
+    #[error("MYDRAWERS_S3_ENDPOINT: {0}")]
+    InvalidS3Endpoint(&'static str),
+    #[error("MYDRAWERS_S3_BUCKET: `{0}` is not a bucket name")]
+    InvalidS3Bucket(String),
+    #[error("MYDRAWERS_S3_REGION: `{0}` is not a region, e.g. us-east-1 or auto")]
+    InvalidS3Region(String),
 }
 
 impl Config {
@@ -106,7 +131,7 @@ impl Config {
         };
         let read_or = |name, default: &str| Ok(read(name)?.unwrap_or_else(|| default.to_owned()));
 
-        let modules = parse_modules(&read_or("MYDRAWERS_MODULES", "notes,tasks")?)?;
+        let modules = parse_modules(&read_or("MYDRAWERS_MODULES", "notes,tasks,drawers")?)?;
         let public_url =
             parse_public_url(&read_or("MYDRAWERS_PUBLIC_URL", "http://localhost:8080")?)?;
         let client_ip_header =
@@ -126,6 +151,13 @@ impl Config {
             oauth_dcr: parse_oauth_dcr(read("MYDRAWERS_OAUTH_DCR")?)?,
             // Not trimmed: the container's entrypoint also counts any non-empty value as set.
             litestream: read_exact("LITESTREAM_BUCKET")?.is_some(),
+            s3: parse_s3(
+                read("MYDRAWERS_S3_ENDPOINT")?,
+                read("MYDRAWERS_S3_BUCKET")?,
+                read("MYDRAWERS_S3_REGION")?,
+                read("MYDRAWERS_S3_ACCESS_KEY_ID")?,
+                read("MYDRAWERS_S3_SECRET_ACCESS_KEY")?,
+            )?,
         })
     }
 
@@ -162,25 +194,28 @@ fn parse_bind(value: &str) -> Result<SocketAddr, ConfigError> {
 }
 
 fn parse_public_url(value: &str) -> Result<String, ConfigError> {
-    // The value itself is never echoed: a rejected URL may contain a password.
-    let invalid = |reason| Err(ConfigError::InvalidPublicUrl(reason));
-
-    let Ok(url) = Url::parse(value) else {
-        return invalid("not a valid URL");
-    };
-    if !matches!(url.scheme(), "http" | "https") {
-        return invalid("only http and https are supported");
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return invalid("must not contain a username or password");
-    }
-    if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
-        return invalid("must be an origin only, without path, query or fragment");
-    }
+    let url = parse_origin(value).map_err(ConfigError::InvalidPublicUrl)?;
     if url.scheme() == "http" && !is_loopback(url.host()) {
-        return invalid("http is allowed only for localhost, 127.0.0.1 and [::1]; use https");
+        return Err(ConfigError::InvalidPublicUrl(
+            "http is allowed only for localhost, 127.0.0.1 and [::1]; use https",
+        ));
     }
     Ok(url.origin().ascii_serialization())
+}
+
+/// The error never echoes the value: a rejected URL may contain a password.
+fn parse_origin(value: &str) -> Result<Url, &'static str> {
+    let url = Url::parse(value).map_err(|_| "not a valid URL")?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("only http and https are supported");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("must not contain a username or password");
+    }
+    if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+        return Err("must be an origin only, without path, query or fragment");
+    }
+    Ok(url)
 }
 
 /// On plain http there is no proxy in front, so the connection address is already the client's.
@@ -220,6 +255,55 @@ fn parse_oauth_dcr(value: Option<String>) -> Result<bool, ConfigError> {
         None | Some("false") => Ok(false),
         Some("true") => Ok(true),
         Some(other) => Err(ConfigError::InvalidOauthDcr(other.to_owned())),
+    }
+}
+
+fn parse_s3(
+    endpoint: Option<String>,
+    bucket: Option<String>,
+    region: Option<String>,
+    access_key_id: Option<String>,
+    secret_access_key: Option<String>,
+) -> Result<Option<S3Config>, ConfigError> {
+    match (endpoint, bucket, access_key_id, secret_access_key) {
+        (Some(endpoint), Some(bucket), Some(access_key_id), Some(secret_access_key)) => {
+            Ok(Some(S3Config {
+                endpoint: parse_origin(&endpoint).map_err(ConfigError::InvalidS3Endpoint)?,
+                bucket: parse_s3_bucket(bucket)?,
+                region: parse_s3_region(region.unwrap_or_else(|| "us-east-1".to_owned()))?,
+                access_key_id,
+                secret_access_key: Secret::new(secret_access_key),
+            }))
+        }
+        (None, None, None, None) if region.is_none() => Ok(None),
+        _ => Err(ConfigError::IncompleteS3),
+    }
+}
+
+fn parse_s3_bucket(value: String) -> Result<String, ConfigError> {
+    let alphanumeric = |byte: u8| matches!(byte, b'a'..=b'z' | b'0'..=b'9');
+    let valid = match value.as_bytes() {
+        [first, middle @ .., last] => {
+            (1..=61).contains(&middle.len())
+                && alphanumeric(*first)
+                && alphanumeric(*last)
+                && middle
+                    .iter()
+                    .all(|&byte| alphanumeric(byte) || b".-".contains(&byte))
+        }
+        _ => false,
+    };
+    match valid {
+        true => Ok(value),
+        false => Err(ConfigError::InvalidS3Bucket(value)),
+    }
+}
+
+fn parse_s3_region(value: String) -> Result<String, ConfigError> {
+    let allowed = |byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-');
+    match (1..=32).contains(&value.len()) && value.bytes().all(allowed) {
+        true => Ok(value),
+        false => Err(ConfigError::InvalidS3Region(value)),
     }
 }
 

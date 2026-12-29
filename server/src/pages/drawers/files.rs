@@ -1,0 +1,134 @@
+//! Adding files to a drawer and getting them back. The browser is never told to show one, except the
+//! types of images that the server has recognized.
+
+use axum::{
+    extract::{Multipart, State, multipart::MultipartRejection},
+    http::{
+        HeaderMap, StatusCode,
+        header::{CONTENT_DISPOSITION, CONTENT_TYPE},
+    },
+    response::{IntoResponse, Redirect, Response},
+};
+
+use super::{Segments, WebActor, address};
+use crate::{
+    AppState,
+    auth::session,
+    drawers::{
+        FileError,
+        files::{self, NewFile},
+    },
+    error::AppError,
+    pages::attachment,
+    storage::Storage,
+};
+
+pub async fn add(
+    State(state): State<AppState>,
+    WebActor(actor): WebActor,
+    Segments((drawer_id, item_id)): Segments<(String, String)>,
+    headers: HeaderMap,
+    form: Result<Multipart, MultipartRejection>,
+) -> Result<Redirect, AppError> {
+    let storage = storage(&state)?;
+    let Ok([file]) = <[NewFile; 1]>::try_from(chosen(form?).await?) else {
+        let status = StatusCode::UNPROCESSABLE_ENTITY;
+        return Err(AppError::Refused(status, "Choose one file.".to_owned()));
+    };
+    let (db, session) = (
+        &state.db,
+        session::token_from_cookie(&state.config, &headers),
+    );
+    files::upload(db, storage, &actor, session, &drawer_id, &item_id, file).await?;
+    let drawer = address(&drawer_id);
+    Ok(Redirect::to(&format!("{drawer}/items/{item_id}")))
+}
+
+/// Each file becomes an item.
+pub async fn add_items(
+    State(state): State<AppState>,
+    WebActor(actor): WebActor,
+    Segments(drawer_id): Segments<String>,
+    headers: HeaderMap,
+    form: Result<Multipart, MultipartRejection>,
+) -> Result<Redirect, AppError> {
+    let storage = storage(&state)?;
+    let files = chosen(form?).await?;
+    let (db, session) = (
+        &state.db,
+        session::token_from_cookie(&state.config, &headers),
+    );
+    files::upload_to_new_items(db, storage, &actor, session, &drawer_id, files).await?;
+    Ok(Redirect::to(&address(&drawer_id)))
+}
+
+pub async fn download(
+    State(state): State<AppState>,
+    WebActor(actor): WebActor,
+    Segments(id): Segments<String>,
+) -> Result<Response, AppError> {
+    let file = files::find(&state.db, &actor, &id).await?;
+    let content = files::content(storage(&state)?, &file).await?;
+    let headers = [
+        (CONTENT_TYPE, "application/octet-stream".to_owned()),
+        (CONTENT_DISPOSITION, attachment(&file.name)),
+    ];
+    Ok((headers, content).into_response())
+}
+
+pub async fn image(
+    State(state): State<AppState>,
+    WebActor(actor): WebActor,
+    Segments(id): Segments<String>,
+) -> Result<Response, AppError> {
+    let file = files::find(&state.db, &actor, &id).await?;
+    let image_type = file.image_type.ok_or(AppError::NotFound)?;
+    let content = files::content(storage(&state)?, &file).await?;
+    let headers = [
+        (CONTENT_TYPE, image_type.content_type()),
+        (CONTENT_DISPOSITION, "inline"),
+    ];
+    Ok((headers, content).into_response())
+}
+
+/// A size as people read it.
+pub fn size(bytes: &i64) -> String {
+    const KB: i64 = 1024;
+    const MB: i64 = KB * KB;
+    match *bytes {
+        ..KB => format!("{bytes} B"),
+        KB..MB => format!("{} KB", bytes / KB),
+        _ => format!("{:.1} MB", *bytes as f64 / MB as f64),
+    }
+}
+
+fn storage(state: &AppState) -> Result<&Storage, FileError> {
+    state.storage.as_ref().ok_or(FileError::StorageUnavailable)
+}
+
+/// A browser sends a file without a name when none was chosen.
+async fn chosen(mut form: Multipart) -> Result<Vec<NewFile>, AppError> {
+    let mut files = Vec::new();
+    while let Some(field) = form.next_field().await? {
+        let name = field.file_name().unwrap_or_default().to_owned();
+        if field.name() == Some("file") && !name.is_empty() {
+            files.push(NewFile::new(&name, field.bytes().await?));
+        }
+    }
+    Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_have_a_unit() {
+        let sizes = [0, 1023, 1024, 1024 * 1024 - 1, 1024 * 1024, 26_214_400];
+        let sizes = sizes.map(|bytes| size(&bytes));
+        assert_eq!(
+            sizes,
+            ["0 B", "1023 B", "1 KB", "1023 KB", "1.0 MB", "25.0 MB"]
+        );
+    }
+}
