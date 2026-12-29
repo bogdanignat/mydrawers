@@ -17,6 +17,7 @@ use crate::{
     oauth::fetch,
     outbound::webhook,
     repo::oauth_states,
+    storage::Storage,
 };
 
 /// How long open requests and webhooks may take to finish after a stop signal.
@@ -28,6 +29,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let (stop, mut stopping) = watch::channel(false);
 
+    let storage = config.s3.clone().map(Storage::s3).transpose()?;
     let db = db::open(&config.database_path).await?;
     bootstrap::run(&db, &config).await?;
     // Expired sign-ins still hold secrets in clear, and no later one may come to clean them up.
@@ -42,6 +44,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         db: db.clone(),
         fetch_document: fetch::from_internet(),
         post_webhook: webhook::to_internet(),
+        storage,
     };
     let has_events = state.config.modules.contains(&Module::Tasks);
     let events = worker::run(db.clone(), state.post_webhook.clone(), stopping.clone());

@@ -71,6 +71,7 @@ impl TestApp {
                 // No test depends on the internet.
                 fetch_document: Arc::new(|_| Box::pin(async { Err(FetchError::Unavailable) })),
                 post_webhook: Arc::new(|_| Box::pin(async { Err(Failure::Unreachable) })),
+                storage: None,
             },
             user_id: String::new(),
             router: OnceLock::new(),

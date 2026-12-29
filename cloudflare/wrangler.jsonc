@@ -15,7 +15,12 @@
     "LITESTREAM_ENDPOINT": "https://<ACCOUNT_ID>.r2.cloudflarestorage.com",
     "LITESTREAM_REGION": "auto",
     // Only one running instance may use a path: see docs/litestream.md.
-    "LITESTREAM_PATH": "mydrawers"
+    "LITESTREAM_PATH": "mydrawers",
+    // Optional storage for files, in another bucket. Also needs the secrets MYDRAWERS_S3_ACCESS_KEY_ID
+    // and MYDRAWERS_S3_SECRET_ACCESS_KEY: the app does not start with only a part of them.
+    // "MYDRAWERS_S3_ENDPOINT": "https://<ACCOUNT_ID>.r2.cloudflarestorage.com",
+    // "MYDRAWERS_S3_BUCKET": "mydrawers-files",
+    // "MYDRAWERS_S3_REGION": "auto"
   },
   // Set with `wrangler secret put`. The optional ones are listed in src/environment.ts.
   "secrets": {

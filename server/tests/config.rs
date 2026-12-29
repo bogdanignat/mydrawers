@@ -1,6 +1,6 @@
 use std::{env::VarError, ffi::OsString, path::Path};
 
-use mydrawers::config::{Config, ConfigError, Module};
+use mydrawers::config::{Config, ConfigError, Module, S3Config};
 
 fn config_with(name: &str, value: &str) -> Result<Config, ConfigError> {
     config_with_all(&[(name, value)])
@@ -181,4 +181,74 @@ fn google_needs_both_variables() {
     assert_eq!(google.issuer, "https://accounts.google.com");
     assert_eq!(google.client_secret.expose(), "client-secret");
     assert!(!format!("{google:?}").contains("client-secret"));
+}
+
+const S3: [(&str, &str); 4] = [
+    ("MYDRAWERS_S3_ENDPOINT", "http://rustfs:9000"),
+    ("MYDRAWERS_S3_BUCKET", "files"),
+    ("MYDRAWERS_S3_ACCESS_KEY_ID", "key-id"),
+    ("MYDRAWERS_S3_SECRET_ACCESS_KEY", "s3-secret"),
+];
+
+/// The complete settings, with `value` first, so that it wins.
+fn s3_with(name: &'static str, value: &str) -> Result<Option<S3Config>, ConfigError> {
+    config_with_all(&[&[(name, value)], &S3[..]].concat()).map(|config| config.s3)
+}
+
+#[test]
+fn s3_is_optional_and_its_secret_stays_out_of_debug() {
+    // Docker compose passes unset variables as empty.
+    let empty = S3.map(|(name, _)| (name, ""));
+    assert!(config_with_all(&empty).unwrap().s3.is_none());
+
+    let config = config_with_all(&S3).unwrap();
+    assert!(!format!("{config:?}").contains("s3-secret"));
+    let s3 = config.s3.unwrap();
+    assert_eq!(s3.endpoint.as_str(), "http://rustfs:9000/");
+    assert_eq!((&*s3.bucket, &*s3.region), ("files", "us-east-1"));
+    assert_eq!(s3.access_key_id, "key-id");
+    assert_eq!(s3.secret_access_key.expose(), "s3-secret");
+    let r2 = s3_with("MYDRAWERS_S3_REGION", "auto").unwrap().unwrap();
+    assert_eq!(r2.region, "auto");
+}
+
+#[test]
+fn incomplete_s3_is_rejected() {
+    for (name, _) in S3 {
+        let error = s3_with(name, "").unwrap_err();
+        assert_eq!(error, ConfigError::IncompleteS3, "{name}");
+    }
+    let only_region = config_with("MYDRAWERS_S3_REGION", "auto").unwrap_err();
+    assert_eq!(only_region, ConfigError::IncompleteS3);
+}
+
+#[test]
+fn invalid_s3_endpoint_is_rejected_without_being_echoed() {
+    for value in [
+        "rustfs:9000",
+        "ftp://rustfs",
+        "http://id:hidden@rustfs:9000",
+        "http://hidden@rustfs:9000",
+        "http://rustfs:9000/hidden",
+        "http://rustfs:9000?hidden",
+        "http://rustfs:9000#hidden",
+    ] {
+        let error = s3_with("MYDRAWERS_S3_ENDPOINT", value).expect_err(value);
+        assert!(matches!(error, ConfigError::InvalidS3Endpoint(_)));
+        assert!(!format!("{error} {error:?}").contains("hidden"));
+    }
+}
+
+#[test]
+fn invalid_s3_bucket_or_region_is_rejected() {
+    let long = "a".repeat(64);
+    assert!(s3_with("MYDRAWERS_S3_BUCKET", &long[1..]).is_ok());
+    for value in ["ab", &long, "Files", "-files", "files.", "a/b", "../a"] {
+        let error = s3_with("MYDRAWERS_S3_BUCKET", value).unwrap_err();
+        assert_eq!(error, ConfigError::InvalidS3Bucket(value.to_owned()));
+    }
+    for value in ["EU", "eu/west", "eu west", &long[..33]] {
+        let error = s3_with("MYDRAWERS_S3_REGION", value).unwrap_err();
+        assert_eq!(error, ConfigError::InvalidS3Region(value.to_owned()));
+    }
 }
