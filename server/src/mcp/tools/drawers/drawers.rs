@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::summary::{Deleted, DrawerSummary, schema};
 use crate::{
     drawers::{
-        Error,
+        Error, files,
         model::{DrawerUpdate, ViewSpec},
         service,
     },
@@ -184,6 +184,7 @@ impl Server {
     ) -> Result<Json<Deleted>, Failure> {
         let id = input.drawer_id;
         service::delete(&self.db, &caller.actor, &id).await?;
+        files::sweep_briefly(&self.db, self.storage.as_ref()).await;
         Ok(Json(Deleted { id, deleted: true }))
     }
 }

@@ -5,7 +5,7 @@ use axum::{
 };
 
 use super::{Segments, WebActor};
-use crate::{AppState, error::AppError, notes::export};
+use crate::{AppState, error::AppError, notes::export, pages::attachment};
 
 pub async fn download(
     State(state): State<AppState>,
@@ -18,33 +18,4 @@ pub async fn download(
         (CONTENT_DISPOSITION, attachment(&note.file_name)),
     ];
     Ok((headers, note.content_md).into_response())
-}
-
-/// The name twice: in plain ASCII, and exactly, encoded as in RFC 5987.
-fn attachment(file_name: &str) -> String {
-    let is_plain = |character: char| {
-        character.is_ascii_alphanumeric() || matches!(character, ' ' | '-' | '.' | '_' | '(' | ')')
-    };
-    let plain = file_name.replace(|character| !is_plain(character), "_");
-    let encoded = file_name.bytes().map(|byte| match byte {
-        b'-' | b'.' | b'_' => char::from(byte).to_string(),
-        _ if byte.is_ascii_alphanumeric() => char::from(byte).to_string(),
-        _ => format!("%{byte:02X}"),
-    });
-    let encoded: String = encoded.collect();
-    format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{encoded}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hostile_names_stay_inside_the_header_value() {
-        assert_eq!(
-            attachment("a\"; x=\r\n%é.md"),
-            "attachment; filename=\"a__ x_____.md\"; \
-             filename*=UTF-8''a%22%3B%20x%3D%0D%0A%25%C3%A9.md"
-        );
-    }
 }

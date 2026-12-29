@@ -86,6 +86,38 @@ pub struct ItemFilter {
     pub limit: Option<u32>,
 }
 
+/// The types of images that every browser shows and that cannot have scripts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "lowercase")]
+pub enum ImageType {
+    Jpeg,
+    Png,
+    Webp,
+    Gif,
+}
+
+impl ImageType {
+    pub fn content_type(self) -> &'static str {
+        match self {
+            Self::Jpeg => "image/jpeg",
+            Self::Png => "image/png",
+            Self::Webp => "image/webp",
+            Self::Gif => "image/gif",
+        }
+    }
+}
+
+/// A file of an item, without its content.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct DrawerFile {
+    pub id: String,
+    pub item_id: String,
+    pub name: String,
+    pub size_bytes: i64,
+    /// Only for images that can be shown.
+    pub image_type: Option<ImageType>,
+}
+
 #[derive(Debug)]
 pub struct ItemPage {
     pub items: Vec<Item>,

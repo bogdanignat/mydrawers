@@ -1,7 +1,11 @@
-use mydrawers::drawers::{
-    items,
-    model::Visibility::{Private, Shared},
-    service,
+use mydrawers::{
+    drawers::{
+        files::{self, NewFile},
+        items,
+        model::Visibility::{Private, Shared},
+        service,
+    },
+    storage::Storage,
 };
 use serde_json::{Value, json};
 
@@ -12,7 +16,9 @@ use crate::{
         family::Family,
         mcp::{Client, MEMORY_TOOLS, token},
     },
-    drawer, fields, state, titled,
+    drawer, fields,
+    files::{PNG, sign_in, stored},
+    state, titled,
 };
 
 const READ_TOOLS: [&str; 4] = [
@@ -148,7 +154,7 @@ async fn a_drawer_of_books_goes_through_the_tools() {
     let mut expected = json!({
         "id": book["id"], "drawer_id": id, "title": "Book 0", "notes": "Gift",
         "fields": { "author": "Rebreanu", "status": "Read" }, "due_on": "2027-03-01",
-        "version": 2, "web_url": book_url,
+        "version": 2, "web_url": book_url, "files": [],
     });
     assert_eq!(client.ok("drawer_items_update", change).await, expected);
     assert_eq!(client.ok("drawer_items_read", item.clone()).await, expected);
@@ -188,6 +194,63 @@ async fn a_drawer_of_books_goes_through_the_tools() {
         .await;
     let listed = client.ok("drawers_list", json!({})).await;
     assert_eq!(listed, json!({ "drawers": [] }));
+}
+
+#[tokio::test]
+async fn an_item_is_read_with_its_files_but_not_their_content() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    let id = drawer(&family, owner, Private).await.id;
+    let item = add(&family, owner, &id, titled("Ion")).await.id;
+    let storage = Storage::in_memory();
+    let token = sign_in(&family, owner).await;
+    for (name, content) in [("Ion.epub", &b"book"[..]), ("Ion.png", PNG)] {
+        let file = NewFile::new(name, content.into());
+        let uploaded = files::upload(db, &storage, owner, Some(&token), &id, &item, file).await;
+        uploaded.unwrap();
+    }
+    let client = Client::new(&family.app, owner, "drawers:read").await;
+    let arguments = json!({ "drawer_id": id, "item_id": item });
+    let read = client.ok("drawer_items_read", arguments).await;
+    let stored = files::list_for_item(db, owner, &item).await.unwrap();
+    let expected = |index: usize, name: &str, size: usize, is_image: bool| {
+        let id = &stored[index].id;
+        let url = format!("http://localhost:8080/files/{id}");
+        json!({
+            "id": id, "name": name, "size_bytes": size, "is_image": is_image, "download_url": url,
+        })
+    };
+    let expected = [
+        expected(0, "Ion.epub", 4, false),
+        expected(1, "Ion.png", PNG.len(), true),
+    ];
+    assert_eq!(read["files"], json!(expected));
+}
+
+#[tokio::test]
+async fn deleting_also_empties_the_storage() {
+    let mut family = Family::new().await;
+    let storage = Storage::in_memory();
+    family.app.state.storage = Some(storage.clone());
+    let (db, owner) = (family.db(), &family.owner);
+    let token = sign_in(&family, owner).await;
+    let id = drawer(&family, owner, Private).await.id;
+    let batch = ["Ion", "Emma"].map(|name| NewFile::new(name, "book".into()));
+    let added =
+        files::upload_to_new_items(db, &storage, owner, Some(&token), &id, batch.into()).await;
+    added.unwrap();
+    assert_eq!(stored(&storage), 2);
+
+    let client = Client::new(&family.app, owner, "drawers:write").await;
+    let drawer = json!({ "drawer_id": id });
+    let listed = client.ok("drawer_items_list", drawer.clone()).await;
+    let item = json!({ "drawer_id": id, "item_id": listed["items"][0]["id"] });
+    client.ok("drawer_items_delete", item).await;
+    assert_eq!(stored(&storage), 1);
+    client.ok("drawers_delete", drawer).await;
+    assert_eq!(stored(&storage), 0);
+    let known = family.app.number("SELECT COUNT(*) FROM drawer_files").await;
+    assert_eq!(known, 0);
 }
 
 /// A call of each tool that works on this drawer and this item.

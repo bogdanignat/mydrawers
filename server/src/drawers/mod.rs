@@ -1,7 +1,9 @@
-//! Drawers and their items. Everything goes through `service` and `items`, which decide what the
-//! actor may see and do.
+//! Drawers, their items and the files of these. Everything goes through `service`, `items` and
+//! `files`, which decide what the actor may see and do.
 
 pub mod access;
+pub mod files;
+pub mod image_type;
 pub mod items;
 pub mod model;
 mod repository;
@@ -10,7 +12,7 @@ pub mod view_spec;
 
 use crate::actor::BeginError;
 
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// The messages can be shown to the actor; they never contain internal details.
 #[derive(Debug, thiserror::Error)]
@@ -32,6 +34,19 @@ pub enum Error {
     At { index: usize, error: Box<Error> },
     #[error("Something went wrong. Please try again.")]
     Internal(#[from] anyhow::Error),
+}
+
+/// Why the content of a file cannot be saved or read. Not in `Error`, because the AI apps never send
+/// or receive it.
+#[derive(Debug, thiserror::Error)]
+pub enum FileError {
+    /// There is none, or it does not answer as it should.
+    #[error("The storage for files is not available now.")]
+    StorageUnavailable,
+    #[error("A file can have at most 25 MB.")]
+    TooLarge,
+    #[error(transparent)]
+    Other(#[from] Error),
 }
 
 fn invalid(message: impl Into<String>) -> Error {

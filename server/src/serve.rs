@@ -13,6 +13,7 @@ use crate::{
     auth::bootstrap,
     config::{Config, Module},
     db,
+    drawers::files,
     events::worker,
     oauth::fetch,
     outbound::webhook,
@@ -49,6 +50,11 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let has_events = state.config.modules.contains(&Module::Tasks);
     let events = worker::run(db.clone(), state.post_webhook.clone(), stopping.clone());
     let mut events = has_events.then(|| tokio::spawn(events));
+    // Not before listening, because the storage may be slow to answer.
+    let sweep = {
+        let (db, storage) = (db.clone(), state.storage.clone());
+        tokio::spawn(async move { files::sweep_all(&db, storage.as_ref()).await })
+    };
     let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
     let server = axum::serve(listener, service).with_graceful_shutdown(async move {
         select! {
@@ -84,6 +90,8 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         events.abort();
         let _ = events.await;
     }
+    sweep.abort();
+    let _ = sweep.await;
     db::close(&db, litestream).await;
     Ok(result?)
 }

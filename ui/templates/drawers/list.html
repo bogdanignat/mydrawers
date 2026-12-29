@@ -1,12 +1,14 @@
 <ul class="divide-y divide-line rounded-xl border border-line bg-surface">
   {% for item in items %}
-  <li class="relative space-y-1 px-4 py-3 text-sm wrap-anywhere text-muted first:rounded-t-xl last:rounded-b-xl hover:bg-hover">
+  <li class="relative flow-root space-y-1 px-4 py-3 text-sm wrap-anywhere text-muted first:rounded-t-xl last:rounded-b-xl hover:bg-hover">
+    {% if let Some(file) = cover(item) %}{{ picture(file, "float-end ms-3 size-12 rounded-md") }}{% endif %}
     <a class="text-base font-medium text-ink after:absolute after:inset-0" href="{{ crate::pages::drawers::item_address(item) }}">{{ item.content.title }}</a>
     <p class="flex flex-wrap items-center gap-x-3 gap-y-1">
       {% if let Some(text) = subtitle(item) %}<span class="text-ink">{{ text }}</span>{% endif %}
       {% if let Some(text) = badge(item) %}{{ pill(text) }}{% endif %}
       {% if let Some(text) = due(item) %}<span>{{ text }}</span>{% endif %}
       {% for (label, text) in preview(item) %}<span>{{ label }}: {{ text }}</span>{% endfor %}
+      {% if let Some(file) = main_file(item) %}{{ download(file) }}{% endif %}
     </p>
   </li>
   {% endfor %}

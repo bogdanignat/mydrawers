@@ -5,6 +5,7 @@ mod common;
 
 mod access;
 mod changes;
+mod files;
 mod tools;
 mod view_spec;
 

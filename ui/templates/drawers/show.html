@@ -6,6 +6,16 @@
 <span class="inline-block max-w-full truncate rounded-full bg-selected px-2 py-0.5 align-bottom font-medium text-ink">{{ text }}</span>
 {% endmacro %}
 
+{# The title next to it says what it is. #}
+{% macro picture(file, class) %}
+<img class="{{ class }} bg-hover object-cover" src="/files/{{ file.id }}/image" alt="" loading="lazy">
+{% endmacro %}
+
+{# Above the link that covers the whole item. #}
+{% macro download(file) %}
+<a class="relative inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-4 lg:min-h-9" href="/files/{{ file.id }}" aria-label="Download {{ file.name }}">Download</a>
+{% endmacro %}
+
 {% block title %}{{ drawer.name }} · mydrawers{% endblock %}
 
 {% block width %}{% if drawer.view_spec.layout == crate::drawers::view_spec::Layout::Table %}max-w-5xl{% else %}max-w-3xl{% endif %}{% endblock %}
@@ -21,6 +31,13 @@
     <input class="block min-h-11 min-w-0 flex-1 rounded-md border border-control bg-surface px-3 lg:min-h-9" type="search" name="q" value="{{ query }}" maxlength="200" placeholder="Search this drawer" aria-label="Search this drawer" autocomplete="off">
     {{ ui::button("Search") }}
     {% if !query.is_empty() %}{{ ui::link(crate::pages::drawers::address(drawer.id), "Show all") }}{% endif %}
+  </form>
+  {% endif %}
+  {% if has_storage %}
+  <form class="flex max-w-xl flex-wrap items-center gap-2" method="post" action="{{ crate::pages::drawers::address(drawer.id) }}/files" enctype="multipart/form-data" aria-label="Add files">
+    <input class="block min-h-11 min-w-0 flex-1 rounded-md border border-control bg-surface px-3 py-2 text-sm" type="file" name="file" multiple required aria-label="Files" aria-describedby="files-hint">
+    {{ ui::button("Add files") }}
+    <p class="w-full text-sm text-muted" id="files-hint">Each file becomes an item. At most 20 files and 50 MB at once, 25 MB for each file.</p>
   </form>
   {% endif %}
 </header>

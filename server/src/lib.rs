@@ -87,9 +87,12 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         true => pages::lists::routes(),
         false => Router::new(),
     };
-    let drawers = match state.config.modules.contains(&Module::Drawers) {
-        true => pages::drawers::routes(),
-        false => Router::new(),
+    let (drawers, uploads) = match state.config.modules.contains(&Module::Drawers) {
+        true => (
+            pages::drawers::routes(),
+            pages::drawers::upload_routes(state.clone()),
+        ),
+        false => (Router::new(), Router::new()),
     };
     Router::new()
         .route("/", get(pages::dashboard))
@@ -119,8 +122,9 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         .route("/logout", post(pages::login::logout))
         .route("/setup", get(pages::setup::show).post(pages::setup::submit))
         .route_layer(middleware::map_request_with_state(FORM_LIMIT, body::read))
-        // After the layer above, because it reads longer forms with its own limit.
+        // After the layer above, because they read longer forms with their own limits.
         .merge(editor)
+        .merge(uploads)
         .route_layer(middleware::from_fn_with_state(state, csrf::protect))
         .route_layer(middleware::from_fn(pages::htmx::redirect_the_whole_page))
         .route_layer(middleware::map_response(security::forbid_storing))
