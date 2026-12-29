@@ -6,8 +6,8 @@ use super::{Segments, Shell, WebActor, address, due, render};
 use crate::{
     AppState,
     drawers::{
-        items,
-        model::{Actor, Drawer, Item},
+        files, items,
+        model::{Actor, Drawer, DrawerFile, Item},
         service,
     },
     error::AppError,
@@ -20,6 +20,9 @@ struct ItemPage {
     drawer: Drawer,
     item: Item,
     due: Option<String>,
+    files: Vec<DrawerFile>,
+    /// Files can be added.
+    has_storage: bool,
 }
 
 pub async fn show(
@@ -34,6 +37,8 @@ pub async fn show(
     render(&ItemPage {
         shell,
         due: due(&drawer.view_spec, &item),
+        files: files::list_for_item(&state.db, &actor, &item.id).await?,
+        has_storage: state.storage.is_some(),
         drawer,
         item,
     })

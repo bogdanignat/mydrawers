@@ -1,12 +1,16 @@
 <ul class="grid gap-5 sm:grid-cols-2">
   {% for item in items %}
   <li class="relative min-w-0 overflow-hidden rounded-xl border border-line bg-surface hover:bg-hover">
-    {# The place of the picture. #}
+    {% if let Some(file) = cover(item) %}
+    {{ picture(file, "aspect-4/3 w-full border-b border-line") }}
+    {% else %}
     <div class="flex aspect-4/3 items-center justify-center border-b border-line bg-drawer-{{ crate::pages::drawers::accent(drawer) }} text-muted">{{ icons::icon("drawer", "size-12") }}</div>
+    {% endif %}
     <div class="space-y-1 p-4 text-sm break-words text-muted">
       <a class="text-base font-medium text-ink after:absolute after:inset-0" href="{{ crate::pages::drawers::item_address(item) }}">{{ item.content.title }}</a>
       {% if let Some(text) = badge(item) %}<p>{{ pill(text) }}</p>{% endif %}
       {% if let Some(text) = due(item) %}<p>{{ text }}</p>{% endif %}
+      {% if let Some(file) = main_file(item) %}<p>{{ download(file) }}</p>{% endif %}
     </div>
   </li>
   {% endfor %}

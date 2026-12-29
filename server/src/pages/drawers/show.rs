@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use askama::Template;
 use axum::{
     extract::{Query, State, rejection::QueryRejection},
@@ -12,8 +14,8 @@ use crate::{
     drawers::{
         Error,
         access::{self, Operation},
-        items,
-        model::{Drawer, Item, ItemFilter},
+        files, items,
+        model::{Drawer, DrawerFile, Item, ItemFilter},
         service,
         view_spec::FieldSpec,
     },
@@ -34,6 +36,10 @@ struct DrawerPage {
     /// Only the items with these words are shown.
     query: String,
     items: Vec<Item>,
+    /// Of each item, by its id.
+    files: HashMap<String, Vec<DrawerFile>>,
+    /// Files can be added.
+    has_storage: bool,
     has_more: bool,
     /// Why the search was refused.
     error: Option<String>,
@@ -58,6 +64,18 @@ impl DrawerPage {
 
     fn due(&self, item: &Item) -> Option<String> {
         super::due(&self.drawer.view_spec, item)
+    }
+
+    /// Its first picture.
+    fn cover(&self, item: &Item) -> Option<&DrawerFile> {
+        let mut files = self.files.get(&item.id)?.iter();
+        files.find(|file| file.image_type.is_some())
+    }
+
+    /// Its first file that is not a picture, such as the book itself.
+    fn main_file(&self, item: &Item) -> Option<&DrawerFile> {
+        let mut files = self.files.get(&item.id)?.iter();
+        files.find(|file| file.image_type.is_none())
     }
 
     fn columns(&self) -> Vec<&FieldSpec> {
@@ -117,6 +135,8 @@ pub async fn show(
         }
         Err(error) => return Err(error.into()),
     };
+    let ids: Vec<_> = items.iter().map(|item| &*item.id).collect();
+    let files = files::list_for_items(&state.db, &actor, &ids).await?;
     let mut shell = Shell::open(&state, &actor.user, &address(&id)).await?;
     shell.custom_drawer = Some((address(&id), drawer.name.clone()));
     let page = render(&DrawerPage {
@@ -125,6 +145,8 @@ pub async fn show(
         drawer,
         query: filter.query,
         items,
+        files,
+        has_storage: state.storage.is_some(),
         has_more,
         error,
     })?;

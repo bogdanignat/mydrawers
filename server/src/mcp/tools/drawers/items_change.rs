@@ -13,7 +13,7 @@ use super::{
     summary::{Deleted, ItemDetails, item_url},
 };
 use crate::{
-    drawers::{Error, items, model::ItemUpdate},
+    drawers::{Error, files, items, model::ItemUpdate},
     mcp::{caller::Caller, server::Server, tools::Failure},
 };
 
@@ -148,8 +148,9 @@ impl Server {
         };
         let (drawer, item) = self.drawer_item(actor, &id).await?;
         let updated = items::update(&self.db, actor, &item.id, version, update).await?;
-        let url = &self.public_url;
-        Ok(Json(ItemDetails::new(url, &drawer.view_spec, updated)))
+        let files = files::list_for_item(&self.db, actor, &updated.id).await?;
+        let details = ItemDetails::new(&self.public_url, &drawer.view_spec, updated, files);
+        Ok(Json(details))
     }
 
     /// Delete an item for good, with its files: there is no trash. Only when the user asks for it.
@@ -169,6 +170,7 @@ impl Server {
     ) -> Result<Json<Deleted>, Failure> {
         let (_, item) = self.drawer_item(&caller.actor, &input).await?;
         items::delete(&self.db, &caller.actor, &item.id).await?;
+        files::sweep_briefly(&self.db, self.storage.as_ref()).await;
         Ok(Json(Deleted {
             id: item.id,
             deleted: true,

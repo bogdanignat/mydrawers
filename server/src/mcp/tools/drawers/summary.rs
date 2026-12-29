@@ -4,7 +4,7 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Serialize;
 
 use crate::{
-    drawers::model::{Actor, Drawer, Item, ViewSpec},
+    drawers::model::{Actor, Drawer, DrawerFile, Item, ViewSpec},
     mcp::tools::summary::Visibility,
 };
 
@@ -82,11 +82,45 @@ pub struct ItemDetails {
     drawer_id: String,
     /// Empty if it has none.
     notes: String,
+    /// What the user added in the web app. Their content cannot be read from here.
+    files: Vec<FileSummary>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(inline)]
+struct FileSummary {
+    id: String,
+    name: String,
+    size_bytes: i64,
+    is_image: bool,
+    /// For the user: it opens only in a browser where he is signed in to the web app.
+    download_url: String,
+}
+
+impl FileSummary {
+    fn new(public_url: &str, file: DrawerFile) -> Self {
+        Self {
+            download_url: format!("{public_url}/files/{}", file.id),
+            id: file.id,
+            name: file.name,
+            size_bytes: file.size_bytes,
+            is_image: file.image_type.is_some(),
+        }
+    }
 }
 
 impl ItemDetails {
-    pub fn new(public_url: &str, view_spec: &ViewSpec, mut item: Item) -> Self {
+    pub fn new(
+        public_url: &str,
+        view_spec: &ViewSpec,
+        mut item: Item,
+        files: Vec<DrawerFile>,
+    ) -> Self {
+        let files = files.into_iter();
         Self {
+            files: files
+                .map(|file| FileSummary::new(public_url, file))
+                .collect(),
             drawer_id: item.drawer_id.clone(),
             notes: std::mem::take(&mut item.content.notes),
             item: ItemSummary::new(public_url, view_spec, item),

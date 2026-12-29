@@ -128,6 +128,26 @@ pub async fn delete(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// Deletes an item that this user has just added, only if nobody has changed it or added files to it.
+/// His own file that was not stored does not count.
+pub async fn delete_untouched(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+    id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "DELETE FROM drawer_items
+         WHERE id = ?1 AND version = 1
+           AND NOT EXISTS (SELECT 1 FROM drawer_files
+                           WHERE item_id = ?1 AND (stored_at IS NOT NULL OR uploaded_by IS NOT ?2))",
+    )
+    .bind(id)
+    .bind(user_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 pub async fn count(db: impl SqliteExecutor<'_>, drawer_id: &str) -> sqlx::Result<i64> {
     sqlx::query_scalar("SELECT COUNT(*) FROM drawer_items WHERE drawer_id = ?")
         .bind(drawer_id)

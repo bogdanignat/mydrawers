@@ -1,6 +1,9 @@
 use askama::Template;
 use axum::{
-    extract::rejection::{FormRejection, QueryRejection},
+    extract::{
+        multipart::{MultipartError, MultipartRejection},
+        rejection::{FormRejection, QueryRejection},
+    },
     http::StatusCode,
     response::{Html, IntoResponse, Redirect, Response},
 };
@@ -138,5 +141,17 @@ impl From<FormRejection> for AppError {
 impl From<QueryRejection> for AppError {
     fn from(rejection: QueryRejection) -> Self {
         Self::BadRequest(rejection.status())
+    }
+}
+
+impl From<MultipartRejection> for AppError {
+    fn from(rejection: MultipartRejection) -> Self {
+        Self::BadRequest(rejection.status())
+    }
+}
+
+impl From<MultipartError> for AppError {
+    fn from(error: MultipartError) -> Self {
+        Self::BadRequest(error.status())
     }
 }
