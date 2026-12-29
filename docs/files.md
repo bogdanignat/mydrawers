@@ -1,0 +1,101 @@
+# Files in drawers
+
+The items of a [drawer](drawers.md) can have files: a book, a photo of a box, the PDF of a warranty. Files are optional.
+Without a storage for them, drawers work the same, only without uploads and downloads.
+
+## How it works
+
+- The **content** of a file is in an S3-compatible bucket: RustFS next to the app, Cloudflare R2 or another service.
+  Its name, its size and the item it belongs to are in the database.
+- Files are added and downloaded **only in the web app**: with **Add files** in a drawer, where each file becomes an
+  item, or with **Upload** on the page of an item.
+- An AI app sees only the name and the size of a file, and a link that works in a browser where you are signed in. It
+  cannot read what is in the file, upload one, or delete one alone. Deleting an item or a drawer also deletes its files.
+- Whoever sees a drawer can also download, add and delete its files.
+- A deleted file cannot be brought back. If the bucket does not answer at that moment, its content is deleted later.
+
+## Turn it on with RustFS
+
+RustFS runs in a second container, which only the app can reach. In `.env`, set:
+
+```sh
+MYDRAWERS_S3_ENDPOINT=http://rustfs:9000
+MYDRAWERS_S3_BUCKET=mydrawers-files
+MYDRAWERS_S3_ACCESS_KEY_ID=<a long random value>
+MYDRAWERS_S3_SECRET_ACCESS_KEY=<another long random value>
+```
+
+Then start both containers. RustFS creates the bucket itself:
+
+```sh
+docker compose --profile files up --detach
+```
+
+The files are in the Docker volume `files`. Without `--profile files`, Docker Compose starts only the app.
+
+## Or use another bucket
+
+For R2, AWS S3 and others, create a private bucket and an access key that can read, write and delete objects **only in
+that bucket**, set the variables and start the app without the profile. On Cloudflare Containers, see
+[Files](cloudflare.md#files).
+
+| Variable | Value |
+| --- | --- |
+| `MYDRAWERS_S3_ENDPOINT` | Required. Only the address, without a path. For R2: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` |
+| `MYDRAWERS_S3_BUCKET` | Required. 3-63 characters: `a-z`, `0-9`, `.` and `-`, with a letter or a digit at both ends. |
+| `MYDRAWERS_S3_ACCESS_KEY_ID` | Required. |
+| `MYDRAWERS_S3_SECRET_ACCESS_KEY` | Required. |
+| `MYDRAWERS_S3_REGION` | `us-east-1` by default. For R2, `auto`. |
+
+Set all the required ones, or no `MYDRAWERS_S3_*` variable at all: with only a part of them, the app does not start. Do
+not use the bucket of [Litestream](litestream.md), and do not give the same bucket to two servers.
+
+## Limits
+
+- 25 MB for a file.
+- 10 files for an item.
+- 2 GB for all the files in the drawers of a user, also those that others added to his shared drawers.
+- 20 files and 50 MB at once with **Add files**. If one of them is refused, those before it stay.
+
+If a proxy in front of the app limits the size of requests, allow 55 MB. A single file has to arrive within 2 minutes,
+and several together within 3.
+
+## How files are served
+
+Files come from people, so the browser is never trusted with them:
+
+- Every download goes through the app, which checks each time that you are signed in and may see the drawer. The bucket
+  stays private, and there are no public links.
+- A download is always sent as an attachment of the type `application/octet-stream`, so the browser saves it and does
+  not open it.
+- Only JPEG, PNG, GIF and WebP pictures are shown in the page. The server recognizes them by their first bytes, not by
+  their name or by what the browser says. SVG and HTML files are never shown, because they can contain scripts.
+
+mydrawers does not check files for viruses and does not encrypt them. Whoever can read the bucket or the volume can
+read them.
+
+## Backup
+
+**The copies of the database do not contain the files.** This is true for `admin backup`, for `backup_create` and for
+Litestream. Copy both, [the database](backup.md) first: a file that is added in between is then only left over, not
+missing.
+
+For RustFS, stop it while you copy the volume. The app continues to work, without the files:
+
+```sh
+docker compose --profile files stop rustfs
+(umask 077 && docker compose --profile files run --rm --no-deps -T --entrypoint tar rustfs \
+  -C /data -cf - . > files.tar)
+docker compose --profile files up --detach rustfs
+```
+
+To restore it on a new server, with the same `MYDRAWERS_S3_*` values and **before** the first start of RustFS:
+
+```sh
+docker compose --profile files run --rm --no-deps -T --entrypoint tar rustfs -C /data -xf - < files.tar
+```
+
+For R2 or another service, copy the bucket with a tool such as `rclone`, to another account or computer.
+
+If you restore an older copy of the database, the files deleted since then are still listed, but can no longer be
+downloaded, unless you also restore the files.

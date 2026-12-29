@@ -1,7 +1,7 @@
 # Use mydrawers with your AI app
 
-You talk to your AI app; it reads and writes your notes, tasks and lists in mydrawers, and remembers short facts
-about you and your family. You do not have to know the names of the tools or of the settings behind it.
+You talk to your AI app; it reads and writes your notes, tasks, lists and drawers in mydrawers, and remembers short
+facts about you and your family. You do not have to know the names of the tools or of the settings behind it.
 
 ## 1. Connect the app
 
@@ -10,13 +10,16 @@ ChatGPT run in the cloud, so your server needs a public `https` address.
 
 ## 2. Choose what it may do
 
-When the app connects, you choose for notes and for tasks: no access, read only, or read and write.
+When the app connects, you choose for notes, for tasks and for drawers: no access, read only, or read and write.
 
 - **Read only** for tasks is enough to be told what is new and what you have to do today.
 - **Read and write** for tasks is needed to add and complete tasks, and to confirm what you were told. Without it,
   the app cannot confirm anything, so it tells you the same things again at the next check.
+- **Read and write** for drawers is needed to make drawers and to add things to them. It also allows deleting them, and
+  there is no trash.
 
-To change this later, disconnect the app and connect it again.
+To change this later, disconnect the app and connect it again. Do the same with an app that you connected before your
+server had drawers: it does not get access to them by itself.
 
 The memory is not chosen separately: every connected app can read and change your own memories and the shared ones of
 the family. [Family memory](memory.md) explains who sees what, and has instructions that you can copy into your app.
@@ -37,6 +40,14 @@ Use your own words. Some examples:
   Wednesday at 17:00. Show me the plan first, then save it."
 - **A reminder:** "Remind me on Friday at 9 to call the dentist."
 - **Your day:** "What do I have to do today?"
+- **A library:** "Make a drawer for my digital books, on a shelf, with the author and whether I have read them."
+- **The boxes in the storage room:** "Make a shared drawer for the boxes in the storage room, with the shelf and what is
+  in each one." Later: "Which box has the Christmas lights?"
+- **Warranties:** "Make a table with our warranties: the shop, the price and when each one expires." Later: "Which
+  warranties expire before June?"
+
+[Your own drawers](drawers.md) explains the layouts and who sees what. Pictures, books and PDFs are added by you, in the
+web app, if your server has a [storage for files](files.md).
 
 You can also check things off by hand in mydrawers. **To-dos** has your lists of tasks and **Lists** has your
 checklists, such as shopping; a checklist with everything checked off moves to **Done**. In a shared list,

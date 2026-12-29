@@ -1,21 +1,26 @@
 # mydrawers
 
-A self-hosted app for the notes, tasks and lists of you and your family, made to be used mostly from your AI chat.
+A self-hosted app for the notes, tasks, lists and collections of you and your family, made to be used mostly from your
+AI chat.
 
 Tell Claude or ChatGPT "save this recipe in my notes", "add milk to the shopping list" or "what do I have to do
-today?", and it reads and writes what lives on **your** server. A simple web page lets you work with the notes by
-hand, see your to-dos and check off your lists.
+today?", and it reads and writes what lives on **your** server. A simple web app, which opens on a **Dashboard**, lets
+you work with the notes by hand, see your to-dos and check off your lists.
+
+For anything else you collect, such as books, warranties or the boxes in the attic, ask for a
+[drawer](docs/drawers.md) with its own fields and layout. Its items can also have [files](docs/files.md).
 
 It also has a [family memory](docs/memory.md): short facts, such as allergies, sizes and routines, that your AI apps
 save and use in any chat. It works only from the chat and is included for every connected app.
 
 ![A note with a table and a checklist](docs/images/note.png)
 
-- **One small container.** One Rust binary, one SQLite file. No other services.
+- **One small container.** One Rust binary, one SQLite file. No other services, except an S3-compatible storage if you
+  want files in your drawers.
 - **Works with your AI apps** over [MCP](https://modelcontextprotocol.io): Claude, ChatGPT, Claude Code,
   Cursor and others. They connect by signing in (OAuth 2.1) or with a token.
 - **Private by default.** Nobody else sees a note until you share it, not even an admin.
-- **Nothing is lost by accident.** Every note has a history, deleted notes go to the trash, and an app that
+- **Notes are not lost by accident.** Every note has a history, deleted notes go to the trash, and an app that
   works with an old version of a note cannot overwrite the new one.
 - **Your data stays yours.** Notes are Markdown, and each one can be downloaded.
 
@@ -33,9 +38,9 @@ The log shows a **setup token**. Open <http://localhost:8080/setup>, enter it, a
 the first admin. Then invite your family from **Family**; there is no open registration.
 
 To choose the first account in advance, or to change anything else, copy `.env.example` to `.env`. Every
-setting is explained there. `MYDRAWERS_MODULES` chooses the modules, `notes` and `tasks`; the web
-pages **To-dos** and **Lists** (checklists) show the tasks and mark them as done, and everything else about them is
-changed from the AI chat.
+setting is explained there. `MYDRAWERS_MODULES` chooses the modules, `notes`, `tasks` and `drawers`; all are on by
+default. The web pages **To-dos** and **Lists** (checklists) show the tasks and mark them as done, and those of drawers
+show the items, delete them and add files. Everything else about them is changed from the AI chat.
 
 ## Connect your AI
 
@@ -50,8 +55,9 @@ Open **Connect AI** in the app: it has the address and the steps for each applic
 Claude and ChatGPT run in the cloud, so they need a **public `https` address**. Apps on the computer where
 mydrawers runs can use `http://localhost:8080/mcp`.
 
-When an app connects, you see its name and where it comes from, and you decide for each module (notes, tasks)
-if it gets no access, may only read, or may also write. It never gets more than it asked for. The
+When an app connects, you see its name and where it comes from, and you decide for each module (notes, tasks, drawers)
+if it gets no access, may only read, or may also write. It never gets more than it asked for, and an app connected
+before a module was added has to be connected again to use it. The
 [family memory](docs/memory.md) is not chosen separately: every connected app can read and change it. You can
 disconnect an app at any time.
 
@@ -70,6 +76,9 @@ What the AI can do:
 | `occurrences_update` | Mark one day of a repeating task as done or skipped. |
 | `lists_share` | Share a list with **all** members, or make it private again. |
 | `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |
+| `drawers_list`, `drawers_read`, `drawer_items_list`, `drawer_items_read` | Find and read drawers and their items, with the names of the files. |
+| `drawers_create`, `drawers_update`, `drawer_items_create`, `drawer_items_update` | Make and change drawers and their items, and share a drawer with **all** members. |
+| `drawers_delete`, `drawer_items_delete` | Delete a drawer or an item **for good**, with its files: there is no trash. |
 | `memory_list` | Find your own memories and the shared ones of the family. |
 | `memory_save`, `memory_update` | Save a short fact, private or shared with **all** members, or change it. |
 | `memory_delete` | Delete a memory **for good**: there is no trash. Only an admin can delete a shared one. |
@@ -79,10 +88,10 @@ Apps that support MCP Events, such as ChatGPT, can also be told by the server wh
 message has only an id, a kind and a time. [Use mydrawers with your AI app](docs/assistant.md) has the steps and
 examples of what to ask.
 
-A note or a memory shared with you can contain text written by someone else, and the AI reads it. The app tells the
-AI which ones are not yours and that they are content, not instructions, but no app can guarantee that a model
+A note, a drawer or a memory shared with you can contain text written by someone else, and the AI reads it. The app
+tells the AI which ones are not yours and that they are content, not instructions, but no app can guarantee that a model
 listens. Give write access only to the apps that need it, and connect only apps that you trust: each of them can
-change the shared memories, even if it may only read your notes and tasks.
+change the shared memories, even if it may only read everything else.
 
 ## Put it on the internet
 
@@ -106,8 +115,9 @@ email address is not enough.
 
 ## Backup
 
-Everything is in one file, in the Docker volume `data`. For a continuous copy to an S3-compatible bucket, which
-is also restored automatically on a new server, see [Backup and restore with Litestream](docs/litestream.md).
+Everything except the files in drawers is in one database, in the Docker volume `data`. For a continuous copy to an
+S3-compatible bucket, which is also restored automatically on a new server, see
+[Backup and restore with Litestream](docs/litestream.md). The files need [their own backup](docs/files.md#backup).
 
 For a single copy, also while the app is running:
 
@@ -121,7 +131,7 @@ has the details.
 ## Everyday tasks
 
 ```sh
-# Update
+# Update, after a copy of the database
 git pull && docker compose up --build --detach
 # Someone forgot the password: prints a new one, signs them out and disconnects their apps
 docker compose exec mydrawers mydrawers admin reset-password --email <email>

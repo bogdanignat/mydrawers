@@ -50,7 +50,8 @@ Litestream restores it at startup and copies every change back ([details](litest
 
    Without the two `MYDRAWERS_ADMIN_*` secrets, the container's log in the dashboard shows a setup token for
    the `/setup` page. `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MYDRAWERS_OAUTH_DCR` and
-   `MYDRAWERS_MODULES` are passed to the app only if you set them the same way.
+   `MYDRAWERS_MODULES` are passed to the app only if you set them the same way. For files in drawers, see
+   [Files](#files).
 
 6. Deploy. This builds the image, uploads it, and creates the DNS record and the certificate of your address:
 
@@ -68,6 +69,33 @@ Litestream restores it at startup and copies every change back ([details](litest
    npx wrangler secret delete MYDRAWERS_ADMIN_PASSWORD
    npx wrangler secret delete MYDRAWERS_ADMIN_EMAIL
    ```
+
+## Files
+
+Optional: a second bucket, for the [files in drawers](files.md). Use another bucket and another token than those of
+Litestream, so that neither key can reach the other's data.
+
+1. Create a private bucket:
+
+   ```sh
+   npx wrangler r2 bucket create mydrawers-files
+   ```
+
+2. As in step 3 above, create another **Account API token** with **Object Read & Write**, limited to the bucket
+   `mydrawers-files`.
+
+3. In `wrangler.jsonc`, uncomment `MYDRAWERS_S3_ENDPOINT`, `MYDRAWERS_S3_BUCKET` and `MYDRAWERS_S3_REGION`, and replace
+   `<ACCOUNT_ID>`. The region of R2 is `auto`.
+
+4. Save the two keys of the new token, then deploy at once: the app does not start with only a part of these values.
+
+   ```sh
+   npx wrangler secret put MYDRAWERS_S3_ACCESS_KEY_ID
+   npx wrangler secret put MYDRAWERS_S3_SECRET_ACCESS_KEY
+   npx wrangler deploy
+   ```
+
+Litestream does not copy this bucket. [Backup](files.md#backup) has more about it.
 
 ## One address
 
@@ -89,7 +117,8 @@ Prices from Cloudflare's documentation, December 2026; check the
   1 GiB, so that is about 25 hours awake per month. Each visit keeps it awake for at least 10 minutes.
 - Beyond that, an hour awake costs about 0.01 USD for memory and disk, plus the CPU time actually used. A
   container that never sleeps costs about 7 USD per month on top of the plan, plus CPU.
-- R2 is free up to 10 GB and one million writes per month, which is far more than a personal database needs.
+- R2 is free up to 10 GB and one million writes per month, which is far more than a personal database needs. Files
+  in drawers count too, up to 2 GB for each user.
 
 ## Known limits
 
@@ -127,7 +156,9 @@ A changed variable or secret, without a new image, reaches the app only at the n
 
 The latest copy is restored at every start; there is nothing to do.
 
-To go back to an earlier moment within the last 7 days:
+To go back to an earlier moment within the last 7 days, follow the steps below. They restore only the database, not the
+files in drawers. Do not set the `MYDRAWERS_S3_*` values of Cloudflare on your computer: what you delete there would
+also be deleted from that bucket.
 
 1. On your computer, in the main folder of the repository, put the `LITESTREAM_*` values of the bucket in `.env`,
    with `LITESTREAM_PATH=mydrawers`. Use a checkout that has no local database. Restore the earlier copy, with the

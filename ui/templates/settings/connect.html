@@ -74,6 +74,9 @@
     {% endfor %}
   </ul>
   {% endif %}
+  {% if !apps.is_empty() || !tokens.is_empty() %}
+  <p class="text-sm text-muted">Apps and tokens keep the access they were given. To use a module that was added later, such as Drawers, disconnect the app and connect it again, or create a new token.</p>
+  {% endif %}
 </section>
 
 <section class="space-y-4" aria-labelledby="tokens">

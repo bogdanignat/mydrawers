@@ -52,6 +52,7 @@ services:
       - -c
       - |
         cp -R /etc/rustfs/bootstrap /tmp/bootstrap
+        case "$$BUCKET" in ''|*[!a-z0-9.-]*) echo 'invalid MYDRAWERS_S3_BUCKET' >&2; exit 1;; esac
         printf '["%s"]' "$$BUCKET" > /tmp/bootstrap/buckets.json
         exec /etc/rustfs/entrypoint.sh rustfs
     environment:
