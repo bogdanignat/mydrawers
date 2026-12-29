@@ -51,16 +51,18 @@ const GOOGLE_METADATA_LIFETIME: Duration = Duration::from_secs(60 * 60);
 pub enum Module {
     Notes,
     Tasks,
+    Drawers,
 }
 
 impl Module {
-    pub const ALL: [Self; 2] = [Self::Notes, Self::Tasks];
+    pub const ALL: [Self; 3] = [Self::Notes, Self::Tasks, Self::Drawers];
 
     /// In `MYDRAWERS_MODULES`, in the names of scopes and in forms.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Notes => "notes",
             Self::Tasks => "tasks",
+            Self::Drawers => "drawers",
         }
     }
 }
@@ -69,7 +71,7 @@ impl Module {
 pub enum ConfigError {
     #[error("{0} is not valid UTF-8")]
     NotUnicode(&'static str),
-    #[error("MYDRAWERS_MODULES: unknown module `{0}` (available: notes, tasks)")]
+    #[error("MYDRAWERS_MODULES: unknown module `{0}` (available: notes, tasks, drawers)")]
     UnknownModule(String),
     #[error("MYDRAWERS_BIND: `{0}` is not an IP address with a port, e.g. 0.0.0.0:8080")]
     InvalidBind(String),
@@ -106,7 +108,7 @@ impl Config {
         };
         let read_or = |name, default: &str| Ok(read(name)?.unwrap_or_else(|| default.to_owned()));
 
-        let modules = parse_modules(&read_or("MYDRAWERS_MODULES", "notes,tasks")?)?;
+        let modules = parse_modules(&read_or("MYDRAWERS_MODULES", "notes,tasks,drawers")?)?;
         let public_url =
             parse_public_url(&read_or("MYDRAWERS_PUBLIC_URL", "http://localhost:8080")?)?;
         let client_ip_header =

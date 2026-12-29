@@ -19,7 +19,8 @@ use rmcp::serde_json::{Value, from_str, json};
 const HOST: &str = "localhost:8080";
 /// Where a client without a token starts the OAuth flow.
 const CHALLENGE: &str = "Bearer resource_metadata=\"http://localhost:8080/.well-known/\
-    oauth-protected-resource/mcp\", scope=\"notes:read notes:write tasks:read tasks:write\"";
+    oauth-protected-resource/mcp\", scope=\"notes:read notes:write tasks:read tasks:write \
+    drawers:read drawers:write\"";
 
 async fn send(app: &TestApp, token: &str, message: &Value) -> Response {
     let request = post()
@@ -267,6 +268,7 @@ async fn errors_are_short_plain_text() {
 async fn without_the_notes_module_mcp_has_no_notes() {
     let app = TestApp::with(&[("MYDRAWERS_MODULES", "tasks")]).await;
     let tasks_only = CHALLENGE.replace("notes:read notes:write ", "");
+    let tasks_only = tasks_only.replace(" drawers:read drawers:write", "");
     assert_eq!(challenge(&app, None).await, tasks_only);
 
     // The token was made while the module was enabled.

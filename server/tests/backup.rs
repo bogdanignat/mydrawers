@@ -14,7 +14,7 @@ use mydrawers::notes::model::Visibility::Private;
 use rmcp::serde_json::json;
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
-const EVERYTHING: &str = "notes:write tasks:write";
+const EVERYTHING: &str = "notes:write tasks:write drawers:write";
 const TOOL: &str = "backup_create";
 const BUSY: &str = "A copy is being made right now. Try again in a minute.";
 
@@ -74,6 +74,7 @@ async fn others_neither_see_nor_call_the_tool() {
         (&family.member, EVERYTHING),
         (&family.admin, "notes:read tasks:read"),
         (&family.admin, "notes:write tasks:read"),
+        (&family.admin, "notes:write tasks:write"),
         (&family.admin, "notes:write"),
         (&family.admin, "tasks:write"),
     ] {

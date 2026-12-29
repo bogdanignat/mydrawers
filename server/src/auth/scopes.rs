@@ -32,6 +32,7 @@ impl Access {
 pub struct Scopes {
     notes: Access,
     tasks: Access,
+    drawers: Access,
 }
 
 impl Scopes {
@@ -39,6 +40,7 @@ impl Scopes {
         Self {
             notes: access(Module::Notes),
             tasks: access(Module::Tasks),
+            drawers: access(Module::Drawers),
         }
     }
 
@@ -76,6 +78,7 @@ impl Scopes {
         match module {
             Module::Notes => self.notes,
             Module::Tasks => self.tasks,
+            Module::Drawers => self.drawers,
         }
     }
 

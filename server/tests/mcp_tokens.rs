@@ -105,6 +105,10 @@ fn scopes_belong_to_one_module_and_reject_unknown_names() {
     let mixed = Scopes::parse("tasks:write notes:read").unwrap();
     assert!(!mixed.allows(Module::Notes, Access::Write));
     assert_eq!(mixed.to_string(), "notes:read tasks:read tasks:write");
+    let older = Scopes::parse("notes:write tasks:write").unwrap();
+    assert!(!older.allows(Module::Drawers, Access::Read));
+    let drawers = Scopes::parse("drawers:write").unwrap();
+    assert_eq!(drawers.to_string(), "drawers:read drawers:write");
     for unknown in [
         "notes:delete",
         "notes:none",

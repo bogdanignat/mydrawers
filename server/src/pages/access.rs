@@ -46,6 +46,7 @@ pub fn label(module: Module) -> &'static str {
     match module {
         Module::Notes => "Notes",
         Module::Tasks => "Tasks",
+        Module::Drawers => "Drawers",
     }
 }
 
@@ -58,6 +59,10 @@ fn explanation(module: Module) -> &'static str {
         Module::Tasks => {
             "Your lists, tasks and reminders, and the lists shared with you. Writing means to \
              create, share, change and complete them, and to move tasks to the trash."
+        }
+        Module::Drawers => {
+            "Your drawers with their items, and the drawers shared with you. Writing means to \
+             create, share, change and delete them; what is deleted cannot be restored."
         }
     }
 }

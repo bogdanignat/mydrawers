@@ -1,0 +1,183 @@
+use mydrawers::drawers::{
+    items,
+    model::{DrawerUpdate, ViewSpec, Visibility::Private},
+    service,
+    view_spec::{Accent, Layout},
+};
+use serde_json::{Value, from_value, json};
+
+use crate::{add, books, common::family::Family, drawer, fields, outcome, spec, state, titled};
+
+/// `books` with one part replaced.
+fn with(name: &str, value: Value) -> Value {
+    let mut json = books();
+    json[name] = value;
+    json
+}
+
+/// `books` with one more field.
+fn with_field(field: Value) -> Value {
+    let mut json = books();
+    json["fields"].as_array_mut().unwrap().push(field);
+    json
+}
+
+fn many(count: usize) -> Value {
+    let field = |number| json!({ "key": format!("f{number}"), "label": "x", "kind": "text" });
+    json!({ "layout": "table", "fields": (0..count).map(field).collect::<Vec<_>>() })
+}
+
+fn choices(choices: Value) -> Value {
+    with_field(json!({ "key": "x", "label": "x", "kind": "choice", "choices": choices }))
+}
+
+#[test]
+fn unknown_names_are_not_read() {
+    for bad in [
+        json!({}),
+        with("layout", json!("grid")),
+        with("layout", json!("Shelf")),
+        with("accent", json!("#ff0000")),
+        with("html", json!("<b>")),
+        with_field(json!({ "key": "x", "label": "x", "kind": "url" })),
+        with_field(json!({ "key": "x", "label": "x", "kind": "text", "style": "x" })),
+        with_field(json!({ "key": "x", "label": "x" })),
+    ] {
+        assert!(from_value::<ViewSpec>(bad.clone()).is_err(), "{bad}");
+    }
+    let smallest = spec(json!({ "layout": "gallery" }));
+    assert_eq!(smallest.layout, Layout::Gallery);
+    assert_eq!(smallest.accent, Accent::Slate);
+}
+
+#[tokio::test]
+async fn invalid_specs_are_refused() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    let id = drawer(&family, owner, Private).await.id;
+    let before = state(&family).await;
+    let key = |key: &str| with_field(json!({ "key": key, "label": "x", "kind": "text" }));
+    let label = |label: &str| with_field(json!({ "key": "x", "label": label, "kind": "text" }));
+    let mut seven = many(7);
+    seven["columns"] = json!(["f0", "f1", "f2", "f3", "f4", "f5", "f6"]);
+    for bad in [
+        many(13),
+        key("author"),
+        key(""),
+        key("Author"),
+        key("a-b"),
+        key("ș"),
+        key(&"a".repeat(31)),
+        label(" "),
+        label("two\nlines"),
+        label(&"ș".repeat(41)),
+        with("subtitle", json!("missing")),
+        with("badge", json!("missing")),
+        with("columns", json!(["author", "missing"])),
+        with("columns", json!(["author", "author"])),
+        seven,
+        with("due_label", json!("")),
+        with("due_label", json!("x".repeat(31))),
+        choices(json!([])),
+        choices(json!(["a", " "])),
+        choices(json!(["a", "a "])),
+        choices(json!(["x".repeat(41)])),
+        choices(json!(
+            (0..11).map(|one| one.to_string()).collect::<Vec<_>>()
+        )),
+        with_field(json!({ "key": "x", "label": "x", "kind": "text", "choices": ["a"] })),
+    ] {
+        let created = service::create(db, owner, "Books", Private, spec(bad.clone())).await;
+        assert_eq!(outcome(created), "invalid", "{bad}");
+        let update = DrawerUpdate {
+            view_spec: Some(spec(bad.clone())),
+            ..DrawerUpdate::default()
+        };
+        let updated = service::update(db, owner, &id, 1, update).await;
+        assert_eq!(outcome(updated), "invalid", "{bad}");
+    }
+    assert_eq!(state(&family).await, before);
+
+    let mut largest = many(12);
+    largest["columns"] = json!(["f0", "f1", "f2", "f3", "f4", "f5"]);
+    for good in [largest, key(&"a".repeat(30)), choices(json!(["a", "b"]))] {
+        let created = service::create(db, owner, "Books", Private, spec(good.clone())).await;
+        assert_eq!(created.unwrap().view_spec, spec(good));
+    }
+}
+
+#[tokio::test]
+async fn values_must_fit_their_fields() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    let drawer = drawer(&family, owner, Private).await;
+    let id = add(&family, owner, &drawer.id, titled("Ion")).await.id;
+    let before = state(&family).await;
+    let long = "ș".repeat(301);
+    for (key, value, message) in [
+        ("isbn", "1", "author, pages, bought, status"),
+        ("isbn", "", "author, pages, bought, status"),
+        ("author", &*long, "300 characters"),
+        ("author", "two\nlines", "one line"),
+        ("pages", "many", "a number"),
+        ("pages", "NaN", "a number"),
+        ("pages", "inf", "a number"),
+        ("pages", "1e999", "a number"),
+        ("bought", "2026-02-29", "a real day"),
+        ("bought", "2026-1-5", "a real day"),
+        ("status", "read", "To read, Read"),
+    ] {
+        let updated = items::update(db, owner, &id, 1, fields(&[(key, value)])).await;
+        let error = updated.unwrap_err().to_string();
+        assert!(error.contains(message), "{key}={value}: {error}");
+        let mut new = fields(&[(key, value)]);
+        new.title = Some("New".to_owned());
+        let created = items::create(db, owner, &drawer.id, vec![titled("First"), new]).await;
+        let error = created.unwrap_err().to_string();
+        assert!(error.starts_with("items[1]: "), "{error}");
+    }
+    assert_eq!(state(&family).await, before);
+
+    let good = [
+        ("author", " Rebreanu "),
+        ("pages", "-12.5"),
+        ("bought", "2028-02-29"),
+        ("status", "Read"),
+    ];
+    let updated = items::update(db, owner, &id, 1, fields(&good)).await;
+    let values = updated.unwrap().content.fields.0;
+    assert_eq!(values["author"], "Rebreanu");
+    assert_eq!(values.len(), 4);
+}
+
+#[tokio::test]
+async fn values_of_a_removed_field_stay_until_they_are_cleared() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    let drawer = drawer(&family, owner, Private).await;
+    let id = add(&family, owner, &drawer.id, titled("Ion")).await.id;
+    let values = fields(&[("author", "Rebreanu"), ("pages", "400")]);
+    items::update(db, owner, &id, 1, values).await.unwrap();
+    let only_pages = json!({
+        "layout": "list",
+        "fields": [{ "key": "pages", "label": "Pages", "kind": "number" }],
+    });
+    let update = DrawerUpdate {
+        view_spec: Some(spec(only_pages)),
+        ..DrawerUpdate::default()
+    };
+    service::update(db, owner, &drawer.id, 1, update)
+        .await
+        .unwrap();
+
+    let changed = items::update(db, owner, &id, 2, fields(&[("pages", "")])).await;
+    let values = changed.unwrap().content.fields.0;
+    assert_eq!(
+        values.into_iter().collect::<Vec<_>>(),
+        [("author".into(), "Rebreanu".into())]
+    );
+    let refused = items::update(db, owner, &id, 3, fields(&[("author", "Other")])).await;
+    assert_eq!(outcome(refused), "invalid");
+    let cleared = items::update(db, owner, &id, 3, fields(&[("author", "")])).await;
+    assert!(cleared.unwrap().content.fields.0.is_empty());
+}
