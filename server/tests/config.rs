@@ -26,7 +26,10 @@ fn public_url(value: &str) -> Result<String, ConfigError> {
 fn defaults_apply_when_nothing_is_set() {
     let config = Config::from_env(|_| Err(VarError::NotPresent)).unwrap();
 
-    assert_eq!(config.modules, [Module::Notes, Module::Tasks]);
+    assert_eq!(
+        config.modules,
+        [Module::Notes, Module::Tasks, Module::Drawers]
+    );
     assert_eq!(config.bind.to_string(), "0.0.0.0:8080");
     assert_eq!(config.database_path, Path::new("/data/mydrawers.db"));
     assert_eq!(config.public_url, "http://localhost:8080");
@@ -39,6 +42,12 @@ fn defaults_apply_when_nothing_is_set() {
 fn blank_value_means_default() {
     let config = config_with("MYDRAWERS_BIND", " ").unwrap();
     assert_eq!(config.bind.to_string(), "0.0.0.0:8080");
+}
+
+#[test]
+fn only_the_named_modules_are_on() {
+    let config = config_with("MYDRAWERS_MODULES", "notes,tasks").unwrap();
+    assert_eq!(config.modules, [Module::Notes, Module::Tasks]);
 }
 
 #[test]

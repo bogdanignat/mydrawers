@@ -6,6 +6,7 @@ mod backup;
 mod body;
 pub mod config;
 pub mod db;
+pub mod drawers;
 pub mod error;
 pub mod events;
 pub mod healthcheck;
