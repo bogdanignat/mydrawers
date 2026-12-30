@@ -39,12 +39,15 @@ pub async fn find(
 }
 
 /// Those in a drawer that the user can see, which the caller has checked, without those in the trash, with
-/// all the words, which must be folded, and due before this day, if given. The last changed first.
+/// all the words, which must be folded, and due before this day, if given. Those with the newest date in the
+/// field `newest_by`, or in `due_on`, first, then the last changed. A field can have values from before it
+/// became a date.
 pub async fn matching(
     db: impl SqliteExecutor<'_>,
     drawer_id: &str,
     words: &[String],
     due_before: Option<&str>,
+    newest_by: Option<&str>,
     limit: u32,
 ) -> sqlx::Result<Vec<Item>> {
     sqlx::query_as(concat!(
@@ -53,11 +56,16 @@ pub async fn matching(
           AND NOT EXISTS (SELECT 1 FROM json_each(?2) AS word
                           WHERE instr(drawer_items.search_key, word.value) = 0)
           AND (?3 IS NULL OR due_on < ?3)
-          ORDER BY updated_at DESC, drawer_items.id DESC LIMIT ?4"
+          ORDER BY CASE ?4 WHEN 'due_on' THEN due_on
+                   ELSE (SELECT value FROM json_each(drawer_items.fields)
+                         WHERE key = ?4 AND date(value) = value) END DESC NULLS LAST,
+                   updated_at DESC, drawer_items.id DESC
+          LIMIT ?5"
     ))
     .bind(drawer_id)
     .bind(json!(words).to_string())
     .bind(due_before)
+    .bind(newest_by)
     .bind(limit)
     .fetch_all(db)
     .await

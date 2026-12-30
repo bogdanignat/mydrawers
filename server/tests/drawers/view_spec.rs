@@ -90,6 +90,8 @@ async fn invalid_specs_are_refused() {
         with("columns", json!(["author", "missing"])),
         with("columns", json!(["author", "author"])),
         seven,
+        with("newest_by", json!("missing")),
+        with("newest_by", json!("author")),
         with("due_label", json!("")),
         with("due_label", json!("x".repeat(31))),
         choices(json!([])),

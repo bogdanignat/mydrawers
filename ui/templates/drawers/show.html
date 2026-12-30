@@ -52,7 +52,7 @@
 {% when crate::drawers::view_spec::Layout::List %}{% include "drawers/list.html" %}
 {% when crate::drawers::view_spec::Layout::Gallery %}{% include "drawers/gallery.html" %}
 {% endmatch %}
-{% if has_more %}<p class="text-sm text-muted">Only the {{ items.len() }} most recently changed are shown. Search to find the others.</p>{% endif %}
+{% if has_more %}<p class="text-sm text-muted">Only the {{ items.len() }} {% if drawer.view_spec.newest_by.is_some() %}newest{% else %}most recently changed{% endif %} are shown. Search to find the others.</p>{% endif %}
 {% else if query.is_empty() %}
 {{ tasks::from_the_app("There is nothing in this drawer. Items are added from your AI app.") }}
 {% else %}

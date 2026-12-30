@@ -69,6 +69,10 @@ itself. Add one with drawer_comments_add only when he wants to say something to 
 drawer_comments_list.\n\
 Never write HTML or styles: choose in `view_spec` a layout, a color (any `#rrggbb`) and the fields \
 that the items have. \
+The items are shown with the last changed first. When their dates matter more, such as for documents or \
+receipts, or when the user asks for the newest first, set `newest_by` in `view_spec`: the key of a \
+`date` field, or `due_on` for the date that every item has. In a drawer that already exists, send it \
+with drawers_update, together with the rest of its view_spec. \
 `shelf` is for books and other things with covers, `gallery` for pictures, `table` for comparing \
 items, one row for each, `list` for anything simple. For a table inside one item, use series for \
 numbers with a date and a Markdown table in its notes for the rest.\n\

@@ -6,10 +6,14 @@ use mydrawers::drawers::{
     },
     service,
 };
+use serde_json::json;
 
 use crate::{
     add, books,
-    common::family::{Family, through_mcp},
+    common::{
+        drawers::new_drawer,
+        family::{Family, through_mcp},
+    },
     drawer, fields, outcome, spec, state, titled,
 };
 
@@ -167,6 +171,53 @@ async fn limits_are_enforced() {
         };
         let page = items::list(db, owner, &last, &filter).await.unwrap();
         assert_eq!((page.items.len(), page.has_more), (count, true));
+    }
+}
+
+#[tokio::test]
+async fn a_drawer_can_show_the_newest_dates_first() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    let mut newest_first = books();
+    let mut before = newest_first.clone();
+    before["fields"][2]["kind"] = json!("text");
+    let id = new_drawer(&family, owner, Shared, spec(before)).await.id;
+    let bought = [
+        ("New", "2026-12-01"),
+        ("Not a date", "May 2013"),
+        ("Old", "2013-05-06"),
+        ("Same day", "2026-12-01"),
+    ];
+    for (title, bought) in bought {
+        let item = ItemUpdate {
+            title: Some(title.to_owned()),
+            due_on: (title == "Old").then(|| "2027-03-01".to_owned()),
+            ..fields(&[("bought", bought)])
+        };
+        add(&family, owner, &id, item).await;
+    }
+    add(&family, owner, &id, titled("Undated")).await;
+    let changed_first = found(&family, owner, &id, &query("")).await;
+    assert_eq!(
+        changed_first,
+        ["Undated", "Same day", "Old", "Not a date", "New"]
+    );
+
+    let by_field = ["Same day", "New", "Old", "Undated", "Not a date"];
+    let by_due_on = ["Old", "Undated", "Same day", "Not a date", "New"];
+    for (version, key, expected) in [(1, "bought", by_field), (2, "due_on", by_due_on)] {
+        newest_first["newest_by"] = json!(key);
+        let update = DrawerUpdate {
+            view_spec: Some(spec(newest_first.clone())),
+            ..DrawerUpdate::default()
+        };
+        let updated = service::update(db, owner, &id, version, update).await;
+        updated.unwrap();
+        assert_eq!(
+            found(&family, owner, &id, &query("")).await,
+            expected,
+            "{key}"
+        );
     }
 }
 

@@ -176,6 +176,10 @@ pub mod schema {
         /// Keys of the fields shown by the `table` layout, in their order.
         #[schemars(default, length(max = 6))]
         columns: Vec<String>,
+        /// The order of the items, in the web app and in drawer_items_list. Key of a field of the kind
+        /// `date`, or `due_on` for the date that every item has: the newest dates come first, the items
+        /// without one last. Without it, the last changed come first.
+        newest_by: Option<String>,
         /// What the date of an item means in this drawer, such as `Expires`.
         #[schemars(length(min = 1, max = 30))]
         due_label: Option<String>,
