@@ -1,5 +1,7 @@
 //! Notes as HTML that is safe to put in a page, whoever wrote them.
 
+mod as_written;
+
 use std::{
     collections::{HashMap, HashSet},
     fmt,
@@ -44,7 +46,7 @@ const TAGS: [&str; 26] = [
 /// minutes to sanitize.
 const MAX_DEPTH: usize = 32;
 
-/// Made only by `render`, so templates show it without escaping it again.
+/// Made only from what `sanitized` returns, so templates show it without escaping it again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SafeHtml(String);
 
@@ -61,11 +63,20 @@ pub async fn render_in_background(markdown: String) -> anyhow::Result<SafeHtml> 
     Ok(spawn_blocking(move || render(&markdown)).await?)
 }
 
+/// The notes of an item in a drawer, in the background too.
+pub async fn render_item_notes(notes: String) -> anyhow::Result<SafeHtml> {
+    Ok(spawn_blocking(move || as_written::render(&notes)).await?)
+}
+
 pub fn render(markdown: &str) -> SafeHtml {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    sanitized(Parser::new_ext(markdown, options))
+}
+
+fn sanitized<'a>(events: impl Iterator<Item = Event<'a>>) -> SafeHtml {
     let mut depth = 0;
-    let shallow = Parser::new_ext(markdown, options).filter(move |event| match event {
+    let shallow = events.filter(move |event| match event {
         Event::Start(_) => {
             depth += 1;
             depth <= MAX_DEPTH

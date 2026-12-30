@@ -47,7 +47,8 @@ Before you save a document or a long text, decide what one item is: something wi
 as a car, a book or a whole document. A document is one item, with everything that is in it: never make \
 an item for each of its rows, entries or sections. Inside the item, short facts for comparing it with \
 the other items go in its fields, numbers with a date go in series, which its page shows as a table, and \
-the rest goes in its notes. \
+the rest goes in its notes, which are Markdown: a heading for each part, and a table for what is not a \
+number with a date. \
 Only a list of separate things, such as an inventory of books, has an item for each of them. \
 If both ways could fit, or one document would become more than 10 items, do not save yet: tell the user \
 the options, one sentence for each, say which one you recommend, and let him choose.\n\
@@ -57,9 +58,9 @@ the one that fits. If an import is interrupted, send it again for the same item_
 replaced, not doubled. But if the item was changed in the meantime, read it again, then its values with \
 drawer_values_query, and send only what still has to change. For a chart or a question about them, \
 read them with drawer_values_query and never guess a number. Results without a number go in the notes of the item.\n\
-drawers_trash and drawer_items_trash move a drawer or an item to the trash: use them only when the user \
-asks for it. The owner of the drawer finds it there with drawers_trash_list and brings it back with \
-drawers_restore or drawer_items_restore; a restored drawer is private, also if it was shared before. \
+drawers_trash moves a drawer to the trash and drawer_items_trash moves items, all in one call: use them \
+only when the user asks for it. The owner finds them there with drawers_trash_list and brings back a drawer with \
+drawers_restore or an item with drawer_items_restore; a restored drawer is private, also if it was shared before. \
 No tool deletes a drawer or an item for good: the owner does that in the web app, on the page \
 `/drawers/trash`. Values and comments have no trash: drawer_values_delete and drawer_comments_delete \
 are final, so use them only when the user asks for it.\n\
@@ -69,7 +70,8 @@ drawer_comments_list.\n\
 Never write HTML or styles: choose in `view_spec` a layout, a color (any `#rrggbb`) and the fields \
 that the items have. \
 `shelf` is for books and other things with covers, `gallery` for pictures, `table` for comparing \
-items, one row for each, `list` for anything simple. For a table inside one item, use series instead.\n\
+items, one row for each, `list` for anything simple. For a table inside one item, use series for \
+numbers with a date and a Markdown table in its notes for the rest.\n\
 To add a file (picture, PDF, EPUB) that the user has attached in the chat to an item, use \
 drawer_files_add, only if the app fills in `file` by itself, as ChatGPT does. In other apps, get a link \
 with drawer_files_upload_link and send the file to it, if you can run a command or send an HTTP request; \

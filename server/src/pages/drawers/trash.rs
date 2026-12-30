@@ -7,7 +7,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use super::{Segments, Shell, WebActor, address, item::find, render};
+use super::{Segments, Shell, WebActor, address, render};
 use crate::{
     AppState,
     drawers::{
@@ -84,8 +84,7 @@ pub async fn put_item(
     WebActor(actor): WebActor,
     Segments((drawer_id, id)): Segments<(String, String)>,
 ) -> Result<Redirect, AppError> {
-    find(&state.db, &actor, &drawer_id, &id).await?;
-    trash::put_item(&state.db, &actor, &id).await?;
+    trash::put_items(&state.db, &actor, &drawer_id, &[id]).await?;
     Ok(Redirect::to(&address(&drawer_id)))
 }
 

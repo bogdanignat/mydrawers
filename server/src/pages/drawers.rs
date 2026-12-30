@@ -6,6 +6,7 @@ mod chart;
 pub mod comments;
 mod delete;
 pub mod files;
+mod history;
 mod item;
 mod show;
 pub mod trash;

@@ -29,7 +29,8 @@ An item is a thing with its own page: a car, a book, a whole document. A documen
 
 - short facts for comparing it with other items go in its **fields**;
 - numbers with a date go in its [values over time](#values-over-time), which its page shows as a table;
-- everything else goes in its **notes**, which are plain text.
+- everything else goes in its **notes**, which are Markdown: a heading for each part, and a table for what is not a
+  number with a date. Notes written as plain text keep their line breaks. HTML is shown as text.
 
 Only a list of separate things, such as an inventory, becomes an item for each of them. If both ways could fit, the AI
 app is told to show you the options before it saves anything. You can also say it yourself: "Put this service book in
@@ -89,10 +90,15 @@ chat: "How many kilometers did I drive each month?"
   between which it is considered normal.
 - **The same series, item and time means the same value:** the new number replaces the old one. So an import that was
   interrupted can be sent again.
-- In the web app, the page of an item has a table with its newest value in each series. **Values over time**, on the page
-  of the drawer, has a line chart and a table for each series, with its newest 500 values.
-- If an item has several values in a series, its page says how many, and the name of the series opens only the values of
-  that item. **Show all items** brings back the others.
+- In the web app, the page of an item has a table with a row for each series and a column for each time, the newest
+  first. It shows the newest 12 times. If everything was measured at the same time, it is a simple list of the values.
+- In that table, **Normal (newest)** has the limits of the newest value of each series, but `below` and `above` compare
+  each value with its own limits.
+- `*` marks a value with a note. The name of the series opens the page where you can read it.
+- **Values over time**, on the page of the drawer, has a line chart and a table for each series, with its newest 500
+  values.
+- If an item has several values in a series, the name of the series on its page opens only the values of that item.
+  **Show all items** brings back the others.
 - On the chart, each item has its own line. If every item has only one value, such as one document for each year, a single
   line joins them all.
 - A value outside its limits is a red diamond on the chart, and the tables say `below` or `above`. The limits themselves
@@ -173,7 +179,7 @@ Then add the books themselves, if your server has a [storage for files](files.md
 | `drawer_items_create`, `drawer_items_update` | Add up to 50 items at once, all or none, and change one. |
 | `drawer_files_add` | Add a file [attached in a chat with ChatGPT](files.md#files-attached-in-chatgpt) to an item. |
 | `drawer_files_upload_link` | Get a link with which the app can [add a file](files.md#files-from-an-ai-app) to an item. |
-| `drawer_items_trash`, `drawer_items_restore` | Move an item to the trash, with its files, or bring back one from your own drawers. |
+| `drawer_items_trash`, `drawer_items_restore` | Move up to 100 items of a drawer to the trash at once, all or none, with their files, or bring back one from your own drawers. |
 | `drawer_series_list`, `drawer_values_query` | See which numbers a drawer has over time, and read them, for example for a chart. |
 | `drawer_values_save` | Save up to 200 values of an item at once, all or none. The ones that were already there are replaced. |
 | `drawer_values_delete` | Delete values of an item **forever**: there is no trash for them. |

@@ -1,3 +1,5 @@
+use std::slice::from_ref;
+
 use mydrawers::{
     drawers::{
         comments,
@@ -110,7 +112,8 @@ async fn a_comment_exists_only_on_its_active_item() {
     }
     assert_eq!(state(&family).await, before);
 
-    trash::put_item(db, owner, &item).await.unwrap();
+    let moved = trash::put_items(db, owner, &drawer_id, from_ref(&item)).await;
+    assert_eq!(moved.unwrap(), 1);
     let refused = comments::delete(db, owner, &drawer_id, &item, &id).await;
     assert_eq!(outcome(refused), "not found");
     let restored = trash::restore_item(db, owner, &drawer_id, &item).await;

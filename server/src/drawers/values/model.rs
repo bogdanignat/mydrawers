@@ -77,6 +77,19 @@ pub struct NewestValue {
     pub value_count: i64,
 }
 
+/// What the page of an item shows.
+#[derive(Debug)]
+pub struct ItemValues {
+    /// One from each series, by the name of the series.
+    pub newest: Vec<NewestValue>,
+    /// The newest times at which anything was measured, the newest first.
+    pub moments: Vec<String>,
+    /// There are also older times.
+    pub has_older: bool,
+    /// All those measured at these times.
+    pub recent: Vec<Value>,
+}
+
 /// Needs some keys or an item.
 #[derive(Debug, Default)]
 pub struct ValueFilter {

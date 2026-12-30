@@ -105,7 +105,10 @@ async fn attempt(
         }
         "read" => return service::read(db, actor, drawer).await.map(drop),
         "trash" => return trash::put_drawer(db, actor, drawer).await,
-        "trash item" => return trash::put_item(db, actor, item).await,
+        "trash item" => {
+            let moved = trash::put_items(db, actor, drawer, &[item.to_owned()]).await;
+            return moved.map(drop);
+        }
         "see the trash" => {
             let listed = trash::list(db, actor, None, None).await?;
             let found = listed.items.iter().any(|one| one.id == item);

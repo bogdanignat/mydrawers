@@ -185,7 +185,7 @@ async fn an_item_shows_everything_in_it() {
         "9 Mar 2026",
         "Attic",
         "Return by 4 Jan 2027",
-        "whitespace-pre-wrap\">Line 1\n&#60;i&#62;Line 2&#60;/i&#62;</p>",
+        "<p>Line 1<br>\n&lt;i&gt;Line 2&lt;/i&gt;</p>",
         "changed by Ana, <time",
     ] {
         assert!(content(&page).contains(text), "{text}");
