@@ -192,7 +192,8 @@ const S3: [(&str, &str); 4] = [
 
 /// The complete settings, with `value` first, so that it wins.
 fn s3_with(name: &'static str, value: &str) -> Result<Option<S3Config>, ConfigError> {
-    config_with_all(&[&[(name, value)], &S3[..]].concat()).map(|config| config.s3)
+    config_with_all(&[&[(name, value)], &S3[..]].concat())
+        .map(|config| config.s3.map(|storage| storage.s3))
 }
 
 #[test]
@@ -203,7 +204,7 @@ fn s3_is_optional_and_its_secret_stays_out_of_debug() {
 
     let config = config_with_all(&S3).unwrap();
     assert!(!format!("{config:?}").contains("s3-secret"));
-    let s3 = config.s3.unwrap();
+    let s3 = config.s3.unwrap().s3;
     assert_eq!(s3.endpoint.as_str(), "http://rustfs:9000/");
     assert_eq!((&*s3.bucket, &*s3.region), ("files", "us-east-1"));
     assert_eq!(s3.access_key_id, "key-id");
@@ -250,5 +251,22 @@ fn invalid_s3_bucket_or_region_is_rejected() {
     for value in ["EU", "eu/west", "eu west", &long[..33]] {
         let error = s3_with("MYDRAWERS_S3_REGION", value).unwrap_err();
         assert_eq!(error, ConfigError::InvalidS3Region(value.to_owned()));
+    }
+}
+
+#[test]
+fn files_quota_is_a_whole_number_from_1_to_1000() {
+    let quota = |value| {
+        let vars = [&[("MYDRAWERS_FILES_QUOTA_GB", value)], &S3[..]].concat();
+        config_with_all(&vars).map(|config| config.s3.unwrap().quota_gb)
+    };
+    for (value, expected) in [("", 2), ("1", 1), ("1000", 1000)] {
+        assert_eq!(quota(value), Ok(expected));
+    }
+    for value in ["0", "1001", "-1", "2.5", "abc", "99999999999999999999"] {
+        let invalid = ConfigError::InvalidFilesQuota(value.to_owned());
+        assert_eq!(quota(value), Err(invalid));
+        // Also without a storage.
+        assert!(config_with("MYDRAWERS_FILES_QUOTA_GB", value).is_err());
     }
 }

@@ -11,13 +11,20 @@ use std::{
 use axum::http::StatusCode;
 use openidconnect::reqwest;
 
-use crate::config::S3Config;
+use crate::config::StorageConfig;
 use client::S3Client;
 
 type Files = HashMap<String, Vec<u8>>;
 
 #[derive(Clone)]
-pub enum Storage {
+pub struct Storage {
+    pub content: Content,
+    /// How large the files in all drawers of a user can be together.
+    pub quota_gb: i64,
+}
+
+#[derive(Clone)]
+pub enum Content {
     S3(Arc<S3Client>),
     /// For tests, which need no server then.
     Memory(Arc<Mutex<Files>>),
@@ -37,20 +44,26 @@ pub enum Error {
 }
 
 impl Storage {
-    pub fn s3(config: S3Config) -> Result<Self, reqwest::Error> {
-        Ok(Self::S3(Arc::new(S3Client::new(config)?)))
+    pub fn s3(config: StorageConfig) -> Result<Self, reqwest::Error> {
+        Ok(Self {
+            content: Content::S3(Arc::new(S3Client::new(config.s3)?)),
+            quota_gb: config.quota_gb,
+        })
     }
 
     pub fn in_memory() -> Self {
-        Self::Memory(Arc::default())
+        Self {
+            content: Content::Memory(Arc::default()),
+            quota_gb: 2,
+        }
     }
 
     /// Replaces the file if there is one.
     pub async fn put(&self, key: &str, bytes: Vec<u8>) -> Result<(), Error> {
         check(key)?;
-        match self {
-            Self::S3(client) => client.put(key, bytes).await,
-            Self::Memory(files) => {
+        match &self.content {
+            Content::S3(client) => client.put(key, bytes).await,
+            Content::Memory(files) => {
                 lock(files).insert(key.to_owned(), bytes);
                 Ok(())
             }
@@ -60,9 +73,9 @@ impl Storage {
     /// `None` if there is no such file.
     pub async fn get(&self, key: &str, max_bytes: usize) -> Result<Option<Vec<u8>>, Error> {
         check(key)?;
-        match self {
-            Self::S3(client) => client.get(key, max_bytes).await,
-            Self::Memory(files) => match lock(files).get(key) {
+        match &self.content {
+            Content::S3(client) => client.get(key, max_bytes).await,
+            Content::Memory(files) => match lock(files).get(key) {
                 Some(bytes) if bytes.len() > max_bytes => Err(Error::TooLarge),
                 found => Ok(found.cloned()),
             },
@@ -72,9 +85,9 @@ impl Storage {
     /// Safe to repeat: a file that is not there counts as deleted.
     pub async fn delete(&self, key: &str) -> Result<(), Error> {
         check(key)?;
-        match self {
-            Self::S3(client) => client.delete(key).await,
-            Self::Memory(files) => {
+        match &self.content {
+            Content::S3(client) => client.delete(key).await,
+            Content::Memory(files) => {
                 lock(files).remove(key);
                 Ok(())
             }

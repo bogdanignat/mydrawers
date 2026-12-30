@@ -18,8 +18,7 @@ use crate::{
 };
 
 const MAX_FILES_PER_ITEM: i64 = 10;
-/// Of all files in the drawers of a user.
-const MAX_OWNER_FILE_BYTES: i64 = 2 * 1024 * 1024 * 1024;
+const GB: i64 = 1024 * 1024 * 1024;
 const MAX_BATCH_UPLOAD_FILES: usize = 20;
 /// A little longer than the storage may take to answer. After it, a file that is still not stored no
 /// longer counts for the limits.
@@ -122,7 +121,16 @@ async fn store(
     item_id: &str,
     file: NewFile,
 ) -> Result<(), FileError> {
-    let id = reserve(db, actor, session, drawer_id, item_id, &file).await?;
+    let id = reserve(
+        db,
+        storage.quota_gb,
+        actor,
+        session,
+        drawer_id,
+        item_id,
+        &file,
+    )
+    .await?;
     let stored = storage.put(&key(&id), file.content.into()).await;
     stored.map_err(unavailable)?;
     let confirmed = confirm(db, actor, session, drawer_id, item_id, &id).await;
@@ -149,6 +157,7 @@ async fn begin(
 /// Writes down a file whose content comes next. Returns its id.
 async fn reserve(
     db: &SqlitePool,
+    quota_gb: i64,
     actor: &Actor,
     session: Option<&str>,
     drawer_id: &str,
@@ -167,10 +176,10 @@ async fn reserve(
     let owner_id = access::find_drawer(&mut *tx, &actor, drawer_id)
         .await?
         .owner_id;
-    if files::total_bytes(&mut *tx, &owner_id, in_flight_since).await? > MAX_OWNER_FILE_BYTES {
-        return Err(invalid(
-            "The files in all drawers of a user can have at most 2 GB together.",
-        ));
+    if files::total_bytes(&mut *tx, &owner_id, in_flight_since).await? > quota_gb * GB {
+        return Err(invalid(format!(
+            "The files in all drawers of a user can have at most {quota_gb} GB together."
+        )));
     }
     tx.commit().await?;
     Ok(id)

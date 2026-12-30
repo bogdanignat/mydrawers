@@ -54,7 +54,9 @@ not use the bucket of [Litestream](litestream.md), and do not give the same buck
 
 - 25 MB for a file.
 - 10 files for an item.
-- 2 GB for all the files in the drawers of a user, also those that others added to his shared drawers.
+- 2 GB for all the files in the drawers of a user, also those that others added to his shared drawers. To change it
+  for all users, set `MYDRAWERS_FILES_QUOTA_GB` to a whole number from 1 to 1000. With a lower limit, the files already
+  added stay.
 - 20 files and 50 MB at once with **Add files**. If one of them is refused, those before it stay.
 
 If a proxy in front of the app limits the size of requests, allow 55 MB. A single file has to arrive within 2 minutes,
@@ -96,6 +98,17 @@ docker compose --profile files run --rm --no-deps -T --entrypoint tar rustfs -C 
 ```
 
 For R2 or another service, copy the bucket with a tool such as `rclone`, to another account or computer.
+
+A daily job can also copy the files one by one, from any storage and while the app is running:
+
+```sh
+(umask 077 && docker compose exec -T mydrawers mydrawers admin file <id> > <id>)
+```
+
+The ids are in the copy of the database, in the table `drawer_files`, where `item_id` and `stored_at` are not empty.
+`-T` is required: without it, Docker can change the bytes of the file. If the file is missing or not whole, the exit
+code is not 0, the reason is on stderr and nothing is on stdout. This can also happen with a file deleted after the copy
+of the database.
 
 If you restore an older copy of the database, the files deleted since then are still listed, but can no longer be
 downloaded, unless you also restore the files.

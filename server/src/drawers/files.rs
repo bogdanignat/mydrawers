@@ -4,6 +4,7 @@ mod upload;
 
 use std::{collections::HashMap, time::Duration};
 
+use anyhow::{Context, ensure};
 use sqlx::{SqliteConnection, SqlitePool};
 use tokio::time::timeout;
 
@@ -37,6 +38,24 @@ pub async fn content(storage: &Storage, file: &DrawerFile) -> Result<Vec<u8>, Fi
     let content = storage.get(&key(&file.id), MAX_FILE_BYTES).await;
     let content = content.map_err(unavailable)?;
     Ok(content.ok_or(Error::NotFound("file"))?)
+}
+
+/// Any file, whole or not at all. Checks nobody's rights: only for whoever runs the server.
+pub async fn content_for_operator(
+    db: &SqlitePool,
+    storage: &Storage,
+    id: &str,
+) -> anyhow::Result<Vec<u8>> {
+    let size = files::stored_size(db, id).await?;
+    let size = size.with_context(|| format!("no stored file has the id {id}"))?;
+    let content = storage.get(&key(id), MAX_FILE_BYTES).await?;
+    let content = content.with_context(|| format!("the storage does not have the file {id}"))?;
+    let found = content.len();
+    ensure!(
+        found as i64 == size,
+        "the file {id} has {found} bytes in the storage instead of {size}"
+    );
+    Ok(content)
 }
 
 /// The oldest first.

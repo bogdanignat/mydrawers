@@ -35,6 +35,15 @@ pub async fn find(
         .await
 }
 
+/// The size of a file whose content is in the storage, whoever may see it. Also of one that was just
+/// deleted: a backup that has it in its copy of the database can still read it until `sweep`.
+pub async fn stored_size(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar("SELECT size_bytes FROM drawer_files WHERE id = ? AND stored_at IS NOT NULL")
+        .bind(id)
+        .fetch_optional(db)
+        .await
+}
+
 /// The oldest first.
 pub async fn of_items(
     db: impl SqliteExecutor<'_>,

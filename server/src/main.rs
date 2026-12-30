@@ -33,6 +33,11 @@ enum AdminCommand {
     },
     /// Write a copy of the whole database to stdout, also while the server is running
     Backup,
+    /// Write the content of a file from a drawer to stdout, also while the server is running
+    File {
+        /// From the table `drawer_files`
+        id: String,
+    },
 }
 
 #[tokio::main]
@@ -57,6 +62,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::Admin(AdminCommand::Backup) => {
             admin::backup(&config, &mut std::io::stdout()).await?;
+        }
+        Command::Admin(AdminCommand::File { id }) => {
+            admin::file(&config, &id, &mut std::io::stdout()).await?;
         }
     }
     Ok(())

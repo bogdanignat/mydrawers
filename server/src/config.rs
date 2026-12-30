@@ -32,7 +32,7 @@ pub struct Config {
     /// Litestream replicates the database and runs its checkpoints.
     pub litestream: bool,
     /// Where the content of files is kept.
-    pub s3: Option<S3Config>,
+    pub s3: Option<StorageConfig>,
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +43,13 @@ pub struct GoogleConfig {
     pub issuer: String,
     /// Always `GOOGLE_METADATA_LIFETIME`, except in tests.
     pub metadata_lifetime: Duration,
+}
+
+#[derive(Debug, Clone)]
+pub struct StorageConfig {
+    pub s3: S3Config,
+    /// How large the files in all drawers of a user can be together.
+    pub quota_gb: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -112,6 +119,8 @@ pub enum ConfigError {
     InvalidS3Bucket(String),
     #[error("MYDRAWERS_S3_REGION: `{0}` is not a region, e.g. us-east-1 or auto")]
     InvalidS3Region(String),
+    #[error("MYDRAWERS_FILES_QUOTA_GB: `{0}` is not a whole number from 1 to 1000")]
+    InvalidFilesQuota(String),
 }
 
 impl Config {
@@ -136,6 +145,14 @@ impl Config {
             parse_public_url(&read_or("MYDRAWERS_PUBLIC_URL", "http://localhost:8080")?)?;
         let client_ip_header =
             parse_client_ip_header(read("MYDRAWERS_CLIENT_IP_HEADER")?, is_https(&public_url))?;
+        let quota_gb = parse_files_quota(&read_or("MYDRAWERS_FILES_QUOTA_GB", "2")?)?;
+        let s3 = parse_s3(
+            read("MYDRAWERS_S3_ENDPOINT")?,
+            read("MYDRAWERS_S3_BUCKET")?,
+            read("MYDRAWERS_S3_REGION")?,
+            read("MYDRAWERS_S3_ACCESS_KEY_ID")?,
+            read("MYDRAWERS_S3_SECRET_ACCESS_KEY")?,
+        )?;
 
         Ok(Self {
             modules,
@@ -151,13 +168,7 @@ impl Config {
             oauth_dcr: parse_oauth_dcr(read("MYDRAWERS_OAUTH_DCR")?)?,
             // Not trimmed: the container's entrypoint also counts any non-empty value as set.
             litestream: read_exact("LITESTREAM_BUCKET")?.is_some(),
-            s3: parse_s3(
-                read("MYDRAWERS_S3_ENDPOINT")?,
-                read("MYDRAWERS_S3_BUCKET")?,
-                read("MYDRAWERS_S3_REGION")?,
-                read("MYDRAWERS_S3_ACCESS_KEY_ID")?,
-                read("MYDRAWERS_S3_SECRET_ACCESS_KEY")?,
-            )?,
+            s3: s3.map(|s3| StorageConfig { s3, quota_gb }),
         })
     }
 
@@ -305,6 +316,11 @@ fn parse_s3_region(value: String) -> Result<String, ConfigError> {
         true => Ok(value),
         false => Err(ConfigError::InvalidS3Region(value)),
     }
+}
+
+fn parse_files_quota(value: &str) -> Result<i64, ConfigError> {
+    let quota_gb = value.parse().ok().filter(|gb| (1..=1000).contains(gb));
+    quota_gb.ok_or_else(|| ConfigError::InvalidFilesQuota(value.to_owned()))
 }
 
 pub fn is_loopback(host: Option<Host<&str>>) -> bool {

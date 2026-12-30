@@ -6,7 +6,7 @@ use mydrawers::{
         model::{Actor, Drawer, DrawerUpdate, Item, ItemUpdate, ViewSpec, Visibility},
         service,
     },
-    storage::Storage,
+    storage::{Content, Storage},
 };
 
 use super::family::Family;
@@ -62,7 +62,7 @@ pub async fn add(family: &Family, actor: &Actor, drawer_id: &str, new: ItemUpdat
 
 /// How many files a storage in memory has.
 pub fn stored(storage: &Storage) -> usize {
-    let Storage::Memory(files) = storage else {
+    let Content::Memory(files) = &storage.content else {
         panic!("not in memory");
     };
     files.lock().unwrap().len()

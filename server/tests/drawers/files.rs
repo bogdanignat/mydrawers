@@ -7,7 +7,7 @@ use axum::{
 };
 use mydrawers::{
     auth::session,
-    config::S3Config,
+    config::{S3Config, StorageConfig},
     drawers::{
         FileError,
         files::{self, NewFile},
@@ -119,13 +119,14 @@ async fn server(family: &Family, sql: &'static str, status: StatusCode) -> (Stor
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let router = Router::new().fallback(answer);
     tokio::spawn(async { axum::serve(listener, router).await });
-    let config = S3Config {
+    let s3 = S3Config {
         endpoint: endpoint.parse().unwrap(),
         bucket: "bucket".to_owned(),
         region: "us-east-1".to_owned(),
         access_key_id: "id".to_owned(),
         secret_access_key: Secret::new("secret".to_owned()),
     };
+    let config = StorageConfig { s3, quota_gb: 2 };
     (Storage::s3(config).unwrap(), requests)
 }
 
@@ -315,6 +316,43 @@ async fn files_have_limits() {
     let own = drawer(&shelf.family, &shelf.family.member, Private).await;
     shelf.drawer = own.id;
     assert_eq!(shelf.upload_batch(&storage, batch()).await, "ok");
+}
+
+#[tokio::test]
+async fn the_owner_of_the_drawer_has_the_quota_of_the_server() {
+    let shelf = Shelf::new().await;
+    let (db, member) = (shelf.family.db(), &shelf.family.member);
+    let storage = Storage {
+        quota_gb: 3,
+        ..Storage::in_memory()
+    };
+    assert_eq!(shelf.upload(&storage, file("x")).await, "ok");
+
+    // The member adds 7 bytes where the owner has only 6 left.
+    let fill = "UPDATE drawer_files SET size_bytes = 3221225472 - 6";
+    shelf.family.app.execute(fill).await;
+    let (session, drawer) = (shelf.session.as_deref(), &shelf.drawer);
+    let refused = files::upload(
+        db,
+        &storage,
+        member,
+        session,
+        drawer,
+        &shelf.item,
+        file("x"),
+    );
+    assert_eq!(
+        refused.await.unwrap_err().to_string(),
+        "The files in all drawers of a user can have at most 3 GB together."
+    );
+    let batch = || vec![file("x")];
+    assert_eq!(shelf.upload_batch(&storage, batch()).await, "invalid");
+
+    let fill = "UPDATE drawer_files SET size_bytes = 3221225472 - 14";
+    shelf.family.app.execute(fill).await;
+    assert_eq!(shelf.upload(&storage, file("x")).await, "ok");
+    assert_eq!(shelf.upload_batch(&storage, batch()).await, "ok");
+    assert_eq!(shelf.upload(&storage, file("x")).await, "invalid");
 }
 
 #[tokio::test]

@@ -85,7 +85,8 @@ Litestream, so that neither key can reach the other's data.
    `mydrawers-files`.
 
 3. In `wrangler.jsonc`, uncomment `MYDRAWERS_S3_ENDPOINT`, `MYDRAWERS_S3_BUCKET` and `MYDRAWERS_S3_REGION`, and replace
-   `<ACCOUNT_ID>`. The region of R2 is `auto`.
+   `<ACCOUNT_ID>`. The region of R2 is `auto`. To change the [limit](files.md#limits) of 2 GB for each user, also add
+   `"MYDRAWERS_FILES_QUOTA_GB": "5"`, with the quotes.
 
 4. Save the two keys of the new token, then deploy at once: the app does not start with only a part of these values.
 
@@ -118,7 +119,7 @@ Prices from Cloudflare's documentation, December 2026; check the
 - Beyond that, an hour awake costs about 0.01 USD for memory and disk, plus the CPU time actually used. A
   container that never sleeps costs about 7 USD per month on top of the plan, plus CPU.
 - R2 is free up to 10 GB and one million writes per month, which is far more than a personal database needs. Files
-  in drawers count too, up to 2 GB for each user.
+  in drawers count too, up to 2 GB for each user, or the limit that you set.
 
 ## Known limits
 

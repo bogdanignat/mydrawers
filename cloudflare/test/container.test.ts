@@ -89,13 +89,14 @@ test("requests that arrive together share one start", async () => {
 
 test("the storage for files is passed on only if it is set", async () => {
   await get(create(), "/a");
-  assert.ok(!Object.keys(container.env ?? {}).some((name) => name.startsWith("MYDRAWERS_S3_")));
+  assert.ok(!Object.keys(container.env ?? {}).some((name) => /^MYDRAWERS_(S3|FILES)_/.test(name)));
 
-  const names = ["ENDPOINT", "BUCKET", "REGION", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"];
-  const s3 = Object.fromEntries(names.map((name) => [`MYDRAWERS_S3_${name}`, `value of ${name}`]));
+  const s3 = ["ENDPOINT", "BUCKET", "REGION", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"];
+  const names = [...s3.map((name) => `MYDRAWERS_S3_${name}`), "MYDRAWERS_FILES_QUOTA_GB"];
+  const files = Object.fromEntries(names.map((name) => [name, `value of ${name}`]));
   container = new FakeContainer();
-  await get(create({ ...ENV, ...s3 }), "/a");
-  assert.deepEqual({ ...container.env, ...s3 }, container.env);
+  await get(create({ ...ENV, ...files }), "/a");
+  assert.deepEqual({ ...container.env, ...files }, container.env);
 });
 
 test("a request during the stop waits for the exit, then starts again", async () => {

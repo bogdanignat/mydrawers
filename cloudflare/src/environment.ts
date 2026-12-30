@@ -20,6 +20,7 @@ const OPTIONAL = [
   "MYDRAWERS_S3_REGION",
   "MYDRAWERS_S3_ACCESS_KEY_ID",
   "MYDRAWERS_S3_SECRET_ACCESS_KEY",
+  "MYDRAWERS_FILES_QUOTA_GB",
 ] as const;
 
 export type Settings = Record<(typeof REQUIRED)[number], string> &
