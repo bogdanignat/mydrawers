@@ -1,5 +1,7 @@
 //! Notes as HTML that is safe to put in a page, whoever wrote them.
 
+mod as_written;
+
 use std::{
     collections::{HashMap, HashSet},
     fmt,
@@ -61,65 +63,15 @@ pub async fn render_in_background(markdown: String) -> anyhow::Result<SafeHtml> 
     Ok(spawn_blocking(move || render(&markdown)).await?)
 }
 
-/// The notes of an item in a drawer, in the background too. Many were written as plain text, so what
-/// it has and Markdown would change stays as it was: line breaks, `~` and the numbers of a list.
+/// The notes of an item in a drawer, in the background too.
 pub async fn render_item_notes(notes: String) -> anyhow::Result<SafeHtml> {
-    Ok(spawn_blocking(move || sanitized(as_written(&notes))).await?)
+    Ok(spawn_blocking(move || as_written::render(&notes)).await?)
 }
 
 pub fn render(markdown: &str) -> SafeHtml {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     sanitized(Parser::new_ext(markdown, options))
-}
-
-fn as_written(notes: &str) -> impl Iterator<Item = Event<'_>> {
-    // What each open list would give to its next item, if it has numbers.
-    let mut lists = Vec::new();
-    let parser = Parser::new_ext(notes, Options::ENABLE_TABLES).into_offset_iter();
-    parser.flat_map(move |(event, range)| match event {
-        Event::SoftBreak => vec![Event::HardBreak],
-        Event::Html(text) | Event::InlineHtml(text) => html_lines(&text),
-        Event::Start(Tag::List(first)) => {
-            lists.push(first);
-            vec![event]
-        }
-        Event::End(TagEnd::List(_)) => {
-            lists.pop();
-            vec![event]
-        }
-        Event::Start(Tag::Item) => {
-            let Some(Some(next)) = lists.last_mut() else {
-                return vec![event];
-            };
-            let number = leading_number(&notes[range]).unwrap_or(*next);
-            let expected = std::mem::replace(next, number + 1);
-            if number == expected {
-                return vec![event];
-            }
-            // Markdown counts from the first item, so another number needs another list.
-            let restart = Event::Start(Tag::List(Some(number)));
-            vec![Event::End(TagEnd::List(true)), restart, event]
-        }
-        _ => vec![event],
-    })
-}
-
-/// HTML is shown as text, so its lines are kept like the others.
-fn html_lines(html: &str) -> Vec<Event<'static>> {
-    let lines = html.split_inclusive('\n').flat_map(|line| {
-        let end = line.ends_with('\n').then_some(Event::HardBreak);
-        let text = line.trim_end_matches('\n').to_owned();
-        [Some(Event::Html(text.into())), end]
-    });
-    lines.flatten().collect()
-}
-
-/// Of an item in a list, such as 15 for `15. text`.
-fn leading_number(item: &str) -> Option<u64> {
-    let item = item.trim_start();
-    let end = item.find(|c: char| !c.is_ascii_digit())?;
-    item[..end].parse().ok()
 }
 
 fn sanitized<'a>(events: impl Iterator<Item = Event<'a>>) -> SafeHtml {
@@ -210,34 +162,6 @@ mod tests {
             ),
         ] {
             assert_eq!(html(markdown), expected, "{markdown}");
-        }
-    }
-
-    #[test]
-    fn notes_of_items_keep_what_plain_text_has() {
-        for (notes, expected) in [
-            ("One\nTwo", "<p>One<br>\nTwo</p>\n"),
-            (
-                "~250 ml, then ~300 ml, ~~all~~",
-                "<p>~250 ml, then ~300 ml, ~~all~~</p>\n",
-            ),
-            ("- [x] done", "<ul>\n<li>[x] done</li>\n</ul>\n"),
-            (
-                "2 * 3 < 7 & a_b_c > 1",
-                "<p>2 * 3 &lt; 7 &amp; a_b_c &gt; 1</p>\n",
-            ),
-            (
-                "15. a\n16. b\n18. c",
-                "<ol start=\"15\">\n<li>a</li>\n<li>b</li>\n</ol>\n\
-                 <ol start=\"18\">\n<li>c</li>\n</ol>\n",
-            ),
-            (
-                "<div onclick=x>\n<script>x</script>\nend",
-                "&lt;div onclick=x&gt;<br>\n&lt;script&gt;x&lt;/script&gt;<br>\nend",
-            ),
-        ] {
-            let html = sanitized(as_written(notes)).to_string();
-            assert_eq!(html, expected, "{notes}");
         }
     }
 

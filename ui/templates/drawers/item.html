@@ -2,6 +2,8 @@
 
 {% block title %}{{ item.content.title }} · mydrawers{% endblock %}
 
+{% block width %}{% if history.is_some() %}max-w-5xl{% else %}max-w-3xl{% endif %}{% endblock %}
+
 {% block content %}
 <article class="space-y-6">
   <header class="space-y-3 border-b border-line pb-5">

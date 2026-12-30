@@ -82,7 +82,7 @@ What the AI can do:
 | `drawer_people_list` | See with whom a drawer can be shared. |
 | `drawer_files_add` | Add a file [attached in a chat with ChatGPT](docs/files.md#files-attached-in-chatgpt) to an item. |
 | `drawer_files_upload_link` | Get a link with which the app can add [a file](docs/files.md#files-from-an-ai-app) to an item. |
-| `drawers_trash`, `drawer_items_trash` | Move a drawer or an item to the trash. No tool can delete one forever. |
+| `drawers_trash`, `drawer_items_trash` | Move a drawer, or up to 100 of its items at once, to the trash. No tool can delete one forever. |
 | `drawers_trash_list`, `drawers_restore`, `drawer_items_restore` | See what is in the trash of your own drawers and bring it back. |
 | `drawer_series_list`, `drawer_values_query` | Read the numbers that items have over time, such as the odometer of a car, for example for a chart. |
 | `drawer_values_save` | Save such numbers, and replace those of the same time. |
