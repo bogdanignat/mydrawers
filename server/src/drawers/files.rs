@@ -4,11 +4,11 @@ pub mod links;
 mod upload;
 mod via;
 
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use anyhow::{Context, ensure};
 use sqlx::SqlitePool;
-use tokio::time::timeout;
+use tokio::{sync::Semaphore, time::timeout};
 
 use super::{
     Error, FileError, Result, access,
@@ -24,11 +24,18 @@ pub use upload::{NewFile, upload, upload_to_new_items};
 pub use via::Via;
 
 const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
+/// Of the files from apps, each in memory until it is stored.
+const MAX_AT_ONCE: usize = 4;
 /// No upload takes so many seconds.
 const ABANDONED_AFTER: i64 = 60 * 60;
 const SWEEP_LIMIT: u32 = 20;
 /// How long a request may wait for `sweep_all`.
 const BRIEF_SWEEP: Duration = Duration::from_secs(5);
+
+/// One for the whole server, however the files come: they are all in the same memory.
+pub fn slots_for_apps() -> Arc<Semaphore> {
+    Arc::new(Semaphore::new(MAX_AT_ONCE))
+}
 
 /// The file, if the actor may see its drawer.
 pub async fn find(db: &SqlitePool, actor: &Actor, id: &str) -> Result<DrawerFile> {

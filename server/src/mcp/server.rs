@@ -16,15 +16,28 @@ use rmcp::{
 };
 use serde_json::json;
 use sqlx::SqlitePool;
+use tokio::sync::Semaphore;
 
 use super::{
     caller::{Caller, CallerSource},
     events, instructions, note_view, resources,
     tools::{self, ToolAccess},
 };
-use crate::{config::Module, outbound::webhook::Post, storage::Storage};
+use crate::{
+    config::Module,
+    outbound::{download::Download, webhook::Post},
+    storage::Storage,
+};
 
 static TOOLS: LazyLock<[(ToolAccess, ToolRouter<Server>); 5]> = LazyLock::new(tools::by_module);
+
+/// The files attached in a chat.
+#[derive(Clone)]
+pub struct Downloads {
+    pub download: Download,
+    /// Shared with `PUT /uploads`.
+    pub slots: Arc<Semaphore>,
+}
 
 #[derive(Clone)]
 pub struct Server {
@@ -35,6 +48,7 @@ pub struct Server {
     callers: CallerSource,
     /// The content of files, only if a storage is configured.
     pub(super) storage: Option<Storage>,
+    pub(super) downloads: Downloads,
     /// Sends the events. They are not supported without it.
     post: Option<Post>,
 }
@@ -47,6 +61,7 @@ impl Server {
         modules: &[Module],
         callers: CallerSource,
         storage: Option<Storage>,
+        downloads: Downloads,
         post: Option<Post>,
     ) -> Self {
         Self {
@@ -55,6 +70,7 @@ impl Server {
             modules: modules.into(),
             callers,
             storage,
+            downloads,
             // All events are about tasks.
             post: post.filter(|_| modules.contains(&Module::Tasks)),
         }

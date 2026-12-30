@@ -38,9 +38,9 @@ fn file(name: &str) -> NewFile {
     NewFile::new(name, "content".into())
 }
 
-fn outcome(result: Result<(), FileError>) -> &'static str {
+fn outcome<T>(result: Result<T, FileError>) -> &'static str {
     match result {
-        Ok(()) => "ok",
+        Ok(_) => "ok",
         Err(FileError::StorageUnavailable) => "unavailable",
         Err(FileError::TooLarge) => "too large",
         Err(FileError::Other(error)) => refusal(error),

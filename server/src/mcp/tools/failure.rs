@@ -4,7 +4,10 @@ use rmcp::{
     model::{CallToolResponse, CallToolResult, ContentBlock},
 };
 
-use crate::{drawers, memory, notes, tasks};
+use crate::{
+    drawers::{self, FileError},
+    memory, notes, tasks,
+};
 
 /// An error that the model sees and can act on: what happened, then what to do about it.
 pub struct Failure(String);
@@ -38,6 +41,21 @@ impl From<tasks::Error> for Failure {
 impl From<drawers::Error> for Failure {
     fn from(error: drawers::Error) -> Self {
         let advice = drawers_advice(&error);
+        Self(format!("{error}{advice}"))
+    }
+}
+
+impl From<FileError> for Failure {
+    fn from(error: FileError) -> Self {
+        let advice = match error {
+            // Unlike for the other tools, it is not about what only an owner may do.
+            FileError::Other(drawers::Error::Forbidden) => {
+                " The app may no longer add files for this user, who has to connect it again."
+            }
+            FileError::Other(error) => return error.into(),
+            FileError::StorageUnavailable => " Nothing was added: try again later.",
+            FileError::TooLarge => " Nothing was added.",
+        };
         Self(format!("{error}{advice}"))
     }
 }

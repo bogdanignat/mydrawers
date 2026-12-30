@@ -8,6 +8,7 @@ mod changes;
 mod comments;
 mod comments_tools;
 mod files;
+mod files_add;
 mod members;
 mod tools;
 mod trash;

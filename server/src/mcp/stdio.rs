@@ -3,8 +3,13 @@
 use anyhow::{Context, ensure};
 use rmcp::{ServiceExt, service::ServerInitializeError, transport::stdio_pipes};
 
-use super::{caller::CallerSource, server::Server};
-use crate::{auth::mcp_token, config::Config, db, storage::Storage};
+use super::{
+    caller::CallerSource,
+    server::{Downloads, Server},
+};
+use crate::{
+    auth::mcp_token, config::Config, db, drawers::files, outbound::download, storage::Storage,
+};
 
 /// Returns when the client closes stdin.
 pub async fn run(config: Config) -> anyhow::Result<()> {
@@ -28,6 +33,10 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         &config.modules,
         callers,
         storage,
+        Downloads {
+            download: download::from_internet(),
+            slots: files::slots_for_apps(),
+        },
         None,
     );
     match server.serve(stdio_pipes()).await {

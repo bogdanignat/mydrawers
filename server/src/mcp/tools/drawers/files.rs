@@ -13,6 +13,7 @@ use crate::{
         server::Server,
         tools::{Failure, summary::iso_date},
     },
+    storage::Storage,
 };
 
 #[derive(Deserialize, JsonSchema)]
@@ -65,11 +66,7 @@ impl Server {
         Extension(caller): Extension<Caller>,
         Parameters(input): Parameters<NewLink>,
     ) -> Result<Json<CreatedLink>, Failure> {
-        if self.storage.is_none() {
-            let message =
-                "This server has no storage for files, so no file can be added to an item.";
-            return Err(Error::Invalid(message.to_owned()).into());
-        }
+        self.file_storage()?;
         let (token, expires_at) = links::create(
             &self.db,
             &caller.actor,
@@ -90,5 +87,14 @@ impl Server {
             authorization: format!("Bearer {}", token.expose()),
             expires_at: iso_date(expires_at),
         }))
+    }
+}
+
+impl Server {
+    /// Refused if the server has none.
+    pub(super) fn file_storage(&self) -> Result<&Storage, Error> {
+        let message = "This server has no storage for files, so no file can be added to an item.";
+        let storage = self.storage.as_ref();
+        storage.ok_or_else(|| Error::Invalid(message.to_owned()))
     }
 }

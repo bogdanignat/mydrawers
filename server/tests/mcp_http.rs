@@ -56,6 +56,7 @@ async fn clients_that_initialize_are_served_without_a_session() {
         "notes_search",
         "shown as drawers inside Notes",
         "lists_list",
+        "drawer_files_add",
         "drawer_files_upload_link",
         "memory_list",
         "can be missing",

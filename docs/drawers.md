@@ -153,6 +153,7 @@ Then add the books themselves, if your server has a [storage for files](files.md
 | `drawers_trash_list` | See what is in the trash of your own drawers. |
 | `drawer_items_list`, `drawer_items_read` | Search the items, also by date, and read one with its notes, the names of its files and its newest 10 comments. |
 | `drawer_items_create`, `drawer_items_update` | Add up to 50 items at once, all or none, and change one. |
+| `drawer_files_add` | Add a file [attached in a chat with ChatGPT](files.md#files-attached-in-chatgpt) to an item. |
 | `drawer_files_upload_link` | Get a link with which the app can [add a file](files.md#files-from-an-ai-app) to an item. |
 | `drawer_items_trash`, `drawer_items_restore` | Move an item to the trash, with its files, or bring back one from your own drawers. |
 | `drawer_series_list`, `drawer_values_query` | See which numbers a drawer has over time, and read them, for example for a chart. |

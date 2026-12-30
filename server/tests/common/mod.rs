@@ -27,8 +27,9 @@ use mydrawers::{
     auth::{extract::AdminUser, invite, password},
     config::Config,
     db,
+    drawers::files,
     oauth::fetch::FetchError,
-    outbound::Failure,
+    outbound::{Failure, download::DownloadError},
     repo::users::{self, Role, User},
 };
 use tempfile::TempDir;
@@ -72,6 +73,8 @@ impl TestApp {
                 // No test depends on the internet.
                 fetch_document: Arc::new(|_| Box::pin(async { Err(FetchError::Unavailable) })),
                 post_webhook: Arc::new(|_| Box::pin(async { Err(Failure::Unreachable) })),
+                download_file: Arc::new(|_| Box::pin(async { Err(DownloadError::Unavailable) })),
+                upload_slots: files::slots_for_apps(),
                 storage: None,
             },
             user_id: String::new(),

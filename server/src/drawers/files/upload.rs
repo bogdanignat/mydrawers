@@ -10,7 +10,7 @@ use crate::{
     db::now,
     drawers::{
         Error, FileError, Result, access, image_type, invalid, items,
-        model::{Actor, ItemUpdate},
+        model::{Actor, DrawerFile, ItemUpdate},
         repository::{files, items as item_rows},
     },
     storage::Storage,
@@ -62,7 +62,7 @@ pub fn file_name(raw_name: &str) -> String {
     }
 }
 
-/// Refused if `via` has ended, also while the file is stored.
+/// Returns the added file. Refused if `via` has ended, also while the file is stored.
 pub async fn upload(
     db: &SqlitePool,
     storage: &Storage,
@@ -71,7 +71,7 @@ pub async fn upload(
     drawer_id: &str,
     item_id: &str,
     file: NewFile,
-) -> Result<(), FileError> {
+) -> Result<DrawerFile, FileError> {
     file.check_size()?;
     sweep(db, storage).await;
     store(db, storage, actor, via, drawer_id, item_id, file).await
@@ -121,7 +121,7 @@ async fn store(
     drawer_id: &str,
     item_id: &str,
     file: NewFile,
-) -> Result<(), FileError> {
+) -> Result<DrawerFile, FileError> {
     let id = reserve(db, storage.quota_gb, actor, via, drawer_id, item_id, &file).await?;
     let stored = storage.put(&key(&id), file.content.into()).await;
     stored.map_err(unavailable)?;
@@ -187,12 +187,14 @@ async fn confirm(
     drawer_id: &str,
     item_id: &str,
     id: &str,
-) -> Result<()> {
+) -> Result<DrawerFile> {
     let (mut tx, actor) = begin(db, actor, via).await?;
     access::find_item_in(&mut *tx, &actor, drawer_id, item_id).await?;
     if !files::mark_stored(&mut *tx, id).await? {
         return Err(Error::NotFound("file"));
     }
+    let file = files::find(&mut *tx, &actor.user.id, id).await?;
+    let file = file.ok_or(Error::NotFound("file"))?;
     tx.commit().await?;
-    Ok(())
+    Ok(file)
 }

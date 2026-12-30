@@ -36,9 +36,10 @@ const READ_TOOLS: [&str; 9] = [
     "drawers_read",
     "drawers_trash_list",
 ];
-const WRITE_TOOLS: [&str; 13] = [
+const WRITE_TOOLS: [&str; 14] = [
     "drawer_comments_add",
     "drawer_comments_delete",
+    "drawer_files_add",
     "drawer_files_upload_link",
     "drawer_items_create",
     "drawer_items_restore",

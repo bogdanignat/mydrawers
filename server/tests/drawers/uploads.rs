@@ -42,13 +42,13 @@ const TOOL: &str = "drawer_files_upload_link";
 const LINKS: &str = "SELECT COUNT(*) FROM drawer_upload_links";
 
 #[derive(Debug, Clone, Copy)]
-enum Kind {
+pub enum Kind {
     OAuth,
     Personal,
 }
 
 /// The token of an app that the member has connected.
-async fn connect(shelf: &Shelf, kind: Kind) -> String {
+pub async fn connect(shelf: &Shelf, kind: Kind) -> String {
     let (db, user_id, scopes) = (
         shelf.family.db(),
         &shelf.family.member.user.id,
@@ -72,7 +72,7 @@ async fn connect(shelf: &Shelf, kind: Kind) -> String {
     "mda_app".to_owned()
 }
 
-async fn shelf_with(storage: &Storage) -> Shelf {
+pub async fn shelf_with(storage: &Storage) -> Shelf {
     let mut shelf = Shelf::new().await;
     shelf.family.app.state.storage = Some(storage.clone());
     shelf
@@ -86,7 +86,7 @@ fn arguments(shelf: &Shelf, size: usize) -> Value {
 }
 
 /// The `Authorization` of a new link.
-async fn link(shelf: &Shelf, token: &str, size: usize) -> String {
+pub async fn link(shelf: &Shelf, token: &str, size: usize) -> String {
     let client = Client::with_token(&shelf.family.app, token);
     let link = client.ok(TOOL, arguments(shelf, size)).await;
     link["authorization"].as_str().unwrap().to_owned()
@@ -101,7 +101,7 @@ async fn send(app: &TestApp, headers: &[(&str, &str)], content: &[u8]) -> Respon
         .await
 }
 
-async fn put(shelf: &Shelf, authorization: &str, content: &[u8]) -> StatusCode {
+pub async fn put(shelf: &Shelf, authorization: &str, content: &[u8]) -> StatusCode {
     let headers = [("authorization", authorization)];
     send(&shelf.family.app, &headers, content).await.status()
 }

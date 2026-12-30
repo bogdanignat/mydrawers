@@ -62,8 +62,10 @@ Never write HTML or styles: choose in `view_spec` a layout, a color (any `#rrggb
 that the items have. \
 `shelf` is for books and other things with covers, `gallery` for pictures, `table` for comparing \
 values in columns, `list` for anything simple.\n\
-To add a file (picture, PDF, EPUB) to an item, get a link with drawer_files_upload_link and send the \
-file to it, if you can run a command or send an HTTP request; then confirm with drawer_items_read. \
+To add a file (picture, PDF, EPUB) that the user has attached in the chat to an item, use \
+drawer_files_add, only if the app fills in `file` by itself, as ChatGPT does. In other apps, get a link \
+with drawer_files_upload_link and send the file to it, if you can run a command or send an HTTP request; \
+then confirm with drawer_items_read. \
 Otherwise give the user the `web_url` of the item, where he can upload the file himself. \
 Never try to send the bytes of a file through these tools.\n\
 Drawers are private unless they are shared, with every user of this server (`shared`) or only with \

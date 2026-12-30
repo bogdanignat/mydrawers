@@ -32,12 +32,13 @@ use axum::{
     routing::{get, post},
 };
 use sqlx::SqlitePool;
+use tokio::sync::Semaphore;
 
 use auth::{csrf, google::provider::Provider};
 use config::{Config, Module};
 use error::AppError;
 use oauth::fetch::Fetch;
-use outbound::webhook::Post;
+use outbound::{download::Download, webhook::Post};
 use storage::Storage;
 
 const FORM_LIMIT: usize = 16 * 1024;
@@ -50,6 +51,10 @@ pub struct AppState {
     pub fetch_document: Fetch,
     /// Sends the events of MCP.
     pub post_webhook: Post,
+    /// Downloads the files attached in a chat.
+    pub download_file: Download,
+    /// From `files::slots_for_apps`.
+    pub upload_slots: Arc<Semaphore>,
     /// The content of files, only if a storage is configured.
     pub storage: Option<Storage>,
 }

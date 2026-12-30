@@ -50,7 +50,7 @@ Use your own words. Some examples:
 
 [Your own drawers](drawers.md) explains the layouts and who sees what. Pictures, books and PDFs are added by you, in the
 web app, or by an app that [can send files itself](files.md#files-from-an-ai-app), if your server has a
-[storage for files](files.md).
+[storage for files](files.md). In ChatGPT, attach the file in the chat and say to which item it goes.
 
 You can also check things off by hand in mydrawers. **To-dos** has your lists of tasks and **Lists** has your
 checklists, such as shopping; a checklist with everything checked off moves to **Done**. In a shared list,

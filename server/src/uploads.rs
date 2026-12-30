@@ -1,10 +1,10 @@
 //! `PUT /uploads`: a file from an app, with a link from the tool `drawer_files_upload_link`. Only the
 //! token in the header counts, never a cookie.
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use axum::{
-    Extension, Router,
+    Router,
     extract::{Request, State},
     http::{
         HeaderMap, StatusCode,
@@ -14,7 +14,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::put,
 };
-use tokio::sync::Semaphore;
 
 use crate::{
     AppState,
@@ -29,23 +28,16 @@ use crate::{
 };
 
 const BODY_TIMEOUT: Duration = Duration::from_secs(120);
-/// Each file is in memory, at most 25 MB, until it is stored.
-const MAX_AT_ONCE: usize = 4;
 const RETRY_AFTER_SECS: &str = "10";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/uploads", put(add))
-        .route_layer(Extension(Arc::new(Semaphore::new(MAX_AT_ONCE))))
         .route_layer(middleware::map_response(security::forbid_storing))
 }
 
 /// The body is read only after everything else was checked, and `files::upload` checks it again.
-async fn add(
-    State(state): State<AppState>,
-    Extension(slots): Extension<Arc<Semaphore>>,
-    request: Request,
-) -> Result<Response, PlainError> {
+async fn add(State(state): State<AppState>, request: Request) -> Result<Response, PlainError> {
     let (parts, body) = request.into_parts();
     let link = match only_token(&parts.headers) {
         Some(token) => links::find(&state.db, token).await.map_err(explain)?,
@@ -55,7 +47,7 @@ async fn add(
         return Ok(unauthorized());
     };
     // Between the two steps, so that a stranger takes no slot and a refusal does not use the link up.
-    let Ok(_slot) = slots.try_acquire() else {
+    let Ok(_slot) = state.upload_slots.try_acquire() else {
         return Ok(busy());
     };
     let Some(ticket) = link.redeem(&state.db).await.map_err(explain)? else {

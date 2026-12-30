@@ -9,8 +9,9 @@ Without a storage for them, drawers work the same, only without uploads and down
   Its name, its size and the item it belongs to are in the database.
 - In the web app, files are added with **Add files** in a drawer, where each file becomes an item, or with **Upload** on
   the page of an item. They are downloaded only there.
-- An AI app that can run commands or send HTTP requests can also [add a file](#files-from-an-ai-app) to an item. The
-  others give you the page where you can upload it.
+- ChatGPT can add [a file that you attach in the chat](#files-attached-in-chatgpt) to an item. An AI app that can run
+  commands or send HTTP requests can [send a file itself](#files-from-an-ai-app). The others give you the page where you
+  can upload it.
 - An AI app sees only the name and the size of a file, and a link that works in a browser where you are signed in. It
   cannot read what is in the file, or delete one.
 - The files of an item or a drawer in the [trash](drawers.md#trash) cannot be seen or downloaded, but stay in the bucket
@@ -74,6 +75,21 @@ curl --fail-with-body --header "Authorization: $UPLOAD_AUTHORIZATION" \
 - A user can have at most 20 links that are not used and have not expired.
 
 The app must be able to reach the address of your server from where its commands run.
+
+## Files attached in ChatGPT
+
+Attach a file in the chat and say to which item it goes: "Add this warranty to the vacuum cleaner." ChatGPT calls the
+tool `drawer_files_add` with a temporary link to the file, and your server downloads it from there.
+
+- Only links of OpenAI are accepted: `https`, on `oaiusercontent.com` or a subdomain of it. If OpenAI starts to use
+  another host, the file is refused and the log of the server has the name of that host, never the whole link.
+- The download has to end within 60 seconds. It counts as one of the 4 files that the server receives from apps at the
+  same time.
+- After the download, the server checks again that the app is still connected and may write in drawers, and that you
+  still see the item. The [limits](#limits) are the same as in the web app. An empty file is refused.
+- Adding the same file twice makes two files. Delete the one that is too many on the page of the item.
+
+The server must be able to reach the internet.
 
 ## Limits
 

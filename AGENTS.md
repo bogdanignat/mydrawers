@@ -98,7 +98,8 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
   same module; an empty list gives no access. An app never gets more than it asked for.
 - OAuth clients are never trusted: only an approval on the consent page gives access, a request that is
   not valid gets a page and never a redirect. Every request to an address from a client goes through
-  `outbound`: documents with `oauth::fetch`, webhooks with `outbound::webhook`.
+  `outbound`: documents with `oauth::fetch`, webhooks with `outbound::webhook`, files attached in a chat with
+  `outbound::download`, which accepts only links of OpenAI. Such a link never goes to the log or into an error.
 - Modules stay small, under about 200 lines, with one responsibility.
 - UI texts, code, comments and docs are in English.
 - Dependencies: add only what is used, prefer releases older than 7 days, commit `Cargo.lock`.

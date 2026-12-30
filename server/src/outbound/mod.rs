@@ -2,6 +2,7 @@
 //! so all of them go through here.
 
 mod address;
+pub mod download;
 pub mod webhook;
 
 use std::{net::SocketAddr, time::Duration};
