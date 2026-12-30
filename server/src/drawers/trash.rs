@@ -2,12 +2,14 @@
 //! deletes it for good; for everyone else, also for an admin, it does not exist. Nothing leaves the
 //! trash by itself, and what is there still counts for the limits.
 
+use std::collections::HashSet;
+
 use sqlx::SqlitePool;
 
 use super::{
     Result,
     access::{self, Operation},
-    invalid,
+    at, invalid,
     model::{Actor, Trash},
     repository::{drawers, items, members, trash},
 };
@@ -15,6 +17,7 @@ use crate::{actor::begin_write, notes::cursor::Cursor};
 
 const DEFAULT_ITEMS: u32 = 30;
 const MAX_ITEMS: u32 = 100;
+const MAX_BATCH: usize = 100;
 
 /// What the actor can restore: on the first page his drawers, then the items of his other drawers, at
 /// most `limit` on a page.
@@ -56,12 +59,29 @@ pub async fn put_drawer(db: &SqlitePool, actor: &Actor, id: &str) -> Result<()> 
     Ok(())
 }
 
-pub async fn put_item(db: &SqlitePool, actor: &Actor, id: &str) -> Result<()> {
+/// All or none. Returns how many were moved: an id that is sent twice counts once.
+pub async fn put_items(
+    db: &SqlitePool,
+    actor: &Actor,
+    drawer_id: &str,
+    ids: &[String],
+) -> Result<usize> {
+    if !(1..=MAX_BATCH).contains(&ids.len()) {
+        return Err(invalid("Send between 1 and 100 items at once."));
+    }
     let (mut tx, actor) = begin_write(db, actor).await?;
-    access::find_item(&mut *tx, &actor, id).await?;
-    trash::put_item(&mut *tx, &actor, id).await?;
+    access::find_drawer(&mut *tx, &actor, drawer_id).await?;
+    let mut moved = HashSet::new();
+    for (index, id) in ids.iter().enumerate() {
+        if !moved.insert(id) {
+            continue;
+        }
+        let item = access::find_item_in(&mut *tx, &actor, drawer_id, id).await;
+        item.map_err(|error| at("item_ids", index, error))?;
+        trash::put_item(&mut *tx, &actor, id).await?;
+    }
     tx.commit().await?;
-    Ok(())
+    Ok(moved.len())
 }
 
 /// It comes back private and without chosen members, so that it is not shared again by mistake. The items

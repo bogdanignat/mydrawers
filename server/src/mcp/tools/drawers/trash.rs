@@ -91,6 +91,22 @@ struct Moved {
     message: &'static str,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TrashItems {
+    drawer_id: String,
+    /// Ids from drawer_items_list, all of this drawer.
+    #[schemars(length(min = 1, max = 100))]
+    item_ids: Vec<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MovedItems {
+    /// How many items were moved. An id that was sent twice counts once.
+    moved: usize,
+    message: &'static str,
+}
+
 #[tool_router(router = drawer_trash_tools, vis = "pub(super)")]
 impl Server {
     /// List what is in the trash from the user's own drawers: whole drawers and single items, the last
@@ -165,10 +181,11 @@ impl Server {
         Ok(Json(Moved { id, message }))
     }
 
-    /// Move an item to the trash, with its files. The owner of the drawer can restore it. Only when the
-    /// user asks for it.
+    /// Move items of a drawer to the trash, with their files. Send all of them in one call, up to 100:
+    /// either all are moved or none. The owner of the drawer can restore them. Only when the user asks
+    /// for it.
     #[tool(
-        title = "Move an item to the trash",
+        title = "Move items to the trash",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -179,16 +196,14 @@ impl Server {
     async fn drawer_items_trash(
         &self,
         Extension(caller): Extension<Caller>,
-        Parameters(input): Parameters<ItemId>,
-    ) -> Result<Json<Moved>, Failure> {
-        let (_, item) = self.drawer_item(&caller.actor, &input).await?;
-        trash::put_item(&self.db, &caller.actor, &item.id).await?;
-        let message = "The item is in the trash. The owner of the drawer can restore it with \
-                       drawer_items_restore or in the web app; only there can he delete it forever.";
-        Ok(Json(Moved {
-            id: item.id,
-            message,
-        }))
+        Parameters(input): Parameters<TrashItems>,
+    ) -> Result<Json<MovedItems>, Failure> {
+        let (actor, ids) = (&caller.actor, &input.item_ids);
+        let moved = trash::put_items(&self.db, actor, &input.drawer_id, ids).await?;
+        let message = "The items are in the trash. The owner of the drawer can restore them one by one \
+                       with drawer_items_restore or in the web app; only there can he delete them \
+                       forever.";
+        Ok(Json(MovedItems { moved, message }))
     }
 
     /// Bring back an item from the trash of the user's own drawers, with its files. If its drawer is
