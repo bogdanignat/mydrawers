@@ -98,6 +98,27 @@ pub async fn newest_of_item(
     .await
 }
 
+/// The newest times at which an item has values, the newest first.
+pub async fn moments_of_item(
+    db: impl SqliteExecutor<'_>,
+    drawer_id: &str,
+    item_id: &str,
+    limit: u32,
+) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT drawer_values.measured_at FROM drawer_values
+         JOIN drawer_items ON drawer_items.id = drawer_values.item_id
+         WHERE drawer_values.drawer_id = ? AND drawer_values.item_id = ?
+           AND drawer_items.trashed_at IS NULL
+         ORDER BY drawer_values.measured_at DESC LIMIT ?",
+    )
+    .bind(drawer_id)
+    .bind(item_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
 /// Replaces the one of the same series, item and time, which keeps its id. Returns whether there was none.
 pub async fn upsert(
     db: impl SqliteExecutor<'_>,

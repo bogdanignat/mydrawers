@@ -2,7 +2,11 @@ use askama::Template;
 use axum::{extract::State, response::Response};
 use sqlx::SqlitePool;
 
-use super::{Segments, Shell, WebActor, address, due, render};
+use super::{
+    Segments, Shell, WebActor, address, due,
+    history::{History, history},
+    render,
+};
 use crate::{
     AppState,
     drawers::{
@@ -12,6 +16,7 @@ use crate::{
         values::{self, model::NewestValue},
     },
     error::AppError,
+    markdown::{self, SafeHtml},
 };
 
 /// How many comments are on the page.
@@ -26,16 +31,19 @@ pub struct Draft {
 
 #[derive(Template)]
 #[template(path = "drawers/item.html")]
-struct ItemPage {
+struct ItemPage<'a> {
     shell: Shell,
     drawer: Drawer,
     item: Item,
+    notes: SafeHtml,
     due: Option<String>,
     files: Vec<DrawerFile>,
     /// Files can be added.
     has_storage: bool,
     /// One for each series.
-    values: Vec<NewestValue>,
+    values: &'a [NewestValue],
+    /// Shown instead of `values` if they are from different times.
+    history: Option<History<'a>>,
     comments: CommentPage,
     draft: Draft,
 }
@@ -63,12 +71,15 @@ pub async fn page(
     // Typing in the search field must not replace a comment that is not sent yet.
     shell.live_search = false;
     let newest = Some(NEWEST_COMMENTS);
+    let values = values::latest::of_item(db, actor, drawer_id, &item.id).await?;
     render(&ItemPage {
         shell,
+        notes: markdown::render_item_notes(item.content.notes.clone()).await?,
         due: due(&drawer.view_spec, &item),
         files: files::list_for_item(db, actor, &item.id).await?,
         has_storage: state.storage.is_some(),
-        values: values::latest::of_item(db, actor, drawer_id, &item.id).await?,
+        values: &values.newest,
+        history: history(&values),
         comments: comments::list(db, actor, drawer_id, &item.id, None, newest).await?,
         draft,
         drawer,

@@ -96,30 +96,138 @@ async fn only_the_newest_values_are_shown() {
     assert!(page.contains("5 Jan 2026, 00:40<") && !page.contains("5 Jan 2026, 00:39<"));
 }
 
+/// The text of each cell in the first table of the page.
+fn table(page: &str) -> Vec<Vec<String>> {
+    let (_, table) = page.split_once("<table").unwrap();
+    let (table, _) = table.split_once("</table>").unwrap();
+    let text = |cell: &str| {
+        let texts = cell.split('<').filter_map(|tag| tag.split_once('>'));
+        let text: String = texts.map(|(_, text)| text).collect();
+        text.trim().to_owned()
+    };
+    let rows = table.split("<tr").skip(1).map(|row| {
+        let cells = row.split("<t").filter(|tag| tag.starts_with(['h', 'd']));
+        cells.map(text).collect()
+    });
+    rows.collect()
+}
+
 #[tokio::test]
-async fn an_item_shows_its_newest_value_of_each_series() {
+async fn an_item_shows_its_values_over_time() {
+    let site = Site::new().await;
+    let (drawer, car) = books(&site, Shared, "list").await;
+    let van = add(&site.family, &site.family.owner, &drawer.id, titled("Van")).await;
+    let fuel = NewValue {
+        key: "fuel".to_owned(),
+        unit: "l".to_owned(),
+        high: Some(8.0),
+        ..km("2026-01-08T07:30", 9.0)
+    };
+    let tires = |day, value, note: Option<&str>| NewValue {
+        key: "tires".to_owned(),
+        unit: "bar".to_owned(),
+        low: Some(2.0),
+        high: Some(3.0),
+        note: note.map(str::to_owned),
+        ..km(day, value)
+    };
+    let odometer = [
+        km("2026-01-05", 100.0),
+        km("2026-01-06", 200.0),
+        km("2026-01-08T07:30", 400.0),
+    ];
+    let tires = vec![
+        tires("2026-01-06", 1.5, Some("Before the trip")),
+        tires("2026-01-07", 2.5, None),
+    ];
+    save(&site, &drawer.id, &car.id, "Tires", tires).await;
+    save(&site, &drawer.id, &car.id, "Odometer", odometer.to_vec()).await;
+    save(&site, &drawer.id, &car.id, "Fuel", vec![fuel]).await;
+    let other = vec![km("2026-01-07", 777.0), km("2026-01-09", 888.0)];
+    save(&site, &drawer.id, &van.id, "Odometer", other).await;
+
+    let path = format!("/drawers/{}/items/{}", drawer.id, car.id);
+    let page = site.page(&path, &site.member).await;
+    let days = [
+        "8 Jan 2026, 07:30",
+        "7 Jan 2026",
+        "6 Jan 2026",
+        "5 Jan 2026",
+    ];
+    assert_eq!(
+        table(&page),
+        [
+            ["Name", "Normal", days[0], days[1], days[2], days[3]],
+            ["Fuel l", "up to 8", "9 above", "", "", ""],
+            ["Odometer km", "", "400", "", "200", "100"],
+            ["Tires bar", "2 to 3", "", "2.5", "1.5 below *", ""],
+        ]
+    );
+    assert!(page.contains("A value with * has a note.") && !page.contains("Before the trip"));
+    assert!(!page.contains("Only the newest"));
+    let values = format!("href=\"/drawers/{}/values?key=", drawer.id);
+    let filtered = format!("{values}odometer&#38;item={}\"", car.id);
+    assert!(page.contains(&filtered) && page.contains(&format!("{values}fuel\"")));
+}
+
+#[tokio::test]
+async fn only_the_newest_times_of_an_item_are_shown() {
+    let site = Site::new().await;
+    let (drawer, item) = books(&site, Shared, "list").await;
+    let fuel = NewValue {
+        key: "fuel".to_owned(),
+        note: Some("Too old to be shown".to_owned()),
+        ..km("2026-01-01", 9.0)
+    };
+    save(&site, &drawer.id, &item.id, "Fuel", vec![fuel]).await;
+    let days = (2..=13).map(|day| km(&format!("2026-01-{day:02}"), f64::from(day)));
+    save(&site, &drawer.id, &item.id, "Odometer", days.collect()).await;
+
+    let path = format!("/drawers/{}/items/{}", drawer.id, item.id);
+    let page = site.page(&path, &site.member).await;
+    let rows = table(&page);
+    let [head, fuel, odometer] = &rows[..] else {
+        panic!("{rows:?}")
+    };
+    assert_eq!(
+        (head.len(), &*head[2], &*head[13]),
+        (14, "13 Jan 2026", "2 Jan 2026")
+    );
+    assert_eq!(fuel[0], "Fuel km");
+    assert!(
+        fuel.len() == 14 && fuel[1..].iter().all(String::is_empty),
+        "{fuel:?}"
+    );
+    assert_eq!((&*odometer[2], &*odometer[13]), ("13", "2"));
+    assert!(page.contains("Only the newest 12 times are shown."));
+    assert!(!page.contains("has a note"));
+}
+
+#[tokio::test]
+async fn values_from_one_time_are_a_simple_table() {
     let site = Site::new().await;
     let (drawer, item) = books(&site, Shared, "list").await;
     let tires = NewValue {
         key: "tires".to_owned(),
-        ..km("2026-01-09", 7.0)
+        unit: "bar".to_owned(),
+        low: Some(2.0),
+        note: Some("Cold".to_owned()),
+        ..km("2026-01-05", 1.5)
     };
     save(&site, &drawer.id, &item.id, "Tires", vec![tires]).await;
-    let new = vec![km("2026-01-06", 200.0), km("2026-01-05", 100.0)];
-    save(&site, &drawer.id, &item.id, "Odometer", new).await;
+    let odometer = vec![km("2026-01-05", 100.0)];
+    save(&site, &drawer.id, &item.id, "Odometer", odometer).await;
 
     let path = format!("/drawers/{}/items/{}", drawer.id, item.id);
     let page = site.page(&path, &site.member).await;
-    let values = format!("href=\"/drawers/{}/values?key=", drawer.id);
-    let rows: Vec<_> = page.split(&values).skip(1).collect();
-    let [odometer, tires] = rows[..] else {
-        panic!("{page}")
-    };
-    let filtered = format!("odometer&#38;item={}\"", item.id);
-    assert!(odometer.starts_with(&filtered), "{odometer}");
-    assert!(odometer.contains(">2 values<") && odometer.contains(">200 km<"));
-    assert!(!page.contains(">100 km<"));
-    assert!(tires.starts_with("tires\"") && !tires.contains(" values<"));
+    assert_eq!(
+        table(&page),
+        [
+            ["Name", "Value", "Normal", "Measured", "Note"],
+            ["Odometer", "100 km", "", "5 Jan 2026", ""],
+            ["Tires", "1.5 bar", "from 2 below", "5 Jan 2026", "Cold"],
+        ]
+    );
 }
 
 #[tokio::test]
@@ -184,7 +292,7 @@ async fn values_outside_their_limits_are_marked() {
         format!("{path}/values"),
         format!("{path}/items/{}", item.id),
     ];
-    // Each is newer than the one before, so it is the one on the page of the item.
+    // Each is newer than the one before, and both pages also show the older ones.
     for (day, value, side, outside) in [
         ("2026-01-05", 10.0, None, 0),
         ("2026-01-06", 20.0, None, 0),
@@ -202,7 +310,7 @@ async fn values_outside_their_limits_are_marked() {
             assert!(page.contains("10 to 20"), "{path}");
             for text in ["below", "above"] {
                 let marked = page.contains(&format!(">{text}</span>"));
-                let older = text == "below" && outside == 2 && *path == pages[0];
+                let older = text == "below" && outside == 2;
                 assert_eq!(marked, side == Some(text) || older, "{path}: {value}");
             }
         }

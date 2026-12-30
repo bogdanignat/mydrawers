@@ -47,7 +47,8 @@ Before you save a document or a long text, decide what one item is: something wi
 as a car, a book or a whole document. A document is one item, with everything that is in it: never make \
 an item for each of its rows, entries or sections. Inside the item, short facts for comparing it with \
 the other items go in its fields, numbers with a date go in series, which its page shows as a table, and \
-the rest goes in its notes. \
+the rest goes in its notes, which are Markdown: a heading for each part, and a table for what is not a \
+number with a date. \
 Only a list of separate things, such as an inventory of books, has an item for each of them. \
 If both ways could fit, or one document would become more than 10 items, do not save yet: tell the user \
 the options, one sentence for each, say which one you recommend, and let him choose.\n\
@@ -69,7 +70,8 @@ drawer_comments_list.\n\
 Never write HTML or styles: choose in `view_spec` a layout, a color (any `#rrggbb`) and the fields \
 that the items have. \
 `shelf` is for books and other things with covers, `gallery` for pictures, `table` for comparing \
-items, one row for each, `list` for anything simple. For a table inside one item, use series instead.\n\
+items, one row for each, `list` for anything simple. For a table inside one item, use series for \
+numbers with a date and a Markdown table in its notes for the rest.\n\
 To add a file (picture, PDF, EPUB) that the user has attached in the chat to an item, use \
 drawer_files_add, only if the app fills in `file` by itself, as ChatGPT does. In other apps, get a link \
 with drawer_files_upload_link and send the file to it, if you can run a command or send an HTTP request; \

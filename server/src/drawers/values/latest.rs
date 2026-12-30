@@ -2,7 +2,10 @@
 
 use sqlx::SqlitePool;
 
-use super::model::{LatestValues, NewestValue, ShownSeries};
+use super::{
+    MAX_SERIES_PER_DRAWER,
+    model::{ItemValues, LatestValues, ShownSeries, ValueFilter},
+};
 use crate::{
     actor::fold,
     drawers::{
@@ -13,19 +16,38 @@ use crate::{
 };
 
 const LATEST: u32 = 500;
+/// How many times are shown for an item.
+const MOMENTS: usize = 12;
 
-/// Of an item, one from each of its series, by the name of the series.
 pub async fn of_item(
     db: &SqlitePool,
     actor: &Actor,
     drawer_id: &str,
     item_id: &str,
-) -> Result<Vec<NewestValue>> {
+) -> Result<ItemValues> {
     let mut tx = db.begin().await?;
     access::find_drawer(&mut *tx, actor, drawer_id).await?;
     let mut newest = values::newest_of_item(&mut *tx, drawer_id, item_id).await?;
     newest.sort_by_cached_key(|one| (fold(&one.value.label), one.value.key.clone()));
-    Ok(newest)
+    // One more than shown, to know if there are others.
+    let limit = MOMENTS as u32 + 1;
+    let mut moments = values::moments_of_item(&mut *tx, drawer_id, item_id, limit).await?;
+    let has_older = moments.len() > MOMENTS;
+    moments.truncate(MOMENTS);
+    let since_oldest = ValueFilter {
+        item_id: Some(item_id.to_owned()),
+        from: moments.last().cloned(),
+        ..ValueFilter::default()
+    };
+    // An item has one value in a series at a time, so this leaves none out.
+    let limit = (MOMENTS * MAX_SERIES_PER_DRAWER) as u32;
+    let recent = values::matching(&mut *tx, drawer_id, &since_oldest, limit).await?;
+    Ok(ItemValues {
+        newest,
+        moments,
+        has_older,
+        recent,
+    })
 }
 
 /// Of the series with this key or, without a key, of the first one. Only those of this item, if given.

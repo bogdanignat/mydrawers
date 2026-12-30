@@ -24,8 +24,8 @@ struct NewItem {
     /// On one line.
     #[schemars(length(min = 1, max = 200))]
     title: String,
-    /// Plain text, shown with its line breaks; Markdown is not formatted. Put the title of each part on
-    /// its own line and an empty line between parts.
+    /// Markdown, shown formatted and with its line breaks; HTML is shown as text. Put a heading such as
+    /// `## Title` before each part, and use a table for what is not a number with a date.
     #[schemars(length(max = 10000))]
     notes: Option<String>,
     /// Values by the keys of the drawer's fields. All are strings: a number as `"12.5"`, a date as
@@ -69,7 +69,7 @@ struct UpdateItem {
     expected_version: i64,
     #[schemars(length(min = 1, max = 200))]
     title: Option<String>,
-    /// The whole new text. Empty to remove it.
+    /// The whole new text, as Markdown. Empty to remove it.
     #[schemars(length(max = 10000))]
     notes: Option<String>,
     /// Only the fields that change, as in drawer_items_create. An empty value removes the old one.

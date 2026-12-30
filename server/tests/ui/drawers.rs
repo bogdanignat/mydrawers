@@ -124,6 +124,30 @@ async fn every_layout_shows_its_fields() {
 }
 
 #[tokio::test]
+async fn the_notes_of_an_item_are_formatted() {
+    let site = Site::new().await;
+    let (family, owner) = (&site.family, &site.family.owner);
+    let (drawer, _) = books(&site, Shared, "list").await;
+    let notes = "## Trip\n\n| Stop | Place |\n| --- | --- |\n| 1 | Garage |\n\n\
+                 ~250 km, then ~300 km\nBack <script>alert(1)</script>";
+    let new = ItemUpdate {
+        notes: Some(notes.to_owned()),
+        ..titled("Car")
+    };
+    let item = add(family, owner, &drawer.id, new).await;
+    let [_, path] = pages(&drawer.id, &item.id);
+    let page = site.page(&path, &site.member).await;
+    assert_clean(&path, &page);
+    for html in [
+        "<h2>Trip</h2>",
+        "<td>Garage</td>",
+        "<p>~250 km, then ~300 km<br>\nBack &lt;script&gt;",
+    ] {
+        assert!(page.contains(html), "{html}: {page}");
+    }
+}
+
+#[tokio::test]
 async fn any_color_is_drawn_with_a_visible_icon_on_it() {
     let site = Site::new().await;
     let (family, owner) = (&site.family, &site.family.owner);
@@ -185,7 +209,7 @@ async fn an_item_shows_everything_in_it() {
         "9 Mar 2026",
         "Attic",
         "Return by 4 Jan 2027",
-        "whitespace-pre-wrap\">Line 1\n&#60;i&#62;Line 2&#60;/i&#62;</p>",
+        "<p>Line 1<br>\n&lt;i&gt;Line 2&lt;/i&gt;</p>",
         "changed by Ana, <time",
     ] {
         assert!(content(&page).contains(text), "{text}");

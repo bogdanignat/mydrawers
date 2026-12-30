@@ -29,7 +29,8 @@ An item is a thing with its own page: a car, a book, a whole document. A documen
 
 - short facts for comparing it with other items go in its **fields**;
 - numbers with a date go in its [values over time](#values-over-time), which its page shows as a table;
-- everything else goes in its **notes**, which are plain text.
+- everything else goes in its **notes**, which are Markdown: a heading for each part, and a table for what is not a
+  number with a date. Notes written as plain text keep their line breaks. HTML is shown as text.
 
 Only a list of separate things, such as an inventory, becomes an item for each of them. If both ways could fit, the AI
 app is told to show you the options before it saves anything. You can also say it yourself: "Put this service book in
@@ -89,10 +90,13 @@ chat: "How many kilometers did I drive each month?"
   between which it is considered normal.
 - **The same series, item and time means the same value:** the new number replaces the old one. So an import that was
   interrupted can be sent again.
-- In the web app, the page of an item has a table with its newest value in each series. **Values over time**, on the page
-  of the drawer, has a line chart and a table for each series, with its newest 500 values.
-- If an item has several values in a series, its page says how many, and the name of the series opens only the values of
-  that item. **Show all items** brings back the others.
+- In the web app, the page of an item has a table with a row for each series and a column for each time, the newest
+  first. It shows the newest 12 times. If everything was measured at the same time, it is a simple list of the values.
+- In that table, `*` marks a value with a note. The name of the series opens the page where you can read it.
+- **Values over time**, on the page of the drawer, has a line chart and a table for each series, with its newest 500
+  values.
+- If an item has several values in a series, the name of the series on its page opens only the values of that item.
+  **Show all items** brings back the others.
 - On the chart, each item has its own line. If every item has only one value, such as one document for each year, a single
   line joins them all.
 - A value outside its limits is a red diamond on the chart, and the tables say `below` or `above`. The limits themselves

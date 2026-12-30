@@ -24,12 +24,15 @@
   {% if !item.content.notes.is_empty() %}
   <section class="space-y-2" aria-labelledby="notes">
     <h2 class="text-sm font-medium text-muted" id="notes">Notes</h2>
-    <p class="max-w-[70ch] wrap-anywhere whitespace-pre-wrap">{{ item.content.notes }}</p>
+    <div class="prose prose-note max-w-[70ch] break-words">{{ notes }}</div>
   </section>
   {% endif %}
   {% if !values.is_empty() %}
   <section class="space-y-2" aria-labelledby="values">
     <h2 class="text-sm font-medium text-muted" id="values">Values</h2>
+    {% if let Some(history) = history %}
+    {% include "drawers/history.html" %}
+    {% else %}
     <div class="overflow-x-auto rounded-xl border border-line bg-surface">
       <table class="w-full text-start text-sm">
         <thead class="border-b border-line text-muted">
@@ -45,7 +48,7 @@
           {% for newest in values %}
           {% let value = &newest.value %}
           <tr class="hover:bg-hover">
-            <th class="min-w-32 px-4 text-start font-medium" scope="row"><a class="flex min-h-11 flex-wrap items-center gap-x-2 py-2 underline-offset-4 hover:underline" href="{{ crate::pages::drawers::values::history_address(drawer.id, newest) }}"><span>{{ value.label }}</span>{% if newest.value_count > 1 %} <span class="font-normal whitespace-nowrap text-muted">{{ newest.value_count }} values</span>{% endif %}</a></th>
+            <th class="min-w-32 px-4 text-start font-medium" scope="row"><a class="flex min-h-11 items-center py-2 underline-offset-4 hover:underline" href="{{ crate::pages::drawers::values::history_address(drawer.id, newest) }}">{{ value.label }}</a></th>
             {% include "drawers/value_cells.html" %}
             <td class="px-4 py-3 whitespace-nowrap">{{ crate::pages::drawers::values::moment(value.measured_at) }}</td>
             <td class="min-w-28 px-4 py-3 wrap-anywhere">{% if let Some(note) = value.note %}{{ note }}{% endif %}</td>
@@ -54,6 +57,7 @@
         </tbody>
       </table>
     </div>
+    {% endif %}
   </section>
   {% endif %}
   <section class="space-y-2" aria-labelledby="files">

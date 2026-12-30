@@ -1,0 +1,27 @@
+{# The first column stays in place, so the borders are on the cells: those of a collapsed table would scroll away. #}
+<div class="overflow-x-auto rounded-xl border border-line bg-surface">
+  <table class="w-full border-separate border-spacing-0 text-start text-sm">
+    <thead class="text-muted">
+      <tr>
+        <th class="sticky start-0 border-e border-line bg-surface px-4 py-3 text-start font-medium" scope="col">Name</th>
+        <th class="px-4 py-3 text-start font-medium" scope="col">Normal</th>
+        {% for at in history.moments %}
+        <th class="px-4 py-3 text-start font-medium whitespace-nowrap" scope="col">{{ crate::pages::drawers::values::moment(at) }}</th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in history.rows %}
+      <tr class="group hover:bg-hover">
+        <th class="sticky start-0 min-w-32 border-e border-t border-line bg-surface px-4 text-start font-medium wrap-anywhere group-hover:bg-hover" scope="row"><a class="flex min-h-11 flex-wrap items-center gap-x-2 py-2 underline-offset-4 hover:underline" href="{{ crate::pages::drawers::values::history_address(drawer.id, row.newest) }}"><span>{{ row.newest.value.label }}</span> <span class="font-normal text-muted">{{ row.newest.value.unit }}</span></a></th>
+        <td class="border-t border-line px-4 py-3 whitespace-nowrap tabular-nums">{% if let Some(normal) = crate::pages::drawers::values::normal(row.newest.value) %}{{ normal }}{% endif %}</td>
+        {% for cell in row.cells %}
+        <td class="border-t border-line px-4 py-3 whitespace-nowrap tabular-nums">{% if let Some(value) = cell %}{{ crate::pages::drawers::values::number(value.value) }}{% if let Some(side) = value.outside() %} <span class="font-medium text-danger">{{ side }}</span>{% endif %}{% if value.note.is_some() %} <span class="text-muted">*</span>{% endif %}{% endif %}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if history.has_older %}<p class="text-sm text-muted">Only the newest {{ history.moments.len() }} times are shown. The name of a series opens its whole history.</p>{% endif %}
+{% if history.has_notes %}<p class="text-sm text-muted">A value with * has a note. The name of its series opens the page where you can read it.</p>{% endif %}
