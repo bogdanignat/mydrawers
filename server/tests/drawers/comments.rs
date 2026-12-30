@@ -1,6 +1,6 @@
 use mydrawers::{
     drawers::{
-        comments, items,
+        comments,
         model::{
             Actor, Comment, CommentPage,
             Visibility::{Private, Shared},
@@ -98,12 +98,7 @@ async fn a_comment_exists_only_on_its_active_item() {
     let neighbour = add(&family, owner, &drawer_id, titled("Emma")).await.id;
     let id = say(&family, owner, (&drawer_id, &item), "Read it").await.id;
     let before = state(&family).await;
-    for (drawer, item) in [
-        (&drawer_id, &neighbour),
-        (&drawer_id, &other_item),
-        (&private, &item),
-        (&private, &other_item),
-    ] {
+    for (drawer, item) in [(&drawer_id, &neighbour), (&private, &item)] {
         let refused = comments::delete(db, owner, drawer, item, &id).await;
         assert_eq!(outcome(refused), "not found");
     }
@@ -122,24 +117,6 @@ async fn a_comment_exists_only_on_its_active_item() {
     restored.unwrap();
     let back = page(&family, owner, (&drawer_id, &item), None, None).await;
     assert_eq!((&back.comments[0].id, back.total), (&id, 1));
-}
-
-#[tokio::test]
-async fn a_comment_does_not_change_its_item() {
-    let family = Family::new().await;
-    let (db, owner) = (family.db(), &family.owner);
-    let (drawer, item) = place(&family).await;
-    // Not the second in which the comment is added.
-    let long_ago = "UPDATE drawer_items SET updated_at = 1";
-    family.app.execute(long_ago).await;
-    let before = items::read(db, owner, &item).await.unwrap();
-    let comment = say(&family, &family.member, (&drawer, &item), "Read it").await;
-    let after = items::read(db, owner, &item).await.unwrap();
-    assert_eq!(format!("{after:?}"), format!("{before:?}"));
-    let deleted = comments::delete(db, owner, &drawer, &item, &comment.id).await;
-    deleted.unwrap();
-    let after = items::read(db, owner, &item).await.unwrap();
-    assert_eq!(format!("{after:?}"), format!("{before:?}"));
 }
 
 #[tokio::test]

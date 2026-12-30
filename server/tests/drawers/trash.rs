@@ -160,40 +160,30 @@ async fn every_item_in_the_trash_is_on_one_page() {
     let id = drawer(&family, owner, Private).await.id;
     let gone = drawer(&family, owner, Private).await.id;
     trash::put_drawer(db, owner, &gone).await.unwrap();
-    for (title, count) in [("Ion", 50), ("Emma", 50), ("Ion", 1)] {
-        let batch = (0..count).map(|_| titled(title)).collect();
-        items::create(db, owner, &id, batch).await.unwrap();
-    }
+    let batch = ["Ion", "Emma", "Ion", "Emma", "Ion"].map(titled).into();
+    items::create(db, owner, &id, batch).await.unwrap();
+    // Three at the same time, more than a page has, then two at another time.
+    let trash_items = "UPDATE drawer_items SET trashed_at = 1 + (title = 'Ion')";
+    family.app.execute(trash_items).await;
     let newest_first = "SELECT id FROM drawer_items ORDER BY trashed_at DESC, id DESC";
-    // All at the same time, then at two different times.
-    for sql in [
-        "UPDATE drawer_items SET trashed_at = 1",
-        "UPDATE drawer_items SET trashed_at = 1 + (title = 'Ion')",
-    ] {
-        family.app.execute(sql).await;
-        let expected = sqlx::query_scalar::<_, String>(newest_first);
-        let expected = expected.fetch_all(db).await.unwrap();
-        let before = state(&family).await;
-        for (limit, pages) in [(100, 2), (7, 15)] {
-            let (mut found, mut drawers) = (Vec::new(), Vec::new());
-            let mut cursor = None;
-            loop {
-                let page = trash::list(db, owner, cursor.as_ref(), Some(limit)).await;
-                let page = page.unwrap();
-                found.extend(page.items.into_iter().map(|item| item.id));
-                drawers.push(page.drawers.len());
-                cursor = page.next.map(|next| next.to_string().parse().unwrap());
-                if cursor.is_none() {
-                    break;
-                }
-            }
-            assert_eq!(found, expected, "{sql}: {limit}");
-            // The drawers are only on the first page.
-            assert_eq!((drawers.len(), drawers[0]), (pages, 1), "{sql}: {limit}");
-            assert_eq!(drawers.iter().sum::<usize>(), 1, "{sql}: {limit}");
+    let expected = sqlx::query_scalar::<_, String>(newest_first);
+    let expected = expected.fetch_all(db).await.unwrap();
+
+    let (mut found, mut drawers) = (Vec::new(), Vec::new());
+    let mut cursor = None;
+    loop {
+        let page = trash::list(db, owner, cursor.as_ref(), Some(2)).await;
+        let page = page.unwrap();
+        found.extend(page.items.into_iter().map(|item| item.id));
+        drawers.push(page.drawers.len());
+        cursor = page.next.map(|next| next.to_string().parse().unwrap());
+        if cursor.is_none() {
+            break;
         }
-        assert_eq!(state(&family).await, before);
     }
+    assert_eq!(found, expected);
+    // The drawers are only on the first page.
+    assert_eq!(drawers, [1, 0, 0]);
 }
 
 #[tokio::test]

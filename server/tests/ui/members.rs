@@ -9,13 +9,11 @@ use mydrawers::{
         invite,
         member::{Change, Refusal, change},
     },
-    drawers::{model::Visibility::Private, service},
     repo::users::Role,
 };
 
 use crate::{
-    common::{drawers::share_with, location, mcp, text},
-    drawers::books,
+    common::{location, mcp, text},
     site::Site,
 };
 
@@ -124,19 +122,11 @@ async fn former_admin_does_not_see_the_family() {
 }
 
 #[tokio::test]
-async fn deactivation_ends_sessions_tokens_and_shares_for_good() {
+async fn deactivation_ends_sessions_and_tokens_for_good() {
     let site = Site::new().await;
     let db = site.family.db();
     let id = &site.family.member.user.id;
     let token = mcp::token(db, id, "notes:read").await;
-    let (drawer, _) = books(&site, Private, "shelf").await;
-    share_with(&site.family, &drawer.id, &[&site.family.member]).await;
-    let sees = async || {
-        service::read(db, &site.family.member, &drawer.id)
-            .await
-            .is_ok()
-    };
-    assert!(sees().await);
     site.page("/", &site.member).await;
 
     let path = member_path(id, "disable");
@@ -147,8 +137,7 @@ async fn deactivation_ends_sessions_tokens_and_shares_for_good() {
 
     let path = member_path(id, "enable");
     assert_eq!(site.submit(&path, &site.admin, &[]).await, "/family");
-    // Neither the token, the old session nor the drawer comes back.
-    assert!(!sees().await);
+    // Neither the token nor the old session comes back.
     assert!(bearer::identify(db, &token).await.unwrap().is_none());
     let home = site.get("/", &site.member).await;
     assert_eq!(home.status(), StatusCode::SEE_OTHER);

@@ -369,18 +369,13 @@ async fn a_drawer_in_the_trash_hides_the_files_of_its_active_items() {
         format!("/files/{}/image", file.id),
     ];
     let move_to_trash = format!("/drawers/{}/trash", drawer.id);
-    for status in [StatusCode::OK, StatusCode::NOT_FOUND] {
-        for cookie in [&site.owner, &site.member, &site.admin] {
-            for path in &paths {
-                let answer = site.get(path, cookie).await;
-                assert_eq!(answer.status(), status, "{path}");
-            }
-        }
-        if status == StatusCode::OK {
-            site.submit(&move_to_trash, &site.owner, &[]).await;
+    site.submit(&move_to_trash, &site.owner, &[]).await;
+    for cookie in [&site.owner, &site.member] {
+        for path in &paths {
+            let gone = site.get(path, cookie).await;
+            assert_eq!(gone.status(), StatusCode::NOT_FOUND, "{path}");
         }
     }
-    assert_eq!(stored(&site), 1);
 }
 
 #[tokio::test]

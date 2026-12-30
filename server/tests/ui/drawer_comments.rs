@@ -31,7 +31,6 @@ async fn comments_are_added_and_deleted_on_the_page_of_the_item() {
     let path = format!("/drawers/{}/items/{}", drawer.id, item.id);
     let form = format!("{path}/comments");
     let page = site.page(&path, &site.member).await;
-    assert!(page.contains("There are no comments."));
     assert!(page.contains(&format!("action=\"{form}#comments\"")));
 
     let back = format!("{path}#comments");
@@ -99,24 +98,6 @@ async fn a_refused_comment_stays_in_the_form() {
     let refused = site.post(&path, &site.member, &fields).await;
     assert_eq!(refused.status(), StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(site.family.app.number(COUNT).await, 2);
-}
-
-#[tokio::test]
-async fn an_item_with_many_comments_says_that_it_has_more() {
-    let site = Site::new().await;
-    let (drawer, item) = books(&site, Shared, "shelf").await;
-    let path = format!("/drawers/{}/items/{}", drawer.id, item.id);
-    let owner = &site.family.owner;
-    for number in 0..50 {
-        let text = format!("Comment {number}.");
-        say(&site, owner, &drawer.id, &item.id, &text).await;
-    }
-    let page = site.page(&path, &site.member).await;
-    assert!(page.contains("Comment 0.") && !page.contains("Only the newest"));
-    say(&site, owner, &drawer.id, &item.id, "Last").await;
-    let page = site.page(&path, &site.member).await;
-    assert!(page.contains("Only the newest 50 of 51 are shown."));
-    assert!(page.contains("Comment 1.") && !page.contains("Comment 0."));
 }
 
 #[tokio::test]

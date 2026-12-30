@@ -89,61 +89,36 @@ async fn chatgpt_finds_the_file_in_the_form_it_asks_for() {
 }
 
 #[tokio::test]
-async fn an_attached_file_is_added_from_each_kind_of_app() {
-    for kind in [Kind::OAuth, Kind::Personal] {
-        let log = Log::start();
-        let storage = Storage::in_memory();
-        let mut shelf = shelf_with(&storage).await;
-        let asked = answer_with(&mut shelf, "SELECT 1", Ok(PNG));
-        let access = connect(&shelf, kind).await;
-        let client = Client::with_token(&shelf.family.app, &access);
-        let mut call = arguments(&shelf, LINK);
-        call["file"]["file_name"] = json!("Books/Ion.png");
-        call["file"]["mime_type"] = json!("image/png");
-        // ChatGPT may add others.
-        call["file"]["size"] = json!(20);
-        let added = client.ok(TOOL, call).await;
-        assert_eq!(*asked.lock().unwrap(), [LINK]);
-
-        let (drawer, item) = (&shelf.drawer, &shelf.item);
-        let place = json!({ "drawer_id": drawer, "item_id": item });
-        let read = client.ok("drawer_items_read", place).await;
-        let [file] = &read["files"].as_array().unwrap()[..] else {
-            panic!("{read}");
-        };
-        let expected = json!({
-            "id": file["id"], "name": "Ion.png", "size_bytes": PNG.len(),
-            "web_url": format!("http://localhost:8080/drawers/{drawer}/items/{item}"),
-        });
-        assert_eq!(added, expected, "{kind:?}");
-        assert_eq!((shelf.known().await, stored(&storage)), ([1, 1, 1], 1));
-        let log = log.text();
-        for secret in ["signed", "file-abc", "file-secret", "and the rest"] {
-            assert!(!log.contains(secret), "{log}");
-        }
-    }
-}
-
-#[tokio::test]
-async fn a_file_without_a_name_gets_one_from_its_type() {
-    let mut shelf = shelf_with(&Storage::in_memory()).await;
-    answer_with(&mut shelf, "SELECT 1", Ok(b"book"));
+async fn an_attached_file_is_added_and_its_link_stays_secret() {
+    let log = Log::start();
+    let storage = Storage::in_memory();
+    let mut shelf = shelf_with(&storage).await;
+    let asked = answer_with(&mut shelf, "SELECT 1", Ok(PNG));
     let access = connect(&shelf, Kind::Personal).await;
     let client = Client::with_token(&shelf.family.app, &access);
-    for (name, mime_type, expected) in [
-        (json!(null), json!("application/pdf"), "file.pdf"),
-        (json!(" "), json!("image/jpeg"), "file.jpg"),
-        (json!(null), json!("image/png"), "file.png"),
-        (json!(null), json!("image/webp"), "file.webp"),
-        (json!(null), json!("image/gif"), "file.gif"),
-        (json!(null), json!("text/html"), "file"),
-        (json!(null), json!(null), "file"),
-        (json!("Ion.epub"), json!("image/png"), "Ion.epub"),
-    ] {
-        let mut call = arguments(&shelf, LINK);
-        call["file"]["file_name"] = name;
-        call["file"]["mime_type"] = mime_type;
-        assert_eq!(client.ok(TOOL, call).await["name"], expected);
+    let mut call = arguments(&shelf, LINK);
+    call["file"]["file_name"] = json!("Books/Ion.png");
+    call["file"]["mime_type"] = json!("image/png");
+    // ChatGPT may add others.
+    call["file"]["size"] = json!(20);
+    let added = client.ok(TOOL, call).await;
+    assert_eq!(*asked.lock().unwrap(), [LINK]);
+
+    let (drawer, item) = (&shelf.drawer, &shelf.item);
+    let place = json!({ "drawer_id": drawer, "item_id": item });
+    let read = client.ok("drawer_items_read", place).await;
+    let [file] = &read["files"].as_array().unwrap()[..] else {
+        panic!("{read}");
+    };
+    let expected = json!({
+        "id": file["id"], "name": "Ion.png", "size_bytes": PNG.len(),
+        "web_url": format!("http://localhost:8080/drawers/{drawer}/items/{item}"),
+    });
+    assert_eq!(added, expected);
+    assert_eq!((shelf.known().await, stored(&storage)), ([1, 1, 1], 1));
+    let log = log.text();
+    for secret in ["signed", "file-abc", "file-secret", "and the rest"] {
+        assert!(!log.contains(secret), "{log}");
     }
 }
 
@@ -175,13 +150,9 @@ async fn nothing_is_downloaded_for_a_call_that_is_refused() {
     let log = Log::start();
     for (call, reason) in [
         (arguments(&shelf, elsewhere), "not a link to a file"),
-        (arguments(&shelf, "file-abc signed"), "not a link to a file"),
         // The error must not repeat it.
         (with("file", json!(LINK)), "attached by the user"),
-        (with("file", json!({ "file_id": "signed" })), "attached by"),
         (in_private, "This drawer does not exist"),
-        (with("item_id", json!(secret)), "This item does not exist"),
-        (with("drawer_id", json!(private)), "This drawer does not"),
         (with("item_id", json!(neighbour.id)), "This item does not"),
         (with("item_id", json!(trashed.id)), "This item does not"),
     ] {

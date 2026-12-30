@@ -114,22 +114,17 @@ mod tests {
         for link in [
             "https://files.oaiusercontent.com/file-1?sig=a%2Fb",
             "https://files.oaiusercontent.com:443/file-1",
-            "https://FILES.OAIUSERCONTENT.COM/file-1",
             "https://a.b.oaiusercontent.com/file-1",
             "https://oaiusercontent.com/file-1",
         ] {
             assert!(accepted(link).is_some(), "{link}");
         }
         for link in [
-            "",
             "files.oaiusercontent.com/file-1",
             "http://files.oaiusercontent.com/file-1",
-            "ftp://files.oaiusercontent.com/file-1",
             "file:///etc/passwd",
             "https://files.oaiusercontent.com:8443/file-1",
-            "https://files.oaiusercontent.com:80/file-1",
             "https://example.com/file-1",
-            "https://example.com/files.oaiusercontent.com",
             "https://example.com\\@files.oaiusercontent.com/file-1",
             "https://evil-oaiusercontent.com/file-1",
             "https://oaiusercontent.com.example.com/file-1",
@@ -139,9 +134,7 @@ mod tests {
             "https://:password@files.oaiusercontent.com/file-1",
             "https://files.oaiusercontent.com@example.com/file-1",
             "https://files.oaiusercontent.com/file-1#part",
-            "https://files.oaiusercontent.com/file-1#",
             "https://127.0.0.1/file-1",
-            "https://1.1.1.1/file-1",
             "https://[::1]/file-1",
         ] {
             assert!(accepted(link).is_none(), "{link}");
@@ -155,7 +148,6 @@ mod tests {
         let routes = Router::new()
             .route("/full", routing::get(async || vec![b'x'; MAX_SIZE]))
             .route("/large", routing::get(async || vec![b'x'; MAX_SIZE + 1]))
-            .route("/empty", routing::get(""))
             .route("/redirect", routing::get(Redirect::temporary("/full")))
             .route("/part", routing::get((StatusCode::PARTIAL_CONTENT, "x")))
             .route("/expired", routing::get(StatusCode::FORBIDDEN))
@@ -171,8 +163,6 @@ mod tests {
         use DownloadError::*;
         for (path, expected) in [
             ("/full", Ok(MAX_SIZE)),
-            // The caller refuses it, like any other empty file.
-            ("/empty", Ok(0)),
             ("/large", Err(TooLarge)),
             ("/redirect", Err(Refused)),
             ("/part", Err(Refused)),

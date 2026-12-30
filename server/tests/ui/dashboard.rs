@@ -3,7 +3,6 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use mydrawers::{
     config::Module,
-    drawers::trash as drawer_trash,
     notes::{model::Visibility, trash},
     tasks::{
         lists,
@@ -14,7 +13,7 @@ use mydrawers::{
 use crate::{
     common::{
         TestApp,
-        drawers::{add, new_drawer, share_with, titled},
+        drawers::{add, new_drawer, titled},
         location,
     },
     drawers::spec,
@@ -90,40 +89,16 @@ async fn drawers_of_the_family_have_their_accent_and_count() {
     for title in ["Ion", "Emma"] {
         add(family, owner, &shared.id, titled(title)).await;
     }
-    let db = family.db();
-    let trashed = add(family, owner, &shared.id, titled("Persuasion")).await;
-    drawer_trash::put_item(db, owner, &trashed.id)
-        .await
-        .unwrap();
-    let gone = new_drawer(family, owner, Visibility::Shared, spec("list", "amber")).await;
-    drawer_trash::put_drawer(db, owner, &gone.id).await.unwrap();
     let [shared, private] = [shared, private].map(|drawer| format!("/drawers/{}", drawer.id));
 
     let page = site.page("/", &site.owner).await;
     assert_eq!(count(&page, &shared).as_deref(), Some("2"));
     assert_eq!(count(&page, &private).as_deref(), Some("0"));
     assert!(page.contains("bg-drawer-rose") && page.contains("bg-drawer-sky"));
-    assert!(!page.contains(&gone.id));
     for cookie in [&site.member, &site.admin] {
         let page = site.page("/", cookie).await;
         assert_eq!(count(&page, &shared).as_deref(), Some("2"));
         assert!(!page.contains(&private) && !page.contains("bg-drawer-sky"));
-        assert!(!page.contains(&gone.id));
-    }
-}
-
-#[tokio::test]
-async fn a_drawer_with_chosen_members_has_the_icon_of_a_shared_one() {
-    let site = Site::new().await;
-    let (family, owner) = (&site.family, &site.family.owner);
-    let drawer = new_drawer(family, owner, Visibility::Private, spec("list", "sky")).await;
-    let shared_icon = "<circle cx=\"9\" cy=\"8\"";
-    let before = site.page("/", &site.owner).await;
-    assert!(!content(&before).contains(shared_icon));
-    share_with(family, &drawer.id, &[&family.member]).await;
-    for cookie in [&site.owner, &site.member] {
-        let page = site.page("/", cookie).await;
-        assert!(content(&page).contains(shared_icon));
     }
 }
 

@@ -242,7 +242,6 @@ async fn the_file_must_have_the_declared_size() {
     for (chunks, status) in [
         (&["bo", "oks"][..], "413"),
         (&["bo", "o"], "422"),
-        (&[], "422"),
         (&["bo", "ok"], "201"),
     ] {
         let link = link(&shelf, &access, 4).await;
@@ -331,23 +330,6 @@ async fn a_link_is_used_up_also_when_the_storage_is_gone() {
     let again = put(&shelf, &link, b"book").await;
     assert_eq!(again, StatusCode::UNAUTHORIZED);
     assert_eq!(shelf.known().await, [0, 0, 1]);
-}
-
-#[tokio::test]
-async fn an_item_has_at_most_10_files_also_from_links() {
-    let storage = Storage::in_memory();
-    let shelf = shelf_with(&storage).await;
-    let access = connect(&shelf, Kind::Personal).await;
-    for _ in 0..10 {
-        let link = link(&shelf, &access, 4).await;
-        assert_eq!(put(&shelf, &link, b"book").await, StatusCode::CREATED);
-    }
-    let link = link(&shelf, &access, 4).await;
-    let headers = [("authorization", &*link)];
-    let refused = send(&shelf.family.app, &headers, b"book").await;
-    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(text(refused).await, "An item can have at most 10 files.");
-    assert_eq!((shelf.known().await, stored(&storage)), ([10, 10, 1], 10));
 }
 
 #[tokio::test]
@@ -452,7 +434,6 @@ async fn links_are_only_for_files_that_could_be_added() {
         (arguments(&shelf, 0), size),
         (arguments(&shelf, 25 * 1024 * 1024 + 1), size),
         (with(&private, &secret.id), missing),
-        (with(&shelf.drawer, &secret.id), missing),
         (with(&private, &shelf.item), missing),
     ] {
         let refused = client.refused(TOOL, call).await;

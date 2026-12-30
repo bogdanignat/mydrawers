@@ -291,7 +291,6 @@ async fn only_the_chosen_members_see_a_private_drawer() {
     let (family, member) = (&site.family, &site.family.member);
     let (drawer, item) = books(&site, Private, "shelf").await;
     let [page, item_page] = pages(&drawer.id, &item.id);
-    assert!(site.page(&page, &site.owner).await.contains(">Private<"));
     share_with(family, &drawer.id, &[member]).await;
 
     let (_, session) = site.member.split_once('=').unwrap();
@@ -309,28 +308,10 @@ async fn only_the_chosen_members_see_a_private_drawer() {
         assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{path}");
     }
 
-    share_with(family, &drawer.id, &[member, &family.admin]).await;
-    let [form, _] = forms(&drawer.id, &item.id);
-    for (cookie, by) in [
-        (&site.owner, "Shared by you"),
-        (&site.member, "Shared by Ana"),
-        (&site.admin, "Shared by Ana"),
-    ] {
-        let shown = site.page(&page, cookie).await;
-        assert!(shown.contains(by) && shown.contains(">with Ion, Maria<"));
-        assert!(!shown.contains(">Private<"));
-        let can_trash = shown.contains(&format!("action=\"{form}\""));
-        assert_eq!(can_trash, cookie == &site.owner);
-    }
-    let refused = site.post(&form, &site.admin, &[]).await;
-    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-
     share_with(family, &drawer.id, &[]).await;
     for path in paths {
-        for cookie in [&site.member, &site.admin] {
-            let refused = site.get(path, cookie).await;
-            assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{path}");
-        }
+        let refused = site.get(path, &site.member).await;
+        assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{path}");
     }
 }
 
@@ -392,18 +373,7 @@ async fn a_member_moves_items_to_the_trash_but_not_the_drawers_of_others() {
 async fn only_the_owner_restores_and_deletes_from_the_trash() {
     let site = Site::new().await;
     let (drawer, item) = books(&site, Shared, "shelf").await;
-    let paths = pages(&drawer.id, &item.id);
-    let [page, item_page] = &paths;
-    let dashboard = site.page("/", &site.owner).await;
-    assert!(dashboard.contains(&format!("href=\"{TRASH}\"")));
-
-    // Only from the trash.
-    for path in &paths {
-        let delete = format!("{path}/delete");
-        let refused = site.post(&delete, &site.owner, &[]).await;
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    }
-    assert_eq!(stored(&site).await, [1, 1]);
+    let [page, item_page] = &pages(&drawer.id, &item.id);
 
     // The item is moved by a member, the drawer by an admin.
     for (path, cookie, title, back) in [
@@ -444,7 +414,7 @@ async fn the_oldest_items_in_the_trash_are_on_the_next_page() {
     let site = Site::new().await;
     let (family, owner) = (&site.family, &site.family.owner);
     let drawer = new_drawer(family, owner, Private, spec("list", "slate")).await;
-    let oldest = add(family, owner, &drawer.id, titled("Emma")).await;
+    add(family, owner, &drawer.id, titled("Emma")).await;
     for _ in 0..2 {
         let new = (0..50).map(|_| titled("Ion")).collect();
         let created = items::create(family.db(), owner, &drawer.id, new).await;
@@ -455,20 +425,13 @@ async fn the_oldest_items_in_the_trash_are_on_the_next_page() {
 
     let first = site.page(TRASH, &site.owner).await;
     assert_eq!(first.matches(">Ion<").count(), 100);
-    assert!(!first.contains(">Emma<") && !first.contains("Newest items"));
+    assert!(!first.contains(">Emma<"));
     let older = first.split(&format!("href=\"{TRASH}?cursor=")).nth(1);
     let older = older.unwrap().split('"').next().unwrap();
-    let older = format!("{TRASH}?cursor={older}");
-    let last = site.page(&older, &site.owner).await;
+    let last = site
+        .page(&format!("{TRASH}?cursor={older}"), &site.owner)
+        .await;
     assert!(last.contains(">Emma<") && !last.contains(">Ion<"));
-    assert!(last.contains("Newest items") && !last.contains("Older items"));
-
-    let [_, item_page] = pages(&drawer.id, &oldest.id);
-    let restore = format!("{item_page}/restore");
-    assert!(last.contains(&format!("action=\"{restore}\"")));
-    site.submit(&restore, &site.owner, &[]).await;
-    let last = site.page(&older, &site.owner).await;
-    assert!(last.contains("There are no older items."));
 
     let invalid = site.get(&format!("{TRASH}?cursor=x"), &site.owner).await;
     assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);

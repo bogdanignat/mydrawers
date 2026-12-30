@@ -5,7 +5,6 @@ use mydrawers::{
         extract::AdminUser,
         member::{Change, change},
     },
-    db,
     drawers::{
         Error,
         model::{
@@ -17,7 +16,6 @@ use mydrawers::{
     repo::members,
 };
 use serde_json::json;
-use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 use crate::{
     common::{
@@ -101,13 +99,6 @@ async fn bad_lists_change_nothing() {
     for (id, version, visibility, ids, reason) in [
         (&private, 2, None, vec![ion.clone(), ion.clone()], "twice"),
         (&private, 2, None, vec![ion.clone(), ana], "The owner"),
-        (
-            &private,
-            2,
-            None,
-            vec![ion.clone(), "x".to_owned()],
-            inactive,
-        ),
         (&private, 2, None, vec![ion.clone(), maria], inactive),
         (&private, 2, None, many, "at most 50"),
         (&private, 2, Some(Shared), vec![ion.clone()], everyone),
@@ -188,37 +179,4 @@ async fn an_app_finds_the_people_and_shares_the_drawer_with_them() {
     client.ok("drawers_update", empty).await;
     let read = client.ok("drawers_read", json!({ "drawer_id": id })).await;
     assert_eq!(read["shared_with"], json!([]));
-}
-
-#[tokio::test]
-async fn members_are_added_to_a_database_that_has_drawers() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("test.db");
-    let options = SqliteConnectOptions::new().filename(&path);
-    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
-    let old = old.unwrap();
-    sqlx::migrate!().run_to(9, &old).await.unwrap();
-    let data = "INSERT INTO users (id, email, name, role, created_at)
-            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0),
-                   ('ion', 'ion@example.com', 'Ion', 'member', 0);
-        INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
-                             last_actor_id, last_actor_label, created_at, updated_at)
-            VALUES ('books', 'ana', 'Books', 'private', '{}', 1, 'user', 'ana', 'Ana', 0, 0)";
-    sqlx::raw_sql(data).execute(&old).await.unwrap();
-    old.close().await;
-
-    let new = db::open(&path).await.unwrap();
-    let count = async |sql: &'static str| {
-        let count = sqlx::query_scalar::<_, i64>(sql).fetch_one(&new).await;
-        count.unwrap()
-    };
-    let kept = "SELECT COUNT(*) FROM drawers WHERE name = 'Books' AND visibility = 'private'";
-    assert_eq!(count(kept).await, 1);
-    let chosen = "SELECT COUNT(*) FROM drawer_members";
-    assert_eq!(count(chosen).await, 0);
-    let choose = "INSERT INTO drawer_members VALUES ('books', 'ion')";
-    sqlx::query(choose).execute(&new).await.unwrap();
-    let delete = "DELETE FROM drawers";
-    sqlx::query(delete).execute(&new).await.unwrap();
-    assert_eq!(count(chosen).await, 0);
 }

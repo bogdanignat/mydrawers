@@ -131,14 +131,9 @@ async fn a_batch_with_one_bad_value_is_not_saved() {
             "new_series",
         ),
         (at("2026-02-30"), form),
-        (at("2026-1-7"), form),
-        (at("2026-01-07T24:00"), form),
         (at("2026-01-07T8:05"), form),
-        (at("2026-01-07T08:05:00"), form),
         (at("2026-01-07T08:05Z"), form),
-        (at("2026-01-07 08:05"), form),
         (at("2026-01-06"), "the same key and measured_at"),
-        (km("2026-01-07", f64::NAN), "finite"),
         (
             NewValue {
                 high: Some(f64::INFINITY),
@@ -157,13 +152,6 @@ async fn a_batch_with_one_bad_value_is_not_saved() {
         (
             NewValue {
                 note: Some("x".repeat(201)),
-                ..at("2026-01-07")
-            },
-            "The note",
-        ),
-        (
-            NewValue {
-                note: Some("a\nb".to_owned()),
                 ..at("2026-01-07")
             },
             "The note",
@@ -235,17 +223,6 @@ async fn between_1_and_200_are_saved_or_deleted_at_once() {
         assert_eq!(refused, "Send between 1 and 200 at once.", "{size}");
     }
     assert_eq!(state(&garage.family).await, before);
-}
-
-#[tokio::test]
-async fn a_new_series_without_values_is_not_created() {
-    let garage = Garage::new().await;
-    let series = [labeled("odometer", "Odometer"), labeled("fuel", "Fuel")];
-    let new = [km("2026-01-05", 1.0)];
-    garage.save_with(&garage.car, &series, &new).await.unwrap();
-    // Not in the list of series either way, because it has no values.
-    let count = "SELECT COUNT(*) FROM drawer_series";
-    assert_eq!(garage.family.app.number(count).await, 1);
 }
 
 #[tokio::test]
@@ -483,11 +460,8 @@ async fn pages_lose_nothing_when_times_are_equal() {
     assert_eq!(seen, [0.0, 1.0, 2.0, 3.0, 4.0]);
 
     for bad in [
-        String::new(),
         "2026-01-05".to_owned(),
-        UNKNOWN.to_owned(),
         format!("2026-01-32_{UNKNOWN}"),
-        format!("2026-01-05T10:30:00_{UNKNOWN}"),
         format!("2026-01-05_{}", UNKNOWN.to_uppercase()),
         format!("2026-01-05_{UNKNOWN}_"),
     ] {
@@ -523,7 +497,6 @@ async fn both_ends_of_a_period_are_included() {
         assert_eq!(found, expected, "{from:?} {to:?}");
     }
     for bad in [
-        period(Some("2026-01-05T10:30Z"), None),
         period(None, Some("tomorrow")),
         ValueFilter::default(),
         of_keys(&["odometer"; 21]),

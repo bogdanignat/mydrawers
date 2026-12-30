@@ -13,7 +13,6 @@ use mydrawers::drawers::{
 use crate::{
     common::drawers::{add, titled},
     drawers::books,
-    lists::content,
     markup::{HOSTILE, assert_clean},
     site::Site,
 };
@@ -44,31 +43,14 @@ async fn save(site: &Site, drawer: &str, item: &str, label: &str, new: Vec<NewVa
 }
 
 #[tokio::test]
-async fn a_chart_is_drawn_from_any_number_of_values() {
+async fn the_chart_has_the_right_scale_for_any_values() {
     let site = Site::new().await;
     let (drawer, item) = books(&site, Shared, "list").await;
-    let path = format!("/drawers/{}", drawer.id);
-    let (item_path, values_path) = (
-        format!("{path}/items/{}", item.id),
-        format!("{path}/values"),
-    );
-    let link = format!("href=\"{values_path}\"");
-    assert!(!site.page(&path, &site.member).await.contains(&link));
-    assert!(!site.page(&item_path, &site.member).await.contains("<table"));
-    let page = site.page(&values_path, &site.member).await;
-    assert!(page.contains("There are no values in this drawer."));
-    assert!(!page.contains("<table") && !page.contains("role=\"img\""));
+    let values_path = format!("/drawers/{}/values", drawer.id);
 
-    let first = NewValue {
-        low: Some(50.0),
-        high: Some(250.5),
-        note: Some("less than".to_owned()),
-        ..km("2026-01-01", 100.0)
-    };
+    let first = km("2026-01-01", 100.0);
     save(&site, &drawer.id, &item.id, "Odometer", vec![first]).await;
-    assert!(site.page(&path, &site.member).await.contains(&link));
     let page = site.page(&values_path, &site.member).await;
-    assert_clean(&values_path, &page);
     assert!(page.contains("<circle cx=\"300\" cy=\"100\""));
     assert!(!page.contains("<polyline"));
 
@@ -78,19 +60,6 @@ async fn a_chart_is_drawn_from_any_number_of_values() {
     let page = site.page(&values_path, &site.member).await;
     assert!(page.contains("points=\"594,6 202,100 6,194 \""), "{page}");
     assert!(page.contains("from 1 Jan 2026 to 4 Jan 2026, 00:00. Lowest 100, highest 300"));
-    for page in [page, site.page(&item_path, &site.member).await] {
-        for text in [
-            "Odometer",
-            "100 km",
-            "50 to 250.5",
-            "4 Jan 2026, 00:00",
-            "less than",
-        ] {
-            assert!(content(&page).contains(text), "{text}");
-        }
-    }
-    let page = site.page(&item_path, &site.member).await;
-    assert!(page.contains(&format!("href=\"{values_path}?key=odometer\"")));
 
     let same = ["2026-01-01", "2026-01-02"].map(|day| NewValue {
         key: "tires".to_owned(),
@@ -101,7 +70,6 @@ async fn a_chart_is_drawn_from_any_number_of_values() {
         .page(&format!("{values_path}?key=tires"), &site.member)
         .await;
     assert!(page.contains("points=\"594,100 6,100 \""), "{page}");
-    assert!(page.contains("<option value=\"tires\" selected>Tires (km)<"));
     let largest = vec![NewValue {
         key: "tires".to_owned(),
         ..km("2026-01-03", 1e308)

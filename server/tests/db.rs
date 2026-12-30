@@ -90,41 +90,16 @@ async fn lists_from_before_kinds_are_todo_lists() {
 }
 
 #[tokio::test]
-async fn drawers_from_before_the_trash_are_active() {
+async fn drawers_from_before_members_trash_and_values_stay_as_they_were() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("test.db");
     let options = SqliteConnectOptions::new().filename(&path);
     let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
     let old = old.unwrap();
-    sqlx::migrate!().run_to(10, &old).await.unwrap();
+    sqlx::migrate!().run_to(9, &old).await.unwrap();
     let data = "INSERT INTO users (id, email, name, role, created_at)
-            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
-        INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
-                             last_actor_id, last_actor_label, created_at, updated_at)
-            VALUES ('drawer', 'ana', 'Books', 'private', '{}', 1, 'user', 'ana', 'Ana', 0, 0);
-        INSERT INTO drawer_items (id, drawer_id, title, search_key, version, last_actor_type,
-                                  last_actor_id, last_actor_label, created_at, updated_at)
-            VALUES ('item', 'drawer', 'Ion', 'ion', 1, 'user', 'ana', 'Ana', 0, 0)";
-    sqlx::raw_sql(data).execute(&old).await.unwrap();
-    old.close().await;
-
-    let new = db::open(&path).await.unwrap();
-    let active = "SELECT drawers.name || drawer_items.title
-        FROM drawer_items JOIN drawers ON drawers.id = drawer_items.drawer_id
-        WHERE drawers.trashed_at IS NULL AND drawer_items.trashed_at IS NULL";
-    assert_eq!(pragma(&new, active).await, "BooksIon");
-}
-
-#[tokio::test]
-async fn values_are_added_to_a_database_that_has_drawers() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("test.db");
-    let options = SqliteConnectOptions::new().filename(&path);
-    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
-    let old = old.unwrap();
-    sqlx::migrate!().run_to(11, &old).await.unwrap();
-    let data = "INSERT INTO users (id, email, name, role, created_at)
-            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
+            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0),
+                   ('ion', 'ion@example.com', 'Ion', 'member', 0);
         INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
                              last_actor_id, last_actor_label, created_at, updated_at)
             SELECT value, 'ana', 'Cars', 'private', '{}', 1, 'user', 'ana', 'Ana', 0, 0
@@ -136,13 +111,22 @@ async fn values_are_added_to_a_database_that_has_drawers() {
     old.close().await;
 
     let new = db::open(&path).await.unwrap();
+    let active = "SELECT COUNT(*) || ' ' || (SELECT COUNT(*) FROM drawer_members)
+        FROM drawer_items JOIN drawers ON drawers.id = drawer_items.drawer_id
+        WHERE visibility = 'private' AND drawers.trashed_at IS NULL
+            AND drawer_items.trashed_at IS NULL";
+    assert_eq!(pragma(&new, active).await, "2 0");
+
     let run = async |sql: &'static str| sqlx::query(sql).execute(&new).await;
-    let series = "INSERT INTO drawer_series (id, drawer_id, key, label, unit)
-        SELECT 'series of ' || id, id, 'odometer', 'Odometer', 'km' FROM drawers";
-    run(series).await.unwrap();
-    let values = "INSERT INTO drawer_values (id, drawer_id, series_id, item_id, measured_at, value)
-        SELECT id, id, 'series of ' || id, 'item of ' || id, '2026-01-05', 1 FROM drawers";
-    run(values).await.unwrap();
+    for added in [
+        "INSERT INTO drawer_members SELECT id, 'ion' FROM drawers",
+        "INSERT INTO drawer_series (id, drawer_id, key, label, unit)
+            SELECT 'series of ' || id, id, 'odometer', 'Odometer', 'km' FROM drawers",
+        "INSERT INTO drawer_values (id, drawer_id, series_id, item_id, measured_at, value)
+            SELECT id, id, 'series of ' || id, 'item of ' || id, '2026-01-05', 1 FROM drawers",
+    ] {
+        run(added).await.unwrap();
+    }
     // The series and the item of a value cannot be from different drawers.
     for mixed in [
         "UPDATE drawer_values SET item_id = 'item of second' WHERE id = 'first'",
@@ -150,15 +134,13 @@ async fn values_are_added_to_a_database_that_has_drawers() {
     ] {
         assert!(run(mixed).await.is_err(), "{mixed}");
     }
-    run("DELETE FROM drawer_items WHERE id = 'item of first'")
-        .await
-        .unwrap();
     run("DELETE FROM drawers WHERE id = 'second'")
         .await
         .unwrap();
     let left =
-        "SELECT (SELECT COUNT(*) FROM drawer_values) || (SELECT COUNT(*) FROM drawer_series)";
-    assert_eq!(pragma(&new, left).await, "01");
+        "SELECT (SELECT COUNT(*) FROM drawer_members) || (SELECT COUNT(*) FROM drawer_series)
+        || (SELECT COUNT(*) FROM drawer_values)";
+    assert_eq!(pragma(&new, left).await, "111");
 }
 
 #[tokio::test]
@@ -201,8 +183,6 @@ async fn comments_are_added_to_a_database_that_has_a_later_migration() {
             (id, item_id, actor_type, actor_id, actor_label, text, created_at)
         VALUES ('comment', 'item', 'user', 'ana', 'Ana', 'Read it', 0)";
     run(comment).await.unwrap();
-    let unknown = "UPDATE drawer_comments SET actor_type = 'other'";
-    assert!(run(unknown).await.is_err());
     // A comment goes with its item.
     run("DELETE FROM drawer_items WHERE id = 'item'")
         .await

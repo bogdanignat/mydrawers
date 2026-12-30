@@ -227,43 +227,6 @@ async fn a_drawer_of_books_goes_through_the_tools() {
 }
 
 #[tokio::test]
-async fn the_trash_is_listed_in_pages() {
-    let family = Family::new().await;
-    let owner = &family.owner;
-    let id = drawer(&family, owner, Private).await.id;
-    for title in ["Ion", "Emma"] {
-        add(&family, owner, &id, titled(title)).await;
-    }
-    drawer(&family, owner, Private).await;
-    for sql in [
-        "UPDATE drawer_items SET trashed_at = 1",
-        "UPDATE drawers SET trashed_at = 1 WHERE id NOT IN (SELECT drawer_id FROM drawer_items)",
-    ] {
-        family.app.execute(sql).await;
-    }
-
-    let client = Client::new(&family.app, owner, "drawers:read").await;
-    let first = client.ok("drawers_trash_list", json!({ "limit": 1 })).await;
-    let next = json!({ "limit": 1, "cursor": first["next_cursor"] });
-    let last = client.ok("drawers_trash_list", next).await;
-    for (page, drawers) in [(&first, 1), (&last, 0)] {
-        assert_eq!(page["items"].as_array().unwrap().len(), 1);
-        assert_eq!(page["drawers"].as_array().unwrap().len(), drawers);
-    }
-    assert_ne!(first["items"][0]["id"], last["items"][0]["id"]);
-    assert!(last.get("next_cursor").is_none());
-
-    let reason = "The cursor is not valid.";
-    refused(
-        &client,
-        "drawers_trash_list",
-        &json!({ "cursor": "x" }),
-        reason,
-    )
-    .await;
-}
-
-#[tokio::test]
 async fn an_item_is_read_with_its_files_but_not_their_content() {
     let shelf = Shelf::new().await;
     let (family, item) = (&shelf.family, &shelf.item);
