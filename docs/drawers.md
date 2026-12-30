@@ -173,7 +173,7 @@ Then add the books themselves, if your server has a [storage for files](files.md
 | `drawer_items_create`, `drawer_items_update` | Add up to 50 items at once, all or none, and change one. |
 | `drawer_files_add` | Add a file [attached in a chat with ChatGPT](files.md#files-attached-in-chatgpt) to an item. |
 | `drawer_files_upload_link` | Get a link with which the app can [add a file](files.md#files-from-an-ai-app) to an item. |
-| `drawer_items_trash`, `drawer_items_restore` | Move an item to the trash, with its files, or bring back one from your own drawers. |
+| `drawer_items_trash`, `drawer_items_restore` | Move up to 100 items of a drawer to the trash at once, all or none, with their files, or bring back one from your own drawers. |
 | `drawer_series_list`, `drawer_values_query` | See which numbers a drawer has over time, and read them, for example for a chart. |
 | `drawer_values_save` | Save up to 200 values of an item at once, all or none. The ones that were already there are replaced. |
 | `drawer_values_delete` | Delete values of an item **forever**: there is no trash for them. |

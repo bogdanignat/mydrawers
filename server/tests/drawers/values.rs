@@ -1,3 +1,5 @@
+use std::slice::from_ref;
+
 use mydrawers::drawers::{
     Result, items,
     model::{Actor, Visibility::Private},
@@ -286,7 +288,9 @@ async fn a_series_in_the_trash_is_hidden_but_keeps_its_unit() {
         .await
         .unwrap();
     let van = garage.item("Van").await;
-    trash::put_item(db, owner, &garage.car).await.unwrap();
+    trash::put_items(db, owner, &garage.drawer, from_ref(&garage.car))
+        .await
+        .unwrap();
     assert!(
         values::series(db, owner, &garage.drawer)
             .await
@@ -327,7 +331,9 @@ async fn a_series_in_the_trash_is_hidden_but_keeps_its_unit() {
 
     // Without any value, the key is free.
     for item in [&garage.car, &van] {
-        trash::put_item(db, owner, item).await.unwrap();
+        trash::put_items(db, owner, &garage.drawer, from_ref(item))
+            .await
+            .unwrap();
         trash::purge_item(db, owner, &garage.drawer, item)
             .await
             .unwrap();
@@ -528,7 +534,9 @@ async fn the_limits_also_count_what_is_in_the_trash() {
     };
     assert_eq!(garage.query(page).await.unwrap().len(), 1000);
     let (db, owner) = (garage.family.db(), &garage.family.owner);
-    trash::put_item(db, owner, &old).await.unwrap();
+    trash::put_items(db, owner, &garage.drawer, &[old])
+        .await
+        .unwrap();
 
     garage
         .save(&garage.car, &[km("2026-01-05", 1.0)])

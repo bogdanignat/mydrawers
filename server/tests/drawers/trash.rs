@@ -1,3 +1,5 @@
+use std::slice::from_ref;
+
 use mydrawers::drawers::{
     items,
     model::{
@@ -41,7 +43,9 @@ async fn a_restored_drawer_is_private_and_has_the_same_items() {
         let id = drawer(&family, owner, Shared).await.id;
         let kept = add(&family, owner, &id, titled("Ion")).await;
         let trashed = add(&family, owner, &id, titled("Emma")).await.id;
-        trash::put_item(db, member, &trashed).await.unwrap();
+        trash::put_items(db, member, &id, from_ref(&trashed))
+            .await
+            .unwrap();
         if !is_shared_with_all {
             share_with(&family, &id, &[member]).await;
         }
@@ -87,7 +91,9 @@ async fn an_item_in_the_trash_is_not_found_or_counted() {
     let ion = add(&family, owner, &id, titled("Ion")).await.id;
     add(&family, owner, &id, titled("Emma")).await;
     let app = through_mcp(&family.member);
-    trash::put_item(db, &app, &ion).await.unwrap();
+    trash::put_items(db, &app, &id, from_ref(&ion))
+        .await
+        .unwrap();
     let (version, actor) = last_change(&family, &ion).await;
     assert_eq!(version, 2);
     assert_eq!(actor, app);
@@ -109,6 +115,79 @@ async fn an_item_in_the_trash_is_not_found_or_counted() {
     assert_eq!(restored.version, 3);
     assert_eq!(restored.last_actor, *owner);
     assert_eq!(items::counts(db, owner).await.unwrap()[&id], 2);
+}
+
+#[tokio::test]
+async fn many_items_are_moved_at_once_and_restored_one_by_one() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    let id = drawer(&family, owner, Private).await.id;
+    let batch = ["Ion", "Emma", "Ana", "Kept"].map(titled).into();
+    let created = items::create(db, owner, &id, batch).await.unwrap();
+    let ids: Vec<_> = created.into_iter().map(|item| item.id).collect();
+    let [ion, emma, ana, kept] = &ids[..] else {
+        panic!("not four items");
+    };
+    let active = async || {
+        let page = items::list(db, owner, &id, &ItemFilter::default()).await;
+        let mut ids: Vec<_> = page.unwrap().items.into_iter().map(|one| one.id).collect();
+        ids.sort();
+        ids
+    };
+
+    // One of them twice.
+    let sent = [ion, emma, ion, ana].map(String::clone);
+    let moved = trash::put_items(db, owner, &id, &sent).await;
+    assert_eq!(moved.unwrap(), 3);
+    assert_eq!(active().await, from_ref(kept));
+    let listed = trash::list(db, owner, None, None).await.unwrap();
+    assert_eq!(listed.items.len(), 3);
+    for item in [ion, emma, ana] {
+        assert!(listed.items.iter().any(|one| one.id == *item));
+        assert_eq!(last_change(&family, item).await.0, 2);
+        trash::restore_item(db, owner, &id, item).await.unwrap();
+    }
+    let mut all = ids.clone();
+    all.sort();
+    assert_eq!(active().await, all);
+}
+
+#[tokio::test]
+async fn one_wrong_item_keeps_all_out_of_the_trash() {
+    let family = Family::new().await;
+    let (db, owner, member) = (family.db(), &family.owner, &family.member);
+    let id = drawer(&family, owner, Shared).await.id;
+    let first = add(&family, owner, &id, titled("Ion")).await.id;
+    let last = add(&family, owner, &id, titled("Emma")).await.id;
+    let gone = add(&family, owner, &id, titled("Gone")).await.id;
+    trash::put_items(db, owner, &id, from_ref(&gone))
+        .await
+        .unwrap();
+    let other = drawer(&family, member, Private).await.id;
+    let elsewhere = add(&family, member, &other, titled("Ion")).await.id;
+    let private = drawer(&family, owner, Private).await.id;
+    let hidden = add(&family, owner, &private, titled("Ion")).await.id;
+
+    let before = state(&family).await;
+    for wrong in [gone, elsewhere, hidden, "missing".to_owned()] {
+        let sent = [first.clone(), wrong, last.clone()];
+        let refused = trash::put_items(db, member, &id, &sent).await.unwrap_err();
+        // The same for each of them, so that it does not say why.
+        assert_eq!(
+            refused.to_string(),
+            "item_ids[1]: This item does not exist."
+        );
+        assert_eq!(state(&family).await, before);
+    }
+    for size in [0, 101] {
+        let sent = vec![first.clone(); size];
+        let refused = trash::put_items(db, member, &id, &sent).await.unwrap_err();
+        assert_eq!(refused.to_string(), "Send between 1 and 100 items at once.");
+        assert_eq!(state(&family).await, before);
+    }
+    let sent = vec![first; 100];
+    let moved = trash::put_items(db, member, &id, &sent).await;
+    assert_eq!(moved.unwrap(), 1);
 }
 
 #[tokio::test]
@@ -139,7 +218,9 @@ async fn only_what_is_in_the_trash_is_restored_or_deleted() {
     }
     assert_eq!(state(&family).await, before);
 
-    trash::put_item(db, owner, &item).await.unwrap();
+    trash::put_items(db, owner, &id, from_ref(&item))
+        .await
+        .unwrap();
     item_is_refused(&other, "not found").await;
     // Not one by one while the whole drawer is there.
     trash::put_drawer(db, owner, &id).await.unwrap();

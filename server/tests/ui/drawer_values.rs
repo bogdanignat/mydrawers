@@ -1,5 +1,7 @@
 //! The values of items on their pages, and the chart of a series.
 
+use std::slice::from_ref;
+
 use axum::http::StatusCode;
 use mydrawers::drawers::{
     items,
@@ -139,7 +141,8 @@ async fn the_values_of_one_item_are_shown_alone() {
         let new = vec![km("2026-01-05", first), km("2026-01-06", first + 1.0)];
         save(&site, &drawer.id, &item.id, "Odometer", new).await;
     }
-    trash::put_item(family.db(), owner, &gone.id).await.unwrap();
+    let moved = trash::put_items(family.db(), owner, &drawer.id, from_ref(&gone.id)).await;
+    assert_eq!(moved.unwrap(), 1);
 
     let path = format!("/drawers/{}/values", drawer.id);
     let odometer = format!("{path}?key=odometer");

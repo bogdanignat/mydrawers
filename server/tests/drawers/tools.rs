@@ -186,8 +186,11 @@ async fn a_drawer_of_books_goes_through_the_tools() {
     expected.as_object_mut().unwrap().remove("due_on");
     assert_eq!(client.ok("drawer_items_update", clear).await, expected);
 
-    let trashed = client.ok("drawer_items_trash", item.clone()).await;
-    assert_eq!(trashed["id"], book["id"]);
+    let batch = json!({ "drawer_id": id, "item_ids": [book["id"]] });
+    let trashed = client.ok("drawer_items_trash", batch).await;
+    assert_eq!(trashed["moved"], 1);
+    let message = trashed["message"].as_str().unwrap();
+    assert!(message.contains("drawer_items_restore") && message.contains("web app"));
     let trash = client.ok("drawers_trash_list", json!({})).await;
     let in_trash = &trash["items"][0];
     let expected = json!({
@@ -265,8 +268,8 @@ async fn the_tools_leave_the_files_in_the_storage() {
     assert_eq!((added, stored(&storage)), ("ok", 2));
 
     let client = Client::new(&shelf.family.app, &shelf.family.owner, "drawers:write").await;
-    let item = json!({ "drawer_id": shelf.drawer, "item_id": shelf.item });
-    client.ok("drawer_items_trash", item).await;
+    let batch = json!({ "drawer_id": shelf.drawer, "item_ids": [shelf.item] });
+    client.ok("drawer_items_trash", batch).await;
     let drawer = json!({ "drawer_id": shelf.drawer });
     client.ok("drawers_trash", drawer).await;
     assert_eq!((shelf.known().await, stored(&storage)), ([2, 2, 2], 2));
@@ -298,7 +301,10 @@ fn calls(drawer_id: &str, item_id: &str) -> [(&'static str, Value); 8] {
         ("drawers_trash", drawer),
         ("drawer_items_read", item.clone()),
         ("drawer_items_update", retitle),
-        ("drawer_items_trash", item),
+        (
+            "drawer_items_trash",
+            json!({ "drawer_id": drawer_id, "item_ids": [item_id] }),
+        ),
     ]
 }
 
@@ -411,6 +417,19 @@ async fn bad_changes_are_refused_with_advice() {
         "Nothing in this call was saved",
     ] {
         refused(&client, "drawer_items_create", &batch, reason).await;
+    }
+
+    for size in [0, 101] {
+        let batch = json!({ "drawer_id": id, "item_ids": vec![&item; size] });
+        let reason = "between 1 and 100 items";
+        refused(&client, "drawer_items_trash", &batch, reason).await;
+    }
+    let batch = json!({ "drawer_id": id, "item_ids": [item, "missing"] });
+    for reason in [
+        "item_ids[1]: This item does not exist",
+        "Nothing in this call was saved",
+    ] {
+        refused(&client, "drawer_items_trash", &batch, reason).await;
     }
     assert_eq!(state(&family).await, before);
 }
