@@ -116,6 +116,52 @@ async fn drawers_from_before_the_trash_are_active() {
 }
 
 #[tokio::test]
+async fn values_are_added_to_a_database_that_has_drawers() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("test.db");
+    let options = SqliteConnectOptions::new().filename(&path);
+    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
+    let old = old.unwrap();
+    sqlx::migrate!().run_to(11, &old).await.unwrap();
+    let data = "INSERT INTO users (id, email, name, role, created_at)
+            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
+        INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
+                             last_actor_id, last_actor_label, created_at, updated_at)
+            SELECT value, 'ana', 'Cars', 'private', '{}', 1, 'user', 'ana', 'Ana', 0, 0
+            FROM json_each('[\"first\", \"second\"]');
+        INSERT INTO drawer_items (id, drawer_id, title, search_key, version, last_actor_type,
+                                  last_actor_id, last_actor_label, created_at, updated_at)
+            SELECT 'item of ' || id, id, 'Car', 'car', 1, 'user', 'ana', 'Ana', 0, 0 FROM drawers";
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    old.close().await;
+
+    let new = db::open(&path).await.unwrap();
+    let run = async |sql: &'static str| sqlx::query(sql).execute(&new).await;
+    let series = "INSERT INTO drawer_series (id, drawer_id, key, label, unit)
+        SELECT 'series of ' || id, id, 'odometer', 'Odometer', 'km' FROM drawers";
+    run(series).await.unwrap();
+    let values = "INSERT INTO drawer_values (id, drawer_id, series_id, item_id, measured_at, value)
+        SELECT id, id, 'series of ' || id, 'item of ' || id, '2026-01-05', 1 FROM drawers";
+    run(values).await.unwrap();
+    // The series and the item of a value cannot be from different drawers.
+    for mixed in [
+        "UPDATE drawer_values SET item_id = 'item of second' WHERE id = 'first'",
+        "UPDATE drawer_values SET series_id = 'series of second' WHERE id = 'first'",
+    ] {
+        assert!(run(mixed).await.is_err(), "{mixed}");
+    }
+    run("DELETE FROM drawer_items WHERE id = 'item of first'")
+        .await
+        .unwrap();
+    run("DELETE FROM drawers WHERE id = 'second'")
+        .await
+        .unwrap();
+    let left =
+        "SELECT (SELECT COUNT(*) FROM drawer_values) || (SELECT COUNT(*) FROM drawer_series)";
+    assert_eq!(pragma(&new, left).await, "01");
+}
+
+#[tokio::test]
 async fn connections_use_the_expected_settings() {
     let app = TestApp::without_users(&[]).await;
     assert_eq!(pragma(&app.state.db, "PRAGMA journal_mode").await, "wal");

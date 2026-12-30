@@ -27,6 +27,7 @@
     {{ ui::visibility(crate::pages::drawers::is_shared(drawer), drawer.owner_id == shell.user_id, drawer.owner_name) }}
     {% if !drawer.members.0.is_empty() %}<span class="min-w-0">with {% for member in drawer.members.0 %}{{ member.name }}{% if !loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
   </p>
+  {% if has_values %}{{ ui::link(format!("/drawers/{}/values", self.drawer.id), "Values over time") }}{% endif %}
   {% if !items.is_empty() || !query.is_empty() %}
   <form class="flex max-w-xl flex-wrap items-center gap-2" action="{{ crate::pages::drawers::address(drawer.id) }}" role="search" aria-label="This drawer">
     <input class="block min-h-11 min-w-0 flex-1 rounded-md border border-control bg-surface px-3 lg:min-h-9" type="search" name="q" value="{{ query }}" maxlength="200" placeholder="Search this drawer" aria-label="Search this drawer" autocomplete="off">

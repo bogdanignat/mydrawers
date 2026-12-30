@@ -9,14 +9,16 @@ These are not the drawers inside **Notes**, which are folders of notes.
 ## How it works
 
 - **Made and changed from the AI chat.** In the web app you see a drawer, search it, add and delete [files](files.md),
-  move things to the [trash](#trash), restore them or delete them forever. Everything else is done by your AI app.
+  see its [values over time](#values-over-time), move things to the [trash](#trash), restore them or delete them
+  forever. Everything else is done by your AI app.
 - **Every item has a title, notes and a date**, of which only the title is required. The other fields are chosen for
   each drawer.
 - **The date is only shown.** A drawer can call it `Expires` or `Return by`, and the AI app can find what is due before
   a day. It does not remind you: for that, ask for a task with a reminder.
 - **No silent overwriting.** An app that has read an old version of a drawer or an item cannot overwrite the new one.
-- **Deleting starts in the trash.** An AI app can only move things there and restore them; see [Trash](#trash). There is
-  no history of changes: only a [backup](backup.md) has the old values.
+- **Deleting starts in the trash.** An AI app can only move drawers and items there and restore them; see
+  [Trash](#trash). The exception is the [values over time](#values-over-time), which it can delete forever. There is no
+  history of changes: only a [backup](backup.md) has what was there before.
 
 An app needs access to the module `drawers`. The apps and tokens that you had before it was enabled do not get this
 access by themselves: disconnect the app in **Connect AI** and connect it again, or create a new token.
@@ -45,7 +47,7 @@ The AI app chooses between what mydrawers can already show. It cannot send HTML 
 | | `shared` | `private` |
 | --- | --- | --- |
 | See the drawer, its items and their files | Everyone on your server | Its owner and the members he has chosen |
-| Add and change items, move them to the trash, add and delete files | Everyone on your server | Its owner and the members he has chosen |
+| Add and change items, move them to the trash, add and delete files and values | Everyone on your server | Its owner and the members he has chosen |
 | Rename it, change its layout or fields | Only its owner | Only its owner |
 | Change who sees it | Its owner or an admin can make it `private` | Only its owner can choose members or make it `shared` |
 | Move it to the trash | Its owner or an admin | Only its owner |
@@ -59,6 +61,26 @@ only the rights of a member there. The page of the drawer shows with whom it is 
 - Making the drawer `shared` forgets the chosen members. If it becomes `private` again, only its owner sees it, until
   he chooses again.
 - A member who is deactivated loses the drawers that others chose to share with him, also after he is activated again.
+
+## Values over time
+
+An item can also have numbers that change over time: the odometer and the fuel consumption of a car, a water meter, the
+temperature of a room. Tell your AI app what to write down: "The car has 45,200 km today." Then ask for a chart in the
+chat: "How many kilometers did I drive each month?"
+
+- Each number is in a **series** of the drawer, which has a name and a unit, such as `Odometer` in `km`. Several items can
+  have values in the same series.
+- **The unit never changes and nothing is converted.** A value in another unit is refused.
+- A value has a day, or a day with the hour and the minute, in your local time. It can also have a note and the limits
+  between which it is considered normal.
+- **The same series, item and time means the same value:** the new number replaces the old one. So an import that was
+  interrupted can be sent again.
+- In the web app, the page of an item has a table of its values. **Values over time**, on the page of the drawer, has a
+  line chart and a table for each series, with its newest 500 values.
+- **Deleting a value is final**, also from the AI app: there is no trash for values. While an item is in the trash, its
+  values are hidden, and they come back with it.
+- A series disappears with its last value. Its key can get another unit after its values are deleted forever, also those
+  of items in the trash.
 
 ## Trash
 
@@ -117,12 +139,17 @@ Then add the books themselves, if your server has a [storage for files](files.md
 | `drawer_items_list`, `drawer_items_read` | Search the items, also by date, and read one with its notes and the names of its files. |
 | `drawer_items_create`, `drawer_items_update` | Add up to 50 items at once, all or none, and change one. |
 | `drawer_items_trash`, `drawer_items_restore` | Move an item to the trash, with its files, or bring back one from your own drawers. |
+| `drawer_series_list`, `drawer_values_query` | See which numbers a drawer has over time, and read them, for example for a chart. |
+| `drawer_values_save` | Save up to 200 values of an item at once, all or none. The ones that were already there are replaced. |
+| `drawer_values_delete` | Delete values of an item **forever**: there is no trash for them. |
 
-No tool deletes a drawer or an item forever. The tools that only find and read need `drawers:read`, the others `drawers:write`.
+No tool deletes a drawer or an item forever, only values. The tools that only find and read need `drawers:read`, the
+others `drawers:write`.
 
 ## Limits
 
 - 50 drawers for each user and 1000 items in each drawer, with those in the trash.
+- 500 series and 20,000 values in each drawer, with those of the items in the trash.
 - 12 fields in a drawer, 10 values in a `choice` and 6 columns in a table.
 - 200 characters for a title, 2000 for the notes and 300 for the value of a field.
 - The page of a drawer shows the 100 most recently changed items; search to find the others.

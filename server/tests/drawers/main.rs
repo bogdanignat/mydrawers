@@ -9,6 +9,8 @@ mod files;
 mod members;
 mod tools;
 mod trash;
+mod values;
+mod values_tools;
 mod view_spec;
 
 use common::{
@@ -39,7 +41,7 @@ fn refusal(error: Error) -> &'static str {
     }
 }
 
-/// Every column of every drawer, item and chosen member.
+/// Every column of every drawer, item, chosen member, series and value.
 async fn state(family: &Family) -> String {
     let sql = "SELECT coalesce(group_concat(line, char(10) ORDER BY line), '') FROM (
             SELECT concat_ws('|', id, owner_id, name, visibility, view_spec, version,
@@ -51,7 +53,12 @@ async fn state(family: &Family) -> String {
                 last_actor_type, last_actor_id, last_actor_label, created_at, updated_at, trashed_at)
             FROM drawer_items
             UNION ALL
-            SELECT concat_ws('|', drawer_id, user_id) FROM drawer_members)";
+            SELECT concat_ws('|', drawer_id, user_id) FROM drawer_members
+            UNION ALL
+            SELECT concat_ws('|', id, drawer_id, key, label, unit) FROM drawer_series
+            UNION ALL
+            SELECT concat_ws('|', id, drawer_id, series_id, item_id, measured_at, value, low, high, note)
+            FROM drawer_values)";
     let query = sqlx::query_scalar(sql);
     query.fetch_one(family.db()).await.unwrap()
 }

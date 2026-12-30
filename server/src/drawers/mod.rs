@@ -1,5 +1,5 @@
-//! Drawers, their items and the files of these. Everything goes through `service`, `items`, `files` and
-//! `trash`, which decide what the actor may see and do.
+//! Drawers, their items, and the files and values of these. Everything goes through `service`, `items`,
+//! `files`, `values` and `trash`, which decide what the actor may see and do.
 
 pub mod accent;
 pub mod access;
@@ -11,6 +11,7 @@ pub mod model;
 mod repository;
 pub mod service;
 pub mod trash;
+pub mod values;
 pub mod view_spec;
 
 use crate::actor::BeginError;
@@ -32,9 +33,13 @@ pub enum Error {
     },
     #[error("{0}")]
     Invalid(String),
-    /// Which item of a batch was refused. Nothing of the batch is written.
-    #[error("items[{index}]: {error}")]
-    At { index: usize, error: Box<Error> },
+    /// What was refused in which list of a batch. Nothing of the batch is written.
+    #[error("{list}[{index}]: {error}")]
+    At {
+        list: &'static str,
+        index: usize,
+        error: Box<Error>,
+    },
     #[error("Something went wrong. Please try again.")]
     Internal(#[from] anyhow::Error),
 }
@@ -54,6 +59,14 @@ pub enum FileError {
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
+}
+
+fn at(list: &'static str, index: usize, error: Error) -> Error {
+    Error::At {
+        list,
+        index,
+        error: Box::new(error),
+    }
 }
 
 impl From<BeginError> for Error {

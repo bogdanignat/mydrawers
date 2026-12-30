@@ -25,19 +25,23 @@ use crate::{
     state, titled,
 };
 
-const READ_TOOLS: [&str; 6] = [
+const READ_TOOLS: [&str; 8] = [
     "drawer_items_list",
     "drawer_items_read",
     "drawer_people_list",
+    "drawer_series_list",
+    "drawer_values_query",
     "drawers_list",
     "drawers_read",
     "drawers_trash_list",
 ];
-const WRITE_TOOLS: [&str; 8] = [
+const WRITE_TOOLS: [&str; 10] = [
     "drawer_items_create",
     "drawer_items_restore",
     "drawer_items_trash",
     "drawer_items_update",
+    "drawer_values_delete",
+    "drawer_values_save",
     "drawers_create",
     "drawers_restore",
     "drawers_trash",
@@ -96,7 +100,9 @@ async fn every_tool_says_what_it_does() {
         }
         let hints = &tool["annotations"];
         assert_eq!(hints["readOnlyHint"], READ_TOOLS.contains(&name), "{name}");
-        let destructive = name.ends_with("_update") || name.ends_with("_trash");
+        // Saving values replaces the old ones.
+        let destructive = ["_update", "_trash", "_delete", "_save"];
+        let destructive = destructive.iter().any(|end| name.ends_with(end));
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
     }
 }

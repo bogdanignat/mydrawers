@@ -90,6 +90,8 @@ fn drawers_advice(error: &drawers::Error) -> String {
             " Use drawers_list to find the right id, or drawers_trash_list if the user may have moved it \
              to the trash."
         }
+        NotFound("series") => " Use drawer_series_list to find the right key.",
+        NotFound("value") => " Use drawer_values_query with the item_id to find its values.",
         NotFound(_) => {
             " Use drawer_items_list to find the right id, or drawers_trash_list if the user may have \
              moved it to the trash."
@@ -98,9 +100,13 @@ fn drawers_advice(error: &drawers::Error) -> String {
             " Only the owner of a drawer can rename it, change its view_spec or choose with whom it is \
              shared. An admin can also move a `shared` drawer to the trash or make it private."
         }
-        Conflict { .. } => {
-            " Read it again with drawers_read or drawer_items_read before changing it."
+        // Also from the tools for values, which drawer_items_read does not show.
+        Conflict { what: "item", .. } => {
+            " Read it again with drawer_items_read before changing it. If you were saving or deleting \
+             values, then read its values too, with drawer_values_query, and send only what still has \
+             to change."
         }
+        Conflict { .. } => " Read it again with drawers_read before changing it.",
         Invalid(_) => "",
         At { error, .. } => {
             return format!("{} Nothing in this call was saved.", drawers_advice(error));

@@ -121,6 +121,26 @@ pub async fn update(
     Ok(())
 }
 
+/// The next version of an item whose values were changed. Returns it.
+pub async fn raise_version(
+    db: impl SqliteExecutor<'_>,
+    actor: &Actor,
+    id: &str,
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "UPDATE drawer_items SET version = version + 1, updated_at = ?, last_actor_type = ?,
+             last_actor_id = ?, last_actor_label = ?
+         WHERE id = ? RETURNING version",
+    )
+    .bind(now())
+    .bind(actor.kind)
+    .bind(&actor.user.id)
+    .bind(&actor.label)
+    .bind(id)
+    .fetch_one(db)
+    .await
+}
+
 pub async fn delete(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM drawer_items WHERE id = ?")
         .bind(id)
@@ -136,7 +156,8 @@ pub async fn delete_untouched(
     user_id: &str,
     id: &str,
 ) -> sqlx::Result<()> {
-    // Whatever else an item will have, such as comments, must be added to this condition.
+    // Whatever else an item will have, such as comments, must be added to this condition. Saving values
+    // raises the version.
     sqlx::query(
         "DELETE FROM drawer_items
          WHERE id = ?1 AND version = 1 AND trashed_at IS NULL

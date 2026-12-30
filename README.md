@@ -81,6 +81,9 @@ What the AI can do:
 | `drawers_create`, `drawers_update`, `drawer_items_create`, `drawer_items_update` | Make and change drawers and their items, and share a drawer with **all** members. |
 | `drawers_trash`, `drawer_items_trash` | Move a drawer or an item to the trash. No tool can delete one forever. |
 | `drawers_trash_list`, `drawers_restore`, `drawer_items_restore` | See what is in the trash of your own drawers and bring it back. |
+| `drawer_series_list`, `drawer_values_query` | Read the numbers that items have over time, such as the odometer of a car, for example for a chart. |
+| `drawer_values_save` | Save such numbers, and replace those of the same time. |
+| `drawer_values_delete` | Delete such numbers **for good**: there is no trash for them. |
 | `memory_list` | Find your own memories and the shared ones of the family. |
 | `memory_save`, `memory_update` | Save a short fact, private or shared with **all** members, or change it. |
 | `memory_delete` | Delete a memory **for good**: there is no trash. Only an admin can delete a shared one. |

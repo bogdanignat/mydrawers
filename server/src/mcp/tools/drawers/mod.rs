@@ -10,6 +10,8 @@ mod items_find;
 mod people;
 mod summary;
 mod trash;
+mod values_change;
+mod values_find;
 
 use rmcp::{
     handler::server::tool::ToolRouter,
@@ -32,6 +34,8 @@ pub fn tools() -> ToolRouter<Server> {
         + Server::drawer_item_find_tools()
         + Server::drawer_item_change_tools()
         + Server::drawer_trash_tools()
+        + Server::drawer_value_find_tools()
+        + Server::drawer_value_change_tools()
 }
 
 #[derive(Deserialize, JsonSchema)]

@@ -1,11 +1,13 @@
 //! The pages of the Drawers module. They show the drawers and their items, and can only move them to
 //! the trash and back, delete what is there and add files; every other change is made from the AI apps.
 
+mod chart;
 mod delete;
 pub mod files;
 mod item;
 mod show;
 pub mod trash;
+mod values;
 
 use std::time::Duration;
 
@@ -57,6 +59,7 @@ pub fn upload_routes(state: AppState) -> Router<AppState> {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/drawers/{id}", get(show::show))
+        .route("/drawers/{id}/values", get(values::show))
         .route(trash::PATH, get(trash::list))
         .route("/drawers/{id}/trash", post(trash::put_drawer))
         .route("/drawers/{id}/restore", post(trash::restore_drawer))

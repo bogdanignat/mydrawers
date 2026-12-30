@@ -1,11 +1,13 @@
-//! All SQL about drawers, their items and files. In every query that reads them for a user, `?1` is that
-//! user.
+//! All SQL about drawers, their items, files and values. In every query that reads them for a user, `?1`
+//! is that user.
 
 pub mod drawers;
 pub mod files;
 pub mod items;
 pub mod members;
+pub mod series;
 pub mod trash;
+pub mod values;
 
 /// What a user can see: his own drawers, the shared ones and those shared with him, without those in the
 /// trash. An item can also be in the trash by itself, so a query about items checks that too.

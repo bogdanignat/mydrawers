@@ -9,6 +9,7 @@ use crate::{
         files, items,
         model::{Actor, Drawer, DrawerFile, Item},
         service,
+        values::{self, model::LatestValues},
     },
     error::AppError,
 };
@@ -23,6 +24,7 @@ struct ItemPage {
     files: Vec<DrawerFile>,
     /// Files can be added.
     has_storage: bool,
+    latest: LatestValues,
 }
 
 pub async fn show(
@@ -39,6 +41,7 @@ pub async fn show(
         due: due(&drawer.view_spec, &item),
         files: files::list_for_item(&state.db, &actor, &item.id).await?,
         has_storage: state.storage.is_some(),
+        latest: values::latest::of_item(&state.db, &actor, &drawer_id, &item.id).await?,
         drawer,
         item,
     })

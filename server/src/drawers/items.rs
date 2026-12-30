@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{
-    Error, Result, access, invalid,
+    Result, access, at, invalid,
     model::{Actor, Content, Item, ItemFilter, ItemPage, ItemUpdate, ViewSpec},
     repository::items,
     view_spec::is_date,
@@ -35,10 +35,7 @@ pub async fn create(
     let mut created = Vec::with_capacity(new.len());
     for (index, new) in new.iter().enumerate() {
         let content = apply(&drawer.view_spec, &Content::default(), new);
-        let content = content.map_err(|error| Error::At {
-            index,
-            error: Box::new(error),
-        })?;
+        let content = content.map_err(|error| at("items", index, error))?;
         let id = items::insert(&mut *tx, &actor, drawer_id, &content).await?;
         created.push(access::find_item(&mut *tx, &actor, &id).await?);
     }
