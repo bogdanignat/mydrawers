@@ -24,7 +24,8 @@ struct NewItem {
     /// On one line.
     #[schemars(length(min = 1, max = 200))]
     title: String,
-    /// Plain text.
+    /// Plain text, shown with its line breaks; Markdown is not formatted. Put the title of each part on
+    /// its own line and an empty line between parts.
     #[schemars(length(max = 10000))]
     notes: Option<String>,
     /// Values by the keys of the drawer's fields. All are strings: a number as `"12.5"`, a date as
@@ -81,7 +82,11 @@ struct UpdateItem {
 #[tool_router(router = drawer_item_change_tools, vis = "pub(super)")]
 impl Server {
     /// Add items to a drawer, all in one call: either all are saved or none. Read the drawer first,
-    /// for the keys of its fields.
+    /// for the keys of its fields. An item is a thing or a whole document. A document with many rows,
+    /// entries or sections is still one item: put its numbers on it with drawer_values_save and the
+    /// rest in its notes. Only a list of separate things, such as an inventory, has an item for each.
+    /// If both ways could fit, or one document would become more than 10 items, first tell the user the
+    /// options and which one you recommend, and let him choose.
     #[tool(
         title = "Add items to a drawer",
         annotations(

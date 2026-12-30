@@ -44,7 +44,8 @@ struct ValueToSave {
     /// gives.
     low: Option<f64>,
     high: Option<f64>,
-    /// What the number alone does not say, such as `less than`. On one line.
+    /// What the number alone does not say, such as `less than`. On one line. What is the same for many
+    /// values goes once in the notes of the item.
     #[schemars(length(max = 200))]
     note: Option<String>,
 }
@@ -97,7 +98,9 @@ struct Deleted {
 impl Server {
     /// Save numbers of an item over time, such as the odometer of a car, all in one call: either all
     /// are saved or none. A value with the same series, item and measured_at is replaced, and the old
-    /// one is not kept, so the same import can be sent again. Call drawer_series_list first.
+    /// one is not kept, so the same import can be sent again. Call drawer_series_list first. The page
+    /// of the item shows the newest value of each series in a table, so all the numbers of a document
+    /// go on its one item, each with its own date.
     #[tool(
         title = "Save values over time",
         annotations(
