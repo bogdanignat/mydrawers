@@ -52,8 +52,9 @@ The AI app chooses between what mydrawers can already show. It cannot send HTML 
 - **Fields:** each one has a key, a label and a kind: `text`, `number`, `date` or `choice`, which allows only the
   values in its list.
 - **Subtitle, badge and columns** are keys of these fields. A table without chosen columns shows the first 4 fields.
-- **Order:** the last changed items come first. A drawer can put the newest first by one of its `date` fields, with
-  `newest_by`: "Show the newest documents first, by their date." Items without that date come last.
+- **Order:** the last changed items come first. Ask your AI app for the newest first, by the date of the items or by a
+  field of the kind `date`: "Show the newest documents first, by their date." It sets `newest_by`. Items without that
+  date come last.
 - **A field that is removed** from the drawer is only hidden. Its values come back if it is added again with the same
   key.
 

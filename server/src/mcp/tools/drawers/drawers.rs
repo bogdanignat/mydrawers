@@ -139,8 +139,8 @@ impl Server {
         Ok(Json(DrawerSummary::new(&self.public_url, actor, created)))
     }
 
-    /// Rename a drawer, change its fields or its layout, share it with some members or with all of
-    /// them, or make it private again. What you leave out stays as it is.
+    /// Rename a drawer, change its fields, its layout or the order of its items (`newest_by`), share it
+    /// with some members or with all of them, or make it private again. What you leave out stays as it is.
     #[tool(
         title = "Update a drawer",
         annotations(

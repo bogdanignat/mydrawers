@@ -191,6 +191,7 @@ async fn a_drawer_can_show_the_newest_dates_first() {
     for (title, bought) in bought {
         let item = ItemUpdate {
             title: Some(title.to_owned()),
+            due_on: (title == "Old").then(|| "2027-03-01".to_owned()),
             ..fields(&[("bought", bought)])
         };
         add(&family, owner, &id, item).await;
@@ -202,14 +203,22 @@ async fn a_drawer_can_show_the_newest_dates_first() {
         ["Undated", "Same day", "Old", "Not a date", "New"]
     );
 
-    newest_first["newest_by"] = json!("bought");
-    let update = DrawerUpdate {
-        view_spec: Some(spec(newest_first)),
-        ..DrawerUpdate::default()
-    };
-    service::update(db, owner, &id, 1, update).await.unwrap();
-    let newest = found(&family, owner, &id, &query("")).await;
-    assert_eq!(newest, ["Same day", "New", "Old", "Undated", "Not a date"]);
+    let by_field = ["Same day", "New", "Old", "Undated", "Not a date"];
+    let by_due_on = ["Old", "Undated", "Same day", "Not a date", "New"];
+    for (version, key, expected) in [(1, "bought", by_field), (2, "due_on", by_due_on)] {
+        newest_first["newest_by"] = json!(key);
+        let update = DrawerUpdate {
+            view_spec: Some(spec(newest_first.clone())),
+            ..DrawerUpdate::default()
+        };
+        let updated = service::update(db, owner, &id, version, update).await;
+        updated.unwrap();
+        assert_eq!(
+            found(&family, owner, &id, &query("")).await,
+            expected,
+            "{key}"
+        );
+    }
 }
 
 #[tokio::test]

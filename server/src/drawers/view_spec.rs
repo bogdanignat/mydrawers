@@ -12,6 +12,8 @@ use crate::actor::line;
 const MAX_FIELDS: usize = 12;
 const MAX_COLUMNS: usize = 6;
 const MAX_CHOICES: usize = 10;
+/// In `newest_by`, the date that every item has.
+const DUE_ON: &str = "due_on";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,7 +29,8 @@ pub struct ViewSpec {
     /// For the table.
     #[serde(default)]
     pub columns: Vec<String>,
-    /// The key of a date field: the items with the newest dates come first. Without it, the last changed.
+    /// The key of a date field, or `DUE_ON`: the items with the newest dates come first. Without it, the
+    /// last changed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub newest_by: Option<String>,
     /// What the date of an item means, such as `Expires`.
@@ -95,11 +98,11 @@ impl ViewSpec {
         }
         let is_date_field = |key: &String| {
             let mut fields = fields.iter();
-            fields.any(|field| field.key == *key && field.kind == FieldKind::Date)
+            key == DUE_ON || fields.any(|field| field.key == *key && field.kind == FieldKind::Date)
         };
         if !self.newest_by.as_ref().is_none_or(is_date_field) {
             return Err(invalid(
-                "`newest_by` must be the key of a field of the kind `date`.",
+                "`newest_by` must be `due_on` or the key of a field of the kind `date`.",
             ));
         }
         let due_label = self.due_label.map(|label| {
