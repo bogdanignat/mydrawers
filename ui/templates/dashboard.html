@@ -8,14 +8,14 @@
 {{ ui::heading("Dashboard") }}
 <ul class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
   {% if shell.has_notes %}
-  {{ ui::drawer_card("/notes", "Notes", "note", notes, "sage") }}
+  {{ ui::drawer_card("/notes", "Notes", "note", notes, crate::pages::drawers::Front::Named("sage".into())) }}
   {% endif %}
   {% if shell.has_tasks %}
-  {{ ui::drawer_card("/todos", "To-dos", "todo", todos, "ochre") }}
-  {{ ui::drawer_card("/lists", "Lists", "list", checklists, "slate") }}
+  {{ ui::drawer_card("/todos", "To-dos", "todo", todos, crate::pages::drawers::Front::Named("ochre".into())) }}
+  {{ ui::drawer_card("/lists", "Lists", "list", checklists, crate::pages::drawers::Front::Named("slate".into())) }}
   {% endif %}
   {% for (drawer, count) in drawers %}
-  {{ ui::drawer_card(crate::pages::drawers::address(drawer.id), drawer.name, crate::pages::drawers::icon(drawer), count, crate::pages::drawers::accent(drawer)) }}
+  {{ ui::drawer_card(crate::pages::drawers::address(drawer.id), drawer.name, crate::pages::drawers::icon(drawer), count, crate::pages::drawers::front(drawer)) }}
   {% endfor %}
 </ul>
 {% endblock %}

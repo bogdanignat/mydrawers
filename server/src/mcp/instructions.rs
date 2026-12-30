@@ -44,7 +44,8 @@ Open a drawer with drawers_read, find its items with drawer_items_list and open 
 drawer_items_read. Add items with drawer_items_create, many in a single call. Change them with \
 drawers_update and drawer_items_update; drawers_delete and drawer_items_delete are for good, so use \
 them only when the user asks for it.\n\
-Never write HTML or styles: choose in `view_spec` a layout and the fields that the items have. \
+Never write HTML or styles: choose in `view_spec` a layout, a color (any `#rrggbb`) and the fields \
+that the items have. \
 `shelf` is for books and other things with covers, `gallery` for pictures, `table` for comparing \
 values in columns, `list` for anything simple.\n\
 Files (pictures, PDFs, EPUBs) are uploaded by the user on the web page at `web_url`: give him the \

@@ -1,8 +1,9 @@
 use mydrawers::drawers::{
+    accent::Accent,
     items,
     model::{DrawerUpdate, ViewSpec, Visibility::Private},
     service,
-    view_spec::{Accent, Layout},
+    view_spec::Layout,
 };
 use serde_json::{Value, from_value, json};
 
@@ -37,7 +38,6 @@ fn unknown_names_are_not_read() {
         json!({}),
         with("layout", json!("grid")),
         with("layout", json!("Shelf")),
-        with("accent", json!("#ff0000")),
         with("html", json!("<b>")),
         with_field(json!({ "key": "x", "label": "x", "kind": "url" })),
         with_field(json!({ "key": "x", "label": "x", "kind": "text", "style": "x" })),
@@ -48,6 +48,20 @@ fn unknown_names_are_not_read() {
     let smallest = spec(json!({ "layout": "gallery" }));
     assert_eq!(smallest.layout, Layout::Gallery);
     assert_eq!(smallest.accent, Accent::Slate);
+}
+
+#[test]
+fn an_accent_is_a_name_or_any_color() {
+    for name in ["slate", "amber", "emerald", "sky", "rose", "violet"] {
+        assert_eq!(json!(spec(with("accent", json!(name))).accent), name);
+    }
+    let custom = spec(with("accent", json!("#C2410C"))).accent;
+    assert_eq!(json!(custom), "#c2410c");
+    // No `#`, too short, too long, and a sign, which `from_str_radix` reads.
+    for bad in ["red", "#fff", "#ff0000\"", "#+f0000"] {
+        let read = from_value::<ViewSpec>(with("accent", json!(bad)));
+        assert!(read.is_err(), "{bad}");
+    }
 }
 
 #[tokio::test]

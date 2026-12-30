@@ -114,6 +114,26 @@ async fn every_layout_shows_its_fields() {
 }
 
 #[tokio::test]
+async fn any_color_is_drawn_with_a_visible_icon_on_it() {
+    let site = Site::new().await;
+    let (family, owner) = (&site.family, &site.family.owner);
+    for (layout, color, on_it) in [
+        ("shelf", "#c2410c", "dark"),
+        ("gallery", "#ffff00", "light"),
+    ] {
+        let drawer = new_drawer(family, owner, Private, spec(layout, color)).await;
+        add(family, owner, &drawer.id, titled("Ion")).await;
+        for path in ["/", &format!("/drawers/{}", drawer.id)] {
+            let page = site.page(path, &site.owner).await;
+            assert_clean(path, &page);
+            let (before, _) = page.split_once(&format!("fill=\"{color}\"")).unwrap();
+            let (_, class) = before.rsplit_once("text-on-").unwrap();
+            assert!(class.starts_with(on_it), "{color} {path}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn what_a_drawer_does_not_say_has_a_default() {
     let site = Site::new().await;
     let (family, owner) = (&site.family, &site.family.owner);

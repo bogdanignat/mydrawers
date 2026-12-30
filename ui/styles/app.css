@@ -29,6 +29,9 @@
   --color-drawer-sky: light-dark(#afd8ec, #234a5e);
   --color-drawer-rose: light-dark(#eec1c4, #5c3339);
   --color-drawer-violet: light-dark(#d1c6e9, #463b60);
+  /* On a color chosen by the user, which is the same in both themes. */
+  --color-on-light: #23211e;
+  --color-on-dark: #f8f6f2;
 }
 
 @layer base {

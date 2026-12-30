@@ -4,7 +4,10 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Serialize;
 
 use crate::{
-    drawers::model::{Actor, Drawer, DrawerFile, Item, ViewSpec},
+    drawers::{
+        accent::Accent,
+        model::{Actor, Drawer, DrawerFile, Item, ViewSpec},
+    },
     mcp::tools::summary::Visibility,
 };
 
@@ -155,9 +158,13 @@ pub mod schema {
         /// `shelf`: covers on a shelf, such as books. `gallery`: large pictures. `table`: rows with
         /// `columns`, to compare values. `list`: simple rows.
         layout: Layout,
-        /// Defaults to `slate`.
-        #[schemars(default)]
-        accent: Accent,
+        /// The color of the drawer: one of the names or, for any color that the user asks for,
+        /// `#rrggbb`, such as `#c2410c`. Defaults to `slate`.
+        #[schemars(
+            default = "default_accent",
+            regex(pattern = "^(slate|amber|emerald|sky|rose|violet|#[0-9a-fA-F]{6})$")
+        )]
+        accent: String,
         /// Every item also has a title, notes and a date, so do not add fields for them.
         #[schemars(default, length(max = 12))]
         fields: Vec<Field>,
@@ -182,16 +189,8 @@ pub mod schema {
         Gallery,
     }
 
-    #[derive(Default, JsonSchema)]
-    #[schemars(inline, rename_all = "lowercase")]
-    enum Accent {
-        #[default]
-        Slate,
-        Amber,
-        Emerald,
-        Sky,
-        Rose,
-        Violet,
+    fn default_accent() -> String {
+        super::Accent::default().to_string()
     }
 
     #[derive(JsonSchema)]

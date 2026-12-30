@@ -24,10 +24,12 @@ use crate::{
     auth::extract::CurrentUser,
     body,
     drawers::{
-        self, FileError, items,
+        self, FileError,
+        accent::Accent,
+        items,
         model::{Actor, Drawer, Item, ViewSpec, Visibility},
         service,
-        view_spec::{Accent, FieldKind, FieldSpec},
+        view_spec::{FieldKind, FieldSpec},
     },
     error::AppError,
 };
@@ -92,16 +94,29 @@ pub fn icon(drawer: &Drawer) -> &'static str {
     }
 }
 
-/// The name of a `drawer` color in `app.css`.
-pub fn accent(drawer: &Drawer) -> &'static str {
-    match drawer.view_spec.accent {
-        Accent::Slate => "slate",
-        Accent::Amber => "amber",
-        Accent::Emerald => "emerald",
-        Accent::Sky => "sky",
-        Accent::Rose => "rose",
-        Accent::Violet => "violet",
+/// What the front of a drawer looks like.
+pub enum Front {
+    /// One of the `drawer` colors in `app.css`.
+    Named(String),
+    /// The user's own color, as `#rrggbb`.
+    Custom { fill: String, is_dark: bool },
+}
+
+pub fn front(drawer: &Drawer) -> Front {
+    let accent = drawer.view_spec.accent;
+    match accent {
+        Accent::Custom(color) => Front::Custom {
+            fill: accent.to_string(),
+            is_dark: is_dark(color),
+        },
+        named => Front::Named(named.to_string()),
     }
+}
+
+/// Whether `on-dark` is easier to see on the color than `on-light`, by its relative luminance.
+fn is_dark(color: [u8; 3]) -> bool {
+    let [red, green, blue] = color.map(|part| (f64::from(part) / 255.0).powf(2.2));
+    0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.2
 }
 
 /// What the item has in a field of its drawer.
