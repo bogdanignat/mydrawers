@@ -5,7 +5,7 @@ use sqlx::SqliteExecutor;
 
 use super::{
     Error, Result,
-    model::{Actor, Drawer, Item},
+    model::{Actor, Drawer, Item, Visibility},
     repository::{drawers, items},
 };
 use crate::repo::users::Role;
@@ -14,12 +14,14 @@ use crate::repo::users::Role;
 pub enum Operation {
     Rename,
     SetView,
+    SetMembers,
     Share,
     Unshare,
     Delete,
 }
 
-/// The drawer, if the actor may see it. Not even an admin sees the private ones of others.
+/// The drawer, if the actor may see it. Not even an admin sees the private ones of others, unless their
+/// owner has chosen him.
 pub async fn find_drawer(db: impl SqliteExecutor<'_>, actor: &Actor, id: &str) -> Result<Drawer> {
     let drawer = drawers::find(db, &actor.user.id, id).await?;
     drawer.ok_or(Error::NotFound("drawer"))
@@ -36,9 +38,11 @@ pub fn check(actor: &Actor, drawer: &Drawer, operation: Operation) -> Result<()>
     use Operation::*;
     let owns = drawer.owner_id == actor.user.id;
     let allowed = match operation {
-        Rename | SetView | Share => owns,
-        // An admin sees only the drawers of others that are shared.
-        Unshare | Delete => owns || actor.user.role == Role::Admin,
+        Rename | SetView | SetMembers | Share => owns,
+        // In a private drawer, an admin whom the owner has chosen is a member like any other.
+        Unshare | Delete => {
+            owns || (actor.user.role == Role::Admin && drawer.visibility == Visibility::Shared)
+        }
     };
     allowed.then_some(()).ok_or(Error::Forbidden)
 }

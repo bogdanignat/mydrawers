@@ -5,9 +5,9 @@ use sqlx::{SqliteConnection, SqlitePool};
 use super::{
     Result,
     access::{self, Operation},
-    invalid,
-    model::{Actor, Drawer, DrawerUpdate, ViewSpec, Visibility},
-    repository::drawers,
+    invalid, members,
+    model::{Actor, Drawer, DrawerUpdate, Members, ViewSpec, Visibility},
+    repository::{drawers, members as member_rows},
 };
 use crate::actor::{begin_write, line};
 
@@ -67,12 +67,24 @@ pub async fn update(
         access::check(&actor, &old, operation)?;
         new.visibility = visibility;
     }
+    if new.visibility == Visibility::Shared {
+        // They must not come back when the drawer is private again.
+        new.members = Members::default();
+    }
+    if let Some(ids) = update.member_ids {
+        access::check(&actor, &old, Operation::SetMembers)?;
+        new.members = members::choose(&mut tx, &new, &ids).await?;
+    }
     access::check_version("drawer", old.version, expected_version)?;
-    let same_view = new.view_spec == old.view_spec;
-    if same_view && new.name == old.name && new.visibility == old.visibility {
+    let same_look = new.name == old.name && new.view_spec == old.view_spec;
+    let same_members = new.members == old.members;
+    if same_look && same_members && new.visibility == old.visibility {
         return Ok(old.version);
     }
     let version = drawers::update(&mut *tx, &actor, &new).await?;
+    if !same_members {
+        member_rows::replace(&mut tx, id, &new.members.0).await?;
+    }
     tx.commit().await?;
     Ok(version)
 }

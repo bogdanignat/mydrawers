@@ -25,7 +25,10 @@ use tokio::net::TcpListener;
 
 use crate::{
     add,
-    common::{drawers::stored, family::Family},
+    common::{
+        drawers::{share_with, stored},
+        family::Family,
+    },
     drawer, refusal, titled,
 };
 
@@ -192,16 +195,21 @@ async fn nothing_is_written_without_a_session() {
 #[tokio::test]
 async fn what_changes_while_the_file_is_stored_is_respected() {
     let disable = "UPDATE users SET disabled_at = 1 WHERE name = 'Ion'";
+    let take_out = "DELETE FROM drawer_members";
     for (sql, reason) in [
         (disable, "forbidden"),
         ("DELETE FROM sessions", "forbidden"),
         ("UPDATE drawers SET visibility = 'private'", "not found"),
+        (take_out, "not found"),
         ("DELETE FROM drawer_items", "not found"),
         ("DELETE FROM drawers", "not found"),
     ] {
         for in_batch in [false, true] {
             let shelf = Shelf::new().await;
             let app = &shelf.family.app;
+            if sql == take_out {
+                share_with(&shelf.family, &shelf.drawer, &[&shelf.family.member]).await;
+            }
             let (storage, requests) = server(&shelf.family, sql, StatusCode::OK).await;
             let batch = vec![file("Emma.epub"), file("Persuasion.epub")];
             let refused = match in_batch {

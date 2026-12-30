@@ -43,13 +43,20 @@ The AI app chooses between what mydrawers can already show. It cannot send HTML 
 
 | | `shared` | `private` |
 | --- | --- | --- |
-| See the drawer, its items and their files | Everyone on your server | Only its owner |
-| Add, change and delete items and files | Everyone on your server | Only its owner |
+| See the drawer, its items and their files | Everyone on your server | Its owner and the members he has chosen |
+| Add, change and delete items and files | Everyone on your server | Its owner and the members he has chosen |
 | Rename it, change its layout or fields | Only its owner | Only its owner |
-| Change who sees it | Its owner or an admin can make it `private` | Only its owner can make it `shared` |
+| Change who sees it | Its owner or an admin can make it `private` | Only its owner can choose members or make it `shared` |
 | Delete it | Its owner or an admin | Only its owner |
 
 A new drawer is private unless you ask for a shared one. Sharing also shows the items that are already in it.
+
+To share a drawer only with some members, up to 50, name them: "Share my books with Ion." An admin whom you choose has
+only the rights of a member there. The page of the drawer shows with whom it is shared.
+
+- Making the drawer `shared` forgets the chosen members. If it becomes `private` again, only its owner sees it, until
+  he chooses again.
+- A member who is deactivated loses the drawers that others chose to share with him, also after he is activated again.
 
 ## Example: digital books
 
@@ -85,6 +92,7 @@ Then add the books themselves, if your server has a [storage for files](files.md
 | Tool | |
 | --- | --- |
 | `drawers_list`, `drawers_read` | Find a drawer, its fields and its layout. |
+| `drawer_people_list` | Find the members with whom a drawer can be shared. |
 | `drawers_create`, `drawers_update` | Make a drawer, rename it, change its fields or layout, share it. |
 | `drawers_delete` | Delete a drawer **for good**, with its items and their files. |
 | `drawer_items_list`, `drawer_items_read` | Search the items, also by date, and read one with its notes and the names of its files. |

@@ -3,7 +3,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use super::view_spec::ViewSpec;
-pub use crate::actor::{Actor, RecordedActor, Visibility};
+pub use crate::{
+    actor::{Actor, RecordedActor, Visibility},
+    repo::members::Person,
+};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Drawer {
@@ -12,6 +15,8 @@ pub struct Drawer {
     pub owner_name: String,
     pub name: String,
     pub visibility: Visibility,
+    #[sqlx(try_from = "String")]
+    pub members: Members,
     #[sqlx(try_from = "String")]
     pub view_spec: ViewSpec,
     pub item_count: i64,
@@ -22,12 +27,26 @@ pub struct Drawer {
     pub updated_at: i64,
 }
 
+/// Those who see a private drawer besides its owner, in the order of their ids. A shared drawer has none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Members(pub Vec<Person>);
+
+impl TryFrom<String> for Members {
+    type Error = serde_json::Error;
+
+    fn try_from(json: String) -> Result<Self, Self::Error> {
+        serde_json::from_str(&json)
+    }
+}
+
 /// What is `None` stays as it is.
 #[derive(Debug, Default)]
 pub struct DrawerUpdate {
     pub name: Option<String>,
     pub visibility: Option<Visibility>,
     pub view_spec: Option<ViewSpec>,
+    /// All of them.
+    pub member_ids: Option<Vec<String>>,
 }
 
 /// The value of each field that has one, by its key. Also has the values of fields that were removed

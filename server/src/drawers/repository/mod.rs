@@ -4,11 +4,14 @@
 pub mod drawers;
 pub mod files;
 pub mod items;
+pub mod members;
 
-/// What a user can see: his own drawers and the shared ones, with all their items.
+/// What a user can see: his own drawers, the shared ones and those shared with him, with all their items.
 macro_rules! visible {
     () => {
-        "(drawers.owner_id = ?1 OR drawers.visibility = 'shared')"
+        "(drawers.owner_id = ?1 OR drawers.visibility = 'shared'
+          OR EXISTS (SELECT 1 FROM drawer_members
+                     WHERE drawer_members.drawer_id = drawers.id AND drawer_members.user_id = ?1))"
     };
 }
 

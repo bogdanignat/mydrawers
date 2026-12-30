@@ -2,7 +2,10 @@ use chrono::{DateTime, SecondsFormat};
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 
-use crate::notes::model::{self, Actor, NoteInfo};
+use crate::{
+    notes::model::{self, Actor, NoteInfo},
+    repo::members,
+};
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -28,6 +31,28 @@ impl From<model::Visibility> for Visibility {
             model::Visibility::Private => Self::Private,
             model::Visibility::Shared => Self::Shared,
         }
+    }
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(inline)]
+pub struct Person {
+    id: String,
+    name: String,
+}
+
+impl From<members::Person> for Person {
+    fn from(person: members::Person) -> Self {
+        Self {
+            id: person.id,
+            name: person.name,
+        }
+    }
+}
+
+impl From<(String, String)> for Person {
+    fn from((id, name): (String, String)) -> Self {
+        Self { id, name }
     }
 }
 

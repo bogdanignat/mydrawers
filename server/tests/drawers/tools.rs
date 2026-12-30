@@ -25,9 +25,10 @@ use crate::{
     state, titled,
 };
 
-const READ_TOOLS: [&str; 4] = [
+const READ_TOOLS: [&str; 5] = [
     "drawer_items_list",
     "drawer_items_read",
+    "drawer_people_list",
     "drawers_list",
     "drawers_read",
 ];

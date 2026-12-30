@@ -86,11 +86,16 @@ pub fn item_address(item: &Item) -> String {
     format!("/drawers/{}/items/{}", item.drawer_id, item.id)
 }
 
+/// With everyone or only with some members.
+pub fn is_shared(drawer: &Drawer) -> bool {
+    drawer.visibility == Visibility::Shared || !drawer.members.0.is_empty()
+}
+
 /// On the dashboard, the icon also says that the drawer is shared.
 pub fn icon(drawer: &Drawer) -> &'static str {
-    match drawer.visibility {
-        Visibility::Private => "drawer",
-        Visibility::Shared => "shared",
+    match is_shared(drawer) {
+        true => "shared",
+        false => "drawer",
     }
 }
 

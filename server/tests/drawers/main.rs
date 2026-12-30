@@ -6,6 +6,7 @@ mod common;
 mod access;
 mod changes;
 mod files;
+mod members;
 mod tools;
 mod view_spec;
 
@@ -37,7 +38,7 @@ fn refusal(error: Error) -> &'static str {
     }
 }
 
-/// Every column of every drawer and item.
+/// Every column of every drawer, item and chosen member.
 async fn state(family: &Family) -> String {
     let sql = "SELECT coalesce(group_concat(line, char(10) ORDER BY line), '') FROM (
             SELECT concat_ws('|', id, owner_id, name, visibility, view_spec, version,
@@ -46,7 +47,9 @@ async fn state(family: &Family) -> String {
             UNION ALL
             SELECT concat_ws('|', id, drawer_id, title, notes, fields, due_on, search_key, version,
                 last_actor_type, last_actor_id, last_actor_label, created_at, updated_at)
-            FROM drawer_items)";
+            FROM drawer_items
+            UNION ALL
+            SELECT concat_ws('|', drawer_id, user_id) FROM drawer_members)";
     let query = sqlx::query_scalar(sql);
     query.fetch_one(family.db()).await.unwrap()
 }

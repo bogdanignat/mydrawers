@@ -1,6 +1,7 @@
 use axum::{
+    Router,
     body::Body,
-    http::{Request, StatusCode, header},
+    http::{Method, Request, StatusCode, header},
     response::Response,
 };
 use mydrawers::{
@@ -14,11 +15,12 @@ use mydrawers::{
     },
     storage::Storage,
 };
-use tokio::io::AsyncWriteExt;
+use tokio::{io::AsyncWriteExt, net::TcpListener};
 
 use crate::{
     common::{
-        drawers::{self, PNG},
+        config,
+        drawers::{self, PNG, share_with},
         location,
         slow::{self, response, send_headers},
     },
@@ -242,6 +244,53 @@ async fn files_in_private_drawers_of_others_do_not_exist() {
     assert_eq!(stored(&site), 1);
     let kept = site.get(&path, &site.owner).await;
     assert_eq!(kept.status(), StatusCode::OK);
+}
+
+/// An S3 server that has `PNG` under every key, and runs `sql` before it sends it.
+async fn slow_storage(site: &Site, sql: &'static str) -> Storage {
+    let db = site.family.db().clone();
+    let answer = async move |method: Method| {
+        if method == Method::GET {
+            sqlx::query(sql).execute(&db).await.unwrap();
+        }
+        PNG
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let router = Router::new().fallback(answer);
+    tokio::spawn(async { axum::serve(listener, router).await });
+    let config = config(&[
+        ("MYDRAWERS_S3_ENDPOINT", &endpoint),
+        ("MYDRAWERS_S3_BUCKET", "bucket"),
+        ("MYDRAWERS_S3_ACCESS_KEY_ID", "id"),
+        ("MYDRAWERS_S3_SECRET_ACCESS_KEY", "secret"),
+    ]);
+    Storage::s3(config.s3.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn access_that_ends_while_the_storage_answers_is_respected() {
+    let disable = "UPDATE users SET disabled_at = 1 WHERE name = 'Ion'";
+    for (sql, status) in [
+        ("SELECT 1", StatusCode::OK),
+        ("DELETE FROM drawer_members", StatusCode::NOT_FOUND),
+        ("DELETE FROM sessions", StatusCode::FORBIDDEN),
+        (disable, StatusCode::FORBIDDEN),
+    ] {
+        for route in ["", "/image"] {
+            let mut site = Site::new().await;
+            site.family.app.state.storage = Some(slow_storage(&site, sql).await);
+            let (drawer, item) = books(&site, Private, "shelf").await;
+            share_with(&site.family, &drawer.id, &[&site.family.member]).await;
+            let file = upload(&site, &item, "Ion.png", PNG).await;
+            let path = format!("/files/{}{route}", file.id);
+            let answer = site.get(&path, &site.member).await;
+            assert_eq!(answer.status(), status, "{sql}: {route}");
+            let body = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
+            let is_sent = body.unwrap() == PNG;
+            assert_eq!(is_sent, status == StatusCode::OK, "{sql}: {route}");
+        }
+    }
 }
 
 #[tokio::test]

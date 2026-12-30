@@ -18,24 +18,49 @@ const OK: &str = "ok";
 const SAME: &str = "ok, as it was";
 const NO: &str = "forbidden";
 const NONE: &str = "not found";
+/// Everyone already sees the drawer.
+const BAD: &str = "invalid";
 
 /// The owner on his shared and his private drawer, then the member and the admin on the shared one,
-/// then both of them on the private one, then the admin on a shared drawer of his own.
-const RULES: &[(&str, [&str; 7])] = &[
-    ("see", [SAME, SAME, SAME, SAME, NONE, NONE, SAME]),
-    ("read", [SAME, SAME, SAME, SAME, NONE, NONE, SAME]),
-    ("rename", [OK, OK, NO, NO, NONE, NONE, OK]),
-    ("set the view", [OK, OK, NO, NO, NONE, NONE, OK]),
-    ("share", [SAME, OK, NO, NO, NONE, NONE, SAME]),
-    ("unshare", [OK, SAME, NO, OK, NONE, NONE, OK]),
-    ("rename and unshare", [OK, OK, NO, NO, NONE, NONE, OK]),
-    ("delete", [OK, OK, NO, OK, NONE, NONE, OK]),
-    ("list items", [SAME, SAME, SAME, SAME, NONE, NONE, SAME]),
-    ("read item", [SAME, SAME, SAME, SAME, NONE, NONE, SAME]),
-    ("add item", [OK, OK, OK, OK, NONE, NONE, OK]),
-    ("change item", [OK, OK, OK, OK, NONE, NONE, OK]),
-    ("delete item", [OK, OK, OK, OK, NONE, NONE, OK]),
+/// then both of them on the private one, then the admin on a shared drawer of his own, then the member and
+/// the admin on a private drawer whose owner has chosen them.
+const RULES: &[(&str, [&str; 9])] = &[
+    (
+        "see",
+        [SAME, SAME, SAME, SAME, NONE, NONE, SAME, SAME, SAME],
+    ),
+    (
+        "read",
+        [SAME, SAME, SAME, SAME, NONE, NONE, SAME, SAME, SAME],
+    ),
+    ("rename", [OK, OK, NO, NO, NONE, NONE, OK, NO, NO]),
+    ("set the view", [OK, OK, NO, NO, NONE, NONE, OK, NO, NO]),
+    (
+        "choose a member",
+        [BAD, OK, NO, NO, NONE, NONE, BAD, NO, NO],
+    ),
+    ("share", [SAME, OK, NO, NO, NONE, NONE, SAME, NO, NO]),
+    ("unshare", [OK, SAME, NO, OK, NONE, NONE, OK, NO, NO]),
+    (
+        "rename and unshare",
+        [OK, OK, NO, NO, NONE, NONE, OK, NO, NO],
+    ),
+    ("delete", [OK, OK, NO, OK, NONE, NONE, OK, NO, NO]),
+    (
+        "list items",
+        [SAME, SAME, SAME, SAME, NONE, NONE, SAME, SAME, SAME],
+    ),
+    (
+        "read item",
+        [SAME, SAME, SAME, SAME, NONE, NONE, SAME, SAME, SAME],
+    ),
+    ("add item", [OK, OK, OK, OK, NONE, NONE, OK, OK, OK]),
+    ("change item", [OK, OK, OK, OK, NONE, NONE, OK, OK, OK]),
+    ("delete item", [OK, OK, OK, OK, NONE, NONE, OK, OK, OK]),
 ];
+/// Without raising the version of the drawer.
+const CHOOSE_OTHERS: &str = "INSERT INTO drawer_members (drawer_id, user_id)
+    SELECT drawers.id, users.id FROM drawers JOIN users ON users.id != drawers.owner_id";
 const READS: [&str; 4] = ["see", "read", "list items", "read item"];
 
 async fn attempt(
@@ -72,6 +97,7 @@ async fn attempt(
         "delete item" => return items::delete(db, actor, item).await,
         "rename" => update.name = Some("Novels".to_owned()),
         "set the view" => update.view_spec = Some(spec(json!({ "layout": "list" }))),
+        "choose a member" => update.member_ids = Some(vec![family.member.user.id.clone()]),
         "share" => update.visibility = Some(Shared),
         "unshare" => update.visibility = Some(Private),
         "rename and unshare" => {
@@ -89,23 +115,30 @@ async fn every_operation_follows_the_access_rules() {
     let family = Family::new().await;
     let (owner, member, admin) = (&family.owner, &family.member, &family.admin);
     let columns = [
-        (owner, owner, Shared),
-        (owner, owner, Private),
-        (member, owner, Shared),
-        (admin, owner, Shared),
-        (member, owner, Private),
-        (admin, owner, Private),
-        (admin, admin, Shared),
+        (owner, owner, Shared, false),
+        (owner, owner, Private, false),
+        (member, owner, Shared, false),
+        (admin, owner, Shared, false),
+        (member, owner, Private, false),
+        (admin, owner, Private, false),
+        (admin, admin, Shared, false),
+        (member, owner, Private, true),
+        (admin, owner, Private, true),
     ];
     for (operation, expected) in RULES {
-        for ((actor, owner, visibility), expected) in columns.iter().zip(expected) {
+        for ((actor, owner, visibility, chosen), expected) in columns.iter().zip(expected) {
             // Those of the other cells would reach the limit of the owner.
             family.app.execute("DELETE FROM drawers").await;
             let drawer = drawer(&family, owner, *visibility).await;
             let item = add(&family, owner, &drawer.id, titled("Ion")).await;
+            if *chosen {
+                family.app.execute(CHOOSE_OTHERS).await;
+            }
             let ids = (&*drawer.id, &*item.id);
             let (who, whose) = (&actor.label, &owner.label);
-            let cell = format!("{operation}: {who} on a {visibility:?} drawer of {whose}");
+            let cell = format!(
+                "{operation}: {who} on a {visibility:?} drawer of {whose}, chosen: {chosen}"
+            );
 
             let old = state(&family).await;
             if *expected == NONE {

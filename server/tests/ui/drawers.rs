@@ -1,17 +1,21 @@
 use axum::http::StatusCode;
-use mydrawers::drawers::{
-    items,
-    model::{
-        Drawer, DrawerUpdate, Item, ItemUpdate, ViewSpec,
-        Visibility::{self, Private, Shared},
+use mydrawers::{
+    drawers::{
+        files::{self, NewFile},
+        items,
+        model::{
+            Drawer, DrawerUpdate, Item, ItemUpdate, ViewSpec,
+            Visibility::{self, Private, Shared},
+        },
+        service,
     },
-    service,
+    storage::Storage,
 };
 use serde_json::{from_value, json};
 
 use crate::{
     common::{
-        drawers::{add, fields, new_drawer, titled},
+        drawers::{PNG, add, fields, new_drawer, share_with, titled},
         form_as, location, text,
     },
     lists::content,
@@ -271,6 +275,57 @@ async fn private_drawers_of_others_do_not_exist() {
         }
     }
     assert_eq!(stored(&site).await, before);
+}
+
+#[tokio::test]
+async fn only_the_chosen_members_see_a_private_drawer() {
+    let mut site = Site::new().await;
+    let storage = Storage::in_memory();
+    site.family.app.state.storage = Some(storage.clone());
+    let (family, member) = (&site.family, &site.family.member);
+    let (drawer, item) = books(&site, Private, "shelf").await;
+    let [page, item_page] = pages(&drawer.id, &item.id);
+    assert!(site.page(&page, &site.owner).await.contains(">Private<"));
+    share_with(family, &drawer.id, &[member]).await;
+
+    let (_, session) = site.member.split_once('=').unwrap();
+    let (db, file) = (family.db(), NewFile::new("Ion.png", PNG.into()));
+    let (session, drawer_id) = (Some(session), &drawer.id);
+    let added = files::upload(db, &storage, member, session, drawer_id, &item.id, file).await;
+    added.unwrap();
+    let file = files::list_for_item(db, member, &item.id).await.unwrap();
+    let file = format!("/files/{}", file[0].id);
+    let paths = [&page, &item_page, &file, &format!("{file}/image")];
+    for path in paths {
+        let shown = site.get(path, &site.member).await;
+        assert_eq!(shown.status(), StatusCode::OK, "{path}");
+        let refused = site.get(path, &site.admin).await;
+        assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+
+    share_with(family, &drawer.id, &[member, &family.admin]).await;
+    let [form, _] = forms(&drawer.id, &item.id);
+    for (cookie, by) in [
+        (&site.owner, "Shared by you"),
+        (&site.member, "Shared by Ana"),
+        (&site.admin, "Shared by Ana"),
+    ] {
+        let shown = site.page(&page, cookie).await;
+        assert!(shown.contains(by) && shown.contains(">with Ion, Maria<"));
+        assert!(!shown.contains(">Private<"));
+        let can_delete = shown.contains(&format!("action=\"{form}\""));
+        assert_eq!(can_delete, cookie == &site.owner);
+    }
+    let refused = site.post(&form, &site.admin, &[]).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+
+    share_with(family, &drawer.id, &[]).await;
+    for path in paths {
+        for cookie in [&site.member, &site.admin] {
+            let refused = site.get(path, cookie).await;
+            assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{path}");
+        }
+    }
 }
 
 #[tokio::test]

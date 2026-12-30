@@ -13,7 +13,7 @@ use mydrawers::{
 use crate::{
     common::{
         TestApp,
-        drawers::{add, new_drawer, titled},
+        drawers::{add, new_drawer, share_with, titled},
         location,
     },
     drawers::spec,
@@ -99,6 +99,21 @@ async fn drawers_of_the_family_have_their_accent_and_count() {
         let page = site.page("/", cookie).await;
         assert_eq!(count(&page, &shared).as_deref(), Some("2"));
         assert!(!page.contains(&private) && !page.contains("bg-drawer-sky"));
+    }
+}
+
+#[tokio::test]
+async fn a_drawer_with_chosen_members_has_the_icon_of_a_shared_one() {
+    let site = Site::new().await;
+    let (family, owner) = (&site.family, &site.family.owner);
+    let drawer = new_drawer(family, owner, Visibility::Private, spec("list", "sky")).await;
+    let shared_icon = "<circle cx=\"9\" cy=\"8\"";
+    let before = site.page("/", &site.owner).await;
+    assert!(!content(&before).contains(shared_icon));
+    share_with(family, &drawer.id, &[&family.member]).await;
+    for cookie in [&site.owner, &site.member] {
+        let page = site.page("/", cookie).await;
+        assert!(content(&page).contains(shared_icon));
     }
 }
 

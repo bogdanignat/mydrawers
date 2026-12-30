@@ -5,31 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{reminder::Reminder, repeat::Repeat};
 use crate::{
-    mcp::tools::summary::{Visibility, iso_date},
+    mcp::tools::summary::{Person, Visibility, iso_date},
     tasks::model::{self, Actor, List, Task},
 };
-
-#[derive(Serialize, JsonSchema)]
-#[schemars(inline)]
-pub struct Person {
-    id: String,
-    name: String,
-}
-
-impl From<model::Person> for Person {
-    fn from(person: model::Person) -> Self {
-        Self {
-            id: person.id,
-            name: person.name,
-        }
-    }
-}
-
-impl From<(String, String)> for Person {
-    fn from((id, name): (String, String)) -> Self {
-        Self { id, name }
-    }
-}
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]

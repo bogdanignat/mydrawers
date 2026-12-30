@@ -6,6 +6,7 @@ pub mod access;
 pub mod files;
 pub mod image_type;
 pub mod items;
+pub mod members;
 pub mod model;
 mod repository;
 pub mod service;

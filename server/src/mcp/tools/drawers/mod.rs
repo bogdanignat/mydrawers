@@ -7,6 +7,7 @@
 mod drawers;
 mod items_change;
 mod items_find;
+mod people;
 mod summary;
 
 use rmcp::{
@@ -25,7 +26,10 @@ use crate::{
 };
 
 pub fn tools() -> ToolRouter<Server> {
-    Server::drawer_tools() + Server::drawer_item_find_tools() + Server::drawer_item_change_tools()
+    Server::drawer_tools()
+        + Server::drawer_people_tools()
+        + Server::drawer_item_find_tools()
+        + Server::drawer_item_change_tools()
 }
 
 #[derive(Deserialize, JsonSchema)]

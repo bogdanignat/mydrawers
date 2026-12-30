@@ -89,8 +89,8 @@ fn drawers_advice(error: &drawers::Error) -> String {
         NotFound("drawer") => " Use drawers_list to find the right id.",
         NotFound(_) => " Use drawer_items_list to find the right id.",
         Forbidden => {
-            " Only the owner of a drawer can rename it, share it or change its view_spec. An admin \
-             can also delete a shared drawer or make it private."
+            " Only the owner of a drawer can rename it, change its view_spec or choose with whom it is \
+             shared. An admin can also delete a `shared` drawer or make it private."
         }
         Conflict { .. } => {
             " Read it again with drawers_read or drawer_items_read before changing it."
