@@ -43,6 +43,14 @@ Call drawers_list before creating a drawer, and create one with drawers_create o
 Open a drawer with drawers_read, find its items with drawer_items_list and open one with \
 drawer_items_read. Add items with drawer_items_create, many in a single call. Change them with \
 drawers_update and drawer_items_update.\n\
+Before you save a document or a long text, decide what one item is: something with its own page, such \
+as a car, a book or a whole document. A document is one item, with everything that is in it: never make \
+an item for each of its rows, entries or sections. Inside the item, short facts for comparing it with \
+the other items go in its fields, numbers with a date go in series, which its page shows as a table, and \
+the rest goes in its notes. \
+Only a list of separate things, such as an inventory of books, has an item for each of them. \
+If both ways could fit, or one document would become more than 10 items, do not save yet: tell the user \
+the options, one sentence for each, say which one you recommend, and let him choose.\n\
 Numbers that repeat over time, such as the odometer of a car or a water meter, go in series on the item \
 they belong to, with drawer_values_save. Call drawer_series_list before starting a new series, and use \
 the one that fits. If an import is interrupted, send it again for the same item_id: the same values are \
@@ -61,7 +69,7 @@ drawer_comments_list.\n\
 Never write HTML or styles: choose in `view_spec` a layout, a color (any `#rrggbb`) and the fields \
 that the items have. \
 `shelf` is for books and other things with covers, `gallery` for pictures, `table` for comparing \
-values in columns, `list` for anything simple.\n\
+items, one row for each, `list` for anything simple. For a table inside one item, use series instead.\n\
 To add a file (picture, PDF, EPUB) that the user has attached in the chat to an item, use \
 drawer_files_add, only if the app fills in `file` by itself, as ChatGPT does. In other apps, get a link \
 with drawer_files_upload_link and send the file to it, if you can run a command or send an HTTP request; \

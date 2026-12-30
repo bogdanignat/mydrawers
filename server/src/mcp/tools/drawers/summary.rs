@@ -154,8 +154,9 @@ pub mod schema {
     #[derive(JsonSchema)]
     #[schemars(inline, deny_unknown_fields)]
     pub struct ViewSpec {
-        /// `shelf`: covers on a shelf, such as books. `gallery`: large pictures. `table`: rows with
-        /// `columns`, to compare values. `list`: simple rows.
+        /// `shelf`: covers on a shelf, such as books. `gallery`: large pictures. `table`: one
+        /// row for each item, with `columns`, to compare the items. `list`: simple rows. A table of
+        /// numbers inside one item needs no layout: save them with drawer_values_save.
         layout: Layout,
         /// The color of the drawer: one of the names or, for any color that the user asks for,
         /// `#rrggbb`, such as `#c2410c`. Defaults to `slate`.
@@ -164,7 +165,8 @@ pub mod schema {
             regex(pattern = "^(slate|amber|emerald|sky|rose|violet|#[0-9a-fA-F]{6})$")
         )]
         accent: String,
-        /// Every item also has a title, notes and a date, so do not add fields for them.
+        /// Short facts that most items have. Every item also has a title, notes and a date, so do not
+        /// add fields for them, nor for numbers that change over time.
         #[schemars(default, length(max = 12))]
         fields: Vec<Field>,
         /// Key of the field shown under the title.

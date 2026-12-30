@@ -117,7 +117,8 @@ impl Server {
     }
 
     /// Create a drawer for a collection of similar things. Call drawers_list first, to reuse a
-    /// drawer that already exists. Then add the things with drawer_items_create.
+    /// drawer that already exists. Decide what one item is before you choose the fields: a thing or a
+    /// whole document, not a row of a document. Then add the things with drawer_items_create.
     #[tool(
         title = "Create a drawer",
         annotations(

@@ -23,6 +23,18 @@ These are not the drawers inside **Notes**, which are folders of notes.
 An app needs access to the module `drawers`. The apps and tokens that you had before it was enabled do not get this
 access by themselves: disconnect the app in **Connect AI** and connect it again, or create a new token.
 
+## What is one item
+
+An item is a thing with its own page: a car, a book, a whole document. A document with many rows is still **one item**:
+
+- short facts for comparing it with other items go in its **fields**;
+- numbers with a date go in its [values over time](#values-over-time), which its page shows as a table;
+- everything else goes in its **notes**, which are plain text.
+
+Only a list of separate things, such as an inventory, becomes an item for each of them. If both ways could fit, the AI
+app is told to show you the options before it saves anything. You can also say it yourself: "Put this service book in
+one item, with the numbers as values over time."
+
 ## Layouts, colors and fields
 
 The AI app chooses between what mydrawers can already show. It cannot send HTML or styles.
@@ -31,7 +43,7 @@ The AI app chooses between what mydrawers can already show. It cannot send HTML 
 | --- | --- | --- |
 | `shelf` | Books and other things with covers | Covers, with the subtitle, the badge and the date |
 | `gallery` | Pictures | Larger pictures, with the badge and the date |
-| `table` | Comparing values | One row for each item, with the chosen columns and the date |
+| `table` | Comparing items | One row for each item, with the chosen columns and the date |
 | `list` | Anything simple | Rows with the subtitle, the badge, the date and up to 3 other fields |
 
 - **Accent:** `slate` (the default), `amber`, `emerald`, `sky`, `rose`, `violet`, or any color as `#rrggbb`, such as
