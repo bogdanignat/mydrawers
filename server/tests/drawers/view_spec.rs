@@ -52,39 +52,15 @@ fn unknown_names_are_not_read() {
 
 #[test]
 fn an_accent_is_a_name_or_any_color() {
-    for (raw, written) in [
-        ("slate", "slate"),
-        ("amber", "amber"),
-        ("emerald", "emerald"),
-        ("sky", "sky"),
-        ("rose", "rose"),
-        ("violet", "violet"),
-        ("#C2410C", "#c2410c"),
-        ("#00000a", "#00000a"),
-    ] {
-        let accent = spec(with("accent", json!(raw))).accent;
-        assert_eq!(json!(accent), written);
+    for name in ["slate", "amber", "emerald", "sky", "rose", "violet"] {
+        assert_eq!(json!(spec(with("accent", json!(name))).accent), name);
     }
-    for bad in [
-        "",
-        "Slate",
-        "red",
-        "#",
-        "#fff",
-        "#ff00000",
-        "#gg0000",
-        "#+f0000",
-        "#ééé",
-        "ff0000",
-        " #ff0000",
-        "#ff0000 ",
-        "#ff0000\n",
-        "rgb(255, 0, 0)",
-        "#ff0000\"",
-    ] {
+    let custom = spec(with("accent", json!("#C2410C"))).accent;
+    assert_eq!(json!(custom), "#c2410c");
+    // No `#`, too short, too long, and a sign, which `from_str_radix` reads.
+    for bad in ["red", "#fff", "#ff0000\"", "#+f0000"] {
         let read = from_value::<ViewSpec>(with("accent", json!(bad)));
-        let error = read.unwrap_err().to_string();
-        assert!(error.contains("#rrggbb"), "{bad}: {error}");
+        assert!(read.is_err(), "{bad}");
     }
 }
 

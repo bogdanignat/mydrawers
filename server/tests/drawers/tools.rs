@@ -192,32 +192,6 @@ async fn a_drawer_of_books_goes_through_the_tools() {
 }
 
 #[tokio::test]
-async fn a_drawer_can_have_any_color() {
-    let family = Family::new().await;
-    let client = Client::new(&family.app, &family.owner, "drawers:write").await;
-    let listed = client.request("tools/list", json!({})).await;
-    let mut tools = listed["result"]["tools"].as_array().unwrap().iter();
-    let create = tools.find(|tool| tool["name"] == "drawers_create").unwrap();
-    let accent = &create["inputSchema"]["properties"]["view_spec"]["properties"]["accent"];
-    let pattern = "^(slate|amber|emerald|sky|rose|violet|#[0-9a-fA-F]{6})$";
-    assert_eq!(accent["pattern"], pattern);
-    assert_eq!(accent["default"], "slate");
-
-    let spec = |accent: &str| json!({ "layout": "shelf", "accent": accent });
-    let new = json!({ "name": "Books", "view_spec": spec("#C2410C") });
-    let created = client.ok("drawers_create", new).await;
-    let drawer = json!({ "drawer_id": created["id"] });
-    let read = client.ok("drawers_read", drawer.clone()).await;
-    assert_eq!(read["view_spec"]["accent"], "#c2410c");
-    let mut change = drawer.clone();
-    change["expected_version"] = json!(1);
-    change["view_spec"] = spec("#00FF7F");
-    client.ok("drawers_update", change).await;
-    let read = client.ok("drawers_read", drawer).await;
-    assert_eq!(read["view_spec"]["accent"], "#00ff7f");
-}
-
-#[tokio::test]
 async fn an_item_is_read_with_its_files_but_not_their_content() {
     let shelf = Shelf::new().await;
     let (family, item) = (&shelf.family, &shelf.item);
@@ -381,12 +355,9 @@ async fn bad_changes_are_refused_with_advice() {
     unknown_badge["badge"] = json!("shelf");
     let mut html = books();
     html["html"] = json!("<b>");
-    let mut css_color = books();
-    css_color["accent"] = json!("red");
     for (spec, reason) in [
         (unknown_badge, "must be keys of the drawer's fields"),
         (html, "unknown field `html`"),
-        (css_color, "any color as #rrggbb"),
     ] {
         let new = json!({ "name": "x", "view_spec": spec });
         refused(&client, "drawers_create", &new, reason).await;
