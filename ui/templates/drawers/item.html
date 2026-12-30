@@ -27,10 +27,9 @@
     <p class="max-w-[70ch] wrap-anywhere whitespace-pre-wrap">{{ item.content.notes }}</p>
   </section>
   {% endif %}
-  {% if !latest.values.is_empty() %}
+  {% if !values.is_empty() %}
   <section class="space-y-2" aria-labelledby="values">
     <h2 class="text-sm font-medium text-muted" id="values">Values</h2>
-    {% if latest.has_more %}<p class="text-sm text-muted">Only the newest {{ latest.values.len() }} are shown. Ask your AI app for the others.</p>{% endif %}
     <div class="overflow-x-auto rounded-xl border border-line bg-surface">
       <table class="w-full text-start text-sm">
         <thead class="border-b border-line text-muted">
@@ -43,11 +42,11 @@
           </tr>
         </thead>
         <tbody class="divide-y divide-line">
-          {% for value in latest.values %}
+          {% for newest in values %}
+          {% let value = &newest.value %}
           <tr class="hover:bg-hover">
-            <th class="min-w-32 px-4 text-start font-medium" scope="row"><a class="flex min-h-11 items-center underline-offset-4 hover:underline" href="{{ crate::pages::drawers::values::series_address(drawer.id, value.key) }}">{{ value.label }}</a></th>
-            <td class="px-4 py-3 whitespace-nowrap tabular-nums">{{ crate::pages::drawers::values::number(value.value) }} {{ value.unit }}</td>
-            <td class="px-4 py-3 whitespace-nowrap tabular-nums">{% if let Some(normal) = crate::pages::drawers::values::normal(value) %}{{ normal }}{% endif %}</td>
+            <th class="min-w-32 px-4 text-start font-medium" scope="row"><a class="flex min-h-11 flex-wrap items-center gap-x-2 py-2 underline-offset-4 hover:underline" href="{{ crate::pages::drawers::values::history_address(drawer.id, newest) }}"><span>{{ value.label }}</span>{% if newest.value_count > 1 %} <span class="font-normal whitespace-nowrap text-muted">{{ newest.value_count }} values</span>{% endif %}</a></th>
+            {% include "drawers/value_cells.html" %}
             <td class="px-4 py-3 whitespace-nowrap">{{ crate::pages::drawers::values::moment(value.measured_at) }}</td>
             <td class="min-w-28 px-4 py-3 wrap-anywhere">{% if let Some(note) = value.note %}{{ note }}{% endif %}</td>
           </tr>

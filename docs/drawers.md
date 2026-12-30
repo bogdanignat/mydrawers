@@ -77,8 +77,14 @@ chat: "How many kilometers did I drive each month?"
   between which it is considered normal.
 - **The same series, item and time means the same value:** the new number replaces the old one. So an import that was
   interrupted can be sent again.
-- In the web app, the page of an item has a table of its values. **Values over time**, on the page of the drawer, has a
-  line chart and a table for each series, with its newest 500 values.
+- In the web app, the page of an item has a table with its newest value in each series. **Values over time**, on the page
+  of the drawer, has a line chart and a table for each series, with its newest 500 values.
+- If an item has several values in a series, its page says how many, and the name of the series opens only the values of
+  that item. **Show all items** brings back the others.
+- On the chart, each item has its own line. If every item has only one value, such as one document for each year, a single
+  line joins them all.
+- A value outside its limits is a red diamond on the chart, and the tables say `below` or `above`. The limits themselves
+  are normal.
 - **Deleting a value is final**, also from the AI app: there is no trash for values. While an item is in the trash, its
   values are hidden, and they come back with it.
 - A series disappears with its last value. Its key can get another unit after its values are deleted forever, also those

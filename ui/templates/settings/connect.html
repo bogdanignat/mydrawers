@@ -104,7 +104,10 @@
     <fieldset class="space-y-4">
       <legend class="mb-2 font-medium">Access</legend>
       {% for field in access %}
-      {{ ui::select(field.label, field.name, field.choices, field.chosen) }}
+      <div class="space-y-1">
+        {{ ui::select(field.label, field.name, field.choices, field.chosen) }}
+        <p class="text-sm text-muted">{{ field.explanation }}</p>
+      </div>
       {% endfor %}
       <p class="text-sm text-muted">Every token can also read and save your personal memory and the shared memory of your family.</p>
     </fieldset>

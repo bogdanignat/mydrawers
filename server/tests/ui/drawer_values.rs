@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use mydrawers::drawers::{
     items,
     model::Visibility::{Private, Shared},
+    trash,
     values::{
         self,
         model::{NewSeries, NewValue},
@@ -12,7 +13,7 @@ use mydrawers::drawers::{
 
 use crate::{
     common::drawers::{add, titled},
-    drawers::books,
+    drawers::{UNKNOWN, books},
     markup::{HOSTILE, assert_clean},
     site::Site,
 };
@@ -89,17 +90,126 @@ async fn only_the_newest_values_are_shown() {
         let minutes = (0..60).map(|minute| km(&format!("2026-01-05T{hour:02}:{minute:02}"), 1.0));
         save(&site, &drawer.id, &item.id, "Odometer", minutes.collect()).await;
     }
+    let path = format!("/drawers/{}/values", drawer.id);
+    let page = site.page(&path, &site.owner).await;
+    assert!(page.contains("Only the newest 500 "));
+    assert!(page.contains("5 Jan 2026, 00:40<") && !page.contains("5 Jan 2026, 00:39<"));
+}
+
+#[tokio::test]
+async fn an_item_shows_its_newest_value_of_each_series() {
+    let site = Site::new().await;
+    let (drawer, item) = books(&site, Shared, "list").await;
+    let tires = NewValue {
+        key: "tires".to_owned(),
+        ..km("2026-01-09", 7.0)
+    };
+    save(&site, &drawer.id, &item.id, "Tires", vec![tires]).await;
+    let new = vec![km("2026-01-06", 200.0), km("2026-01-05", 100.0)];
+    save(&site, &drawer.id, &item.id, "Odometer", new).await;
+
+    let path = format!("/drawers/{}/items/{}", drawer.id, item.id);
+    let page = site.page(&path, &site.member).await;
+    let values = format!("href=\"/drawers/{}/values?key=", drawer.id);
+    let rows: Vec<_> = page.split(&values).skip(1).collect();
+    let [odometer, tires] = rows[..] else {
+        panic!("{page}")
+    };
+    let filtered = format!("odometer&#38;item={}\"", item.id);
+    assert!(odometer.starts_with(&filtered), "{odometer}");
+    assert!(odometer.contains(">2 values<") && odometer.contains(">200 km<"));
+    assert!(!page.contains(">100 km<"));
+    assert!(tires.starts_with("tires\"") && !tires.contains(" values<"));
+}
+
+#[tokio::test]
+async fn the_values_of_one_item_are_shown_alone() {
+    let site = Site::new().await;
+    let (family, owner) = (&site.family, &site.family.owner);
+    let (drawer, car) = books(&site, Private, "list").await;
+    let van = add(family, owner, &drawer.id, titled(HOSTILE)).await;
+    let gone = add(family, owner, &drawer.id, titled("Gone")).await;
+    let (_, elsewhere) = books(&site, Private, "list").await;
+    let fuel = NewValue {
+        key: "fuel".to_owned(),
+        ..km("2026-01-05", 9.0)
+    };
+    save(&site, &drawer.id, &car.id, "Fuel", vec![fuel]).await;
+    for (item, first) in [(&car, 100.0), (&van, 500.0), (&gone, 900.0)] {
+        let new = vec![km("2026-01-05", first), km("2026-01-06", first + 1.0)];
+        save(&site, &drawer.id, &item.id, "Odometer", new).await;
+    }
+    trash::put_item(family.db(), owner, &gone.id).await.unwrap();
+
+    let path = format!("/drawers/{}/values", drawer.id);
+    let odometer = format!("{path}?key=odometer");
+    let page = site.page(&odometer, &site.owner).await;
+    assert_eq!(page.matches("<polyline").count(), 2);
+    assert!(!page.contains("Show all items"));
+
+    let page = site
+        .page(&format!("{odometer}&item={}", van.id), &site.owner)
+        .await;
+    assert_clean("filtered", &page);
+    assert!(page.contains("Odometer: &#34;&#39;&#62;&#60;script&#62;"));
+    assert_eq!(page.matches("<polyline").count(), 1);
+    assert!(page.contains(">501 km<") && !page.contains(">101 km<"));
+    assert!(page.contains(&format!("href=\"{odometer}\">Show all items<")));
+    let kept = format!("name=\"item\" value=\"{}\"", van.id);
+    assert!(page.contains(&kept) && page.contains("<option value=\"fuel\""));
+
+    let without = format!("{path}?key=fuel&item={}", van.id);
+    let page = site.page(&without, &site.owner).await;
+    assert!(page.contains("This item has no values in this series."));
+    assert!(!page.contains("<figure") && !page.contains("<table"));
+
+    for (item, cookie) in [
+        (UNKNOWN, &site.owner),
+        ("", &site.owner),
+        (&elsewhere.id, &site.owner),
+        (&gone.id, &site.owner),
+        (&car.id, &site.member),
+    ] {
+        let refused = site.get(&format!("{odometer}&item={item}"), cookie).await;
+        assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{item}");
+    }
+}
+
+#[tokio::test]
+async fn values_outside_their_limits_are_marked() {
+    let site = Site::new().await;
+    let (drawer, item) = books(&site, Shared, "list").await;
     let path = format!("/drawers/{}", drawer.id);
-    for path in [
+    let pages = [
         format!("{path}/values"),
         format!("{path}/items/{}", item.id),
+    ];
+    // Each is newer than the one before, so it is the one on the page of the item.
+    for (day, value, side, outside) in [
+        ("2026-01-05", 10.0, None, 0),
+        ("2026-01-06", 20.0, None, 0),
+        ("2026-01-07", 9.0, Some("below"), 1),
+        ("2026-01-08", 21.0, Some("above"), 2),
     ] {
-        let page = site.page(&path, &site.owner).await;
-        assert!(page.contains("Only the newest 500 "), "{path}");
-        assert!(
-            page.contains("5 Jan 2026, 00:40<") && !page.contains("5 Jan 2026, 00:39<"),
-            "{path}"
-        );
+        let new = NewValue {
+            low: Some(10.0),
+            high: Some(20.0),
+            ..km(day, value)
+        };
+        save(&site, &drawer.id, &item.id, "Odometer", vec![new]).await;
+        for path in &pages {
+            let page = site.page(path, &site.member).await;
+            assert!(page.contains("10 to 20"), "{path}");
+            for text in ["below", "above"] {
+                let marked = page.contains(&format!(">{text}</span>"));
+                let older = text == "below" && outside == 2 && *path == pages[0];
+                assert_eq!(marked, side == Some(text) || older, "{path}: {value}");
+            }
+        }
+        let page = site.page(&pages[0], &site.member).await;
+        assert_eq!(page.matches("<path class=\"text-danger\"").count(), outside);
+        let told = page.contains(&format!("Outside their limits: {outside}."));
+        assert_eq!(told, outside > 0);
     }
 }
 

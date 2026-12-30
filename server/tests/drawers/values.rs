@@ -296,7 +296,7 @@ async fn a_series_in_the_trash_is_hidden_but_keeps_its_unit() {
     let hidden = garage.query(of_keys(&["odometer"])).await;
     assert_eq!(outcome(hidden), "not found");
     let latest = values::latest::of_item(db, owner, &garage.drawer, &garage.car).await;
-    assert!(latest.unwrap().values.is_empty());
+    assert!(latest.unwrap().is_empty());
     let has_any = values::has_any(db, owner, &garage.drawer).await;
     assert!(!has_any.unwrap());
 
@@ -365,7 +365,7 @@ async fn attempts(
         values::latest::of_item(db, actor, drawer, item)
             .await
             .map(|_| ()),
-        values::latest::of_series(db, actor, drawer, None)
+        values::latest::of_series(db, actor, drawer, None, Some(item))
             .await
             .map(|_| ()),
         values::has_any(db, actor, drawer).await.map(|_| ()),
@@ -403,8 +403,9 @@ async fn values_exist_only_in_their_own_drawer_and_for_those_who_see_it() {
     // The owner sees both drawers, but the car is only in the first one.
     let refused = attempts(&garage, owner, &other, &garage.car, &id).await;
     assert_eq!(refused[..3], ["This item does not exist."; 3]);
+    assert_eq!(refused[5], "This item does not exist.");
     let other_series = values::latest::of_item(db, owner, &other, &garage.car).await;
-    assert!(other_series.unwrap().values.is_empty());
+    assert!(other_series.unwrap().is_empty());
 
     // The value of another item, after one that could be deleted.
     let own = ValueFilter {

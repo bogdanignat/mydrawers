@@ -9,7 +9,7 @@ use crate::{
         comments, files, items,
         model::{Actor, CommentPage, Drawer, DrawerFile, Item},
         service,
-        values::{self, model::LatestValues},
+        values::{self, model::NewestValue},
     },
     error::AppError,
 };
@@ -34,7 +34,8 @@ struct ItemPage {
     files: Vec<DrawerFile>,
     /// Files can be added.
     has_storage: bool,
-    latest: LatestValues,
+    /// One for each series.
+    values: Vec<NewestValue>,
     comments: CommentPage,
     draft: Draft,
 }
@@ -67,7 +68,7 @@ pub async fn page(
         due: due(&drawer.view_spec, &item),
         files: files::list_for_item(db, actor, &item.id).await?,
         has_storage: state.storage.is_some(),
-        latest: values::latest::of_item(db, actor, drawer_id, &item.id).await?,
+        values: values::latest::of_item(db, actor, drawer_id, &item.id).await?,
         comments: comments::list(db, actor, drawer_id, &item.id, None, newest).await?,
         draft,
         drawer,

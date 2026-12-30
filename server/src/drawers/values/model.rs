@@ -1,4 +1,5 @@
 use super::cursor::ValueCursor;
+use crate::drawers::model::Item;
 
 /// What the values of a drawer measure. Only with values on items outside the trash, of which these are.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -55,6 +56,27 @@ pub struct Value {
     pub note: Option<String>,
 }
 
+impl Value {
+    /// On which side of its limits, which are themselves normal, or None if it is between them.
+    pub fn outside(&self) -> Option<&'static str> {
+        if self.low.is_some_and(|low| self.value < low) {
+            return Some("below");
+        }
+        self.high
+            .is_some_and(|high| self.value > high)
+            .then_some("above")
+    }
+}
+
+/// The newest value that an item has in a series.
+#[derive(Debug, sqlx::FromRow)]
+pub struct NewestValue {
+    #[sqlx(flatten)]
+    pub value: Value,
+    /// How many the item has in this series.
+    pub value_count: i64,
+}
+
 /// Needs some keys or an item.
 #[derive(Debug, Default)]
 pub struct ValueFilter {
@@ -89,6 +111,8 @@ pub struct ShownSeries {
     pub all: Vec<Series>,
     /// None if the drawer has no series.
     pub shown: Option<Series>,
+    /// The only one whose values are in `latest`, if it was asked for.
+    pub item: Option<Item>,
     /// Of the one that is shown.
     pub latest: LatestValues,
 }

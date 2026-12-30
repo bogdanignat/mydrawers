@@ -345,6 +345,7 @@ async fn a_member_moves_items_to_the_trash_but_not_the_drawers_of_others() {
 
     let shown = site.page(&page, &site.member).await;
     assert!(!shown.contains(&action) && !shown.contains("Move to trash"));
+    assert!(!shown.contains(TRASH));
     let refused = site.post(&trash_drawer, &site.member, &[]).await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
     assert_eq!(stored(&site).await, [1, 1]);
@@ -362,6 +363,8 @@ async fn a_member_moves_items_to_the_trash_but_not_the_drawers_of_others() {
         let [form, _] = forms(&drawer.id, &item.id);
         let shown = site.page(&page, cookie).await;
         assert!(shown.contains(&format!("action=\"{form}\"")));
+        // The trash of an admin never has the drawers of others.
+        assert_eq!(shown.contains(TRASH), *cookie == site.owner);
         assert_eq!(site.submit(&form, cookie, &[]).await, "/");
         let gone = site.get(&page, cookie).await;
         assert_eq!(gone.status(), StatusCode::NOT_FOUND);

@@ -15,11 +15,11 @@ use super::{
 use crate::{
     AppState,
     drawers::{
-        model::Drawer,
+        model::{Drawer, Item},
         service,
         values::{
             self,
-            model::{LatestValues, Series, Value},
+            model::{LatestValues, NewestValue, Series, Value},
         },
     },
     error::AppError,
@@ -34,6 +34,8 @@ struct ValuesPage {
     choices: Vec<(String, String)>,
     /// None if the drawer has no series.
     series: Option<Series>,
+    /// Only its values are shown.
+    item: Option<Item>,
     latest: LatestValues,
     chart: Option<Chart>,
 }
@@ -41,6 +43,7 @@ struct ValuesPage {
 #[derive(Deserialize)]
 pub struct ValuesQuery {
     key: Option<String>,
+    item: Option<String>,
 }
 
 pub async fn show(
@@ -49,9 +52,10 @@ pub async fn show(
     Segments(id): Segments<String>,
     query: Result<Query<ValuesQuery>, QueryRejection>,
 ) -> Result<Response, AppError> {
-    let Query(ValuesQuery { key }) = query?;
+    let Query(ValuesQuery { key, item }) = query?;
     let drawer = service::read(&state.db, &actor, &id).await?;
-    let found = values::latest::of_series(&state.db, &actor, &id, key.as_deref()).await?;
+    let (key, item) = (key.as_deref(), item.as_deref());
+    let found = values::latest::of_series(&state.db, &actor, &id, key, item).await?;
     let choices = found.all.iter().map(|one| (one.key.clone(), name(one)));
     let mut shell = Shell::open(&state, &actor.user, &address(&id)).await?;
     shell.custom_drawer = Some((address(&id), drawer.name.clone()));
@@ -60,6 +64,7 @@ pub async fn show(
         drawer,
         choices: choices.collect(),
         series: found.shown,
+        item: found.item,
         chart: chart::chart(&found.latest.values),
         latest: found.latest,
     })
@@ -71,6 +76,15 @@ fn name(series: &Series) -> String {
 
 pub fn series_address(drawer_id: &str, key: &str) -> String {
     format!("{}/values?key={key}", address(drawer_id))
+}
+
+/// From the page of an item: to its values in the series or, if it has only one, to those of all items.
+pub fn history_address(drawer_id: &str, newest: &NewestValue) -> String {
+    let series = series_address(drawer_id, &newest.value.key);
+    match newest.value_count {
+        1 => series,
+        _ => format!("{series}&item={}", newest.value.item_id),
+    }
 }
 
 /// Very large and very small numbers would otherwise have hundreds of digits.

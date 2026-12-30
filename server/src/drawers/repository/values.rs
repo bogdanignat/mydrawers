@@ -2,22 +2,28 @@ use serde_json::json;
 use sqlx::SqliteExecutor;
 use uuid::Uuid;
 
-use crate::drawers::values::model::{NewValue, Value, ValueFilter};
+use crate::drawers::values::model::{NewValue, NewestValue, Value, ValueFilter};
 
 /// The columns of `Value`, in a drawer that the user can see, which the caller has checked, without the
-/// items in the trash: of these series, if given, and of this item, if given.
+/// items in the trash: of these series, if given, and of this item, if given. `more` adds columns.
 macro_rules! select {
     () => {
-        "SELECT drawer_values.id, drawer_values.item_id, drawer_items.title AS item_title,
+        select!("")
+    };
+    ($more:literal) => {
+        concat!(
+            "SELECT drawer_values.id, drawer_values.item_id, drawer_items.title AS item_title,
                 drawer_series.key, drawer_series.label, drawer_series.unit,
                 drawer_values.measured_at, drawer_values.value, drawer_values.low,
-                drawer_values.high, drawer_values.note
-         FROM drawer_series
+                drawer_values.high, drawer_values.note",
+            $more,
+            " FROM drawer_series
          JOIN drawer_values ON drawer_values.series_id = drawer_series.id
          JOIN drawer_items ON drawer_items.id = drawer_values.item_id
          WHERE drawer_series.drawer_id = ?1 AND drawer_items.trashed_at IS NULL
            AND (?2 IS NULL OR drawer_series.key IN (SELECT value FROM json_each(?2)))
            AND (?3 IS NULL OR drawer_values.item_id = ?3)"
+        )
     };
 }
 
@@ -49,11 +55,11 @@ pub async fn matching(
     .await
 }
 
-/// The newest first.
+/// The newest first, from the series with this key.
 pub async fn latest(
     db: impl SqliteExecutor<'_>,
     drawer_id: &str,
-    key: Option<&str>,
+    key: &str,
     item_id: Option<&str>,
     limit: u32,
 ) -> sqlx::Result<Vec<Value>> {
@@ -62,9 +68,32 @@ pub async fn latest(
         " ORDER BY drawer_values.measured_at DESC, drawer_values.id DESC LIMIT ?4"
     ))
     .bind(drawer_id)
-    .bind(key.map(|key| json!([key]).to_string()))
+    .bind(json!([key]).to_string())
     .bind(item_id)
     .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
+/// The newest one of an item in each of its series, in no particular order.
+pub async fn newest_of_item(
+    db: impl SqliteExecutor<'_>,
+    drawer_id: &str,
+    item_id: &str,
+) -> sqlx::Result<Vec<NewestValue>> {
+    sqlx::query_as(concat!(
+        "SELECT * FROM (",
+        select!(
+            ", COUNT(*) OVER (PARTITION BY drawer_series.id) AS value_count,
+             ROW_NUMBER() OVER (PARTITION BY drawer_series.id
+                                ORDER BY drawer_values.measured_at DESC,
+                                         drawer_values.id DESC) AS place"
+        ),
+        ") WHERE place = 1"
+    ))
+    .bind(drawer_id)
+    .bind(None::<String>)
+    .bind(item_id)
     .fetch_all(db)
     .await
 }

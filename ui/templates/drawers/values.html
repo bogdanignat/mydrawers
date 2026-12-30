@@ -1,15 +1,21 @@
 {% extends "shell.html" %}
 {% import "tasks/macros.html" as tasks %}
 
-{% block title %}Values · {{ drawer.name }} · mydrawers{% endblock %}
+{% block title %}Values{% if let Some(item) = item %} of {{ item.content.title }}{% endif %} · {{ drawer.name }} · mydrawers{% endblock %}
 
 {% block width %}max-w-5xl{% endblock %}
 
 {% block content %}
 {% if let Some(series) = series %}
 <header class="space-y-3">
+  {% if let Some(item) = item %}
+  {{ ui::heading(format!("{}: {}", series.label, item.content.title)) }}
+  {{ ui::link(crate::pages::drawers::values::series_address(drawer.id, series.key), "Show all items") }}
+  {% else %}
   {{ ui::heading(series.label) }}
+  {% endif %}
   <form class="flex max-w-xl flex-wrap items-end gap-2" action="{{ crate::pages::drawers::address(drawer.id) }}/values" aria-label="Choose what to show">
+    {% if let Some(item) = item %}<input type="hidden" name="item" value="{{ item.id }}">{% endif %}
     <div class="min-w-0 flex-1">{{ ui::select("Series", "key", choices, series.key.as_str()) }}</div>
     {{ ui::button("Show") }}
   </form>
@@ -18,9 +24,15 @@
 <figure class="space-y-1 rounded-xl border border-line bg-surface p-4 text-sm text-muted">
   <figcaption class="wrap-anywhere">{{ series.label }}, in {{ series.unit }}</figcaption>
   <p class="wrap-anywhere tabular-nums">{{ crate::pages::drawers::values::number(chart.highest) }}</p>
-  <svg class="h-auto w-full overflow-visible border-y border-line text-accent" viewBox="0 0 {{ crate::pages::drawers::chart::WIDTH }} {{ crate::pages::drawers::chart::HEIGHT }}" fill="none" role="img" aria-label="Line chart from {{ crate::pages::drawers::values::moment(latest.values[latest.values.len() - 1].measured_at) }} to {{ crate::pages::drawers::values::moment(latest.values[0].measured_at) }}. Lowest {{ crate::pages::drawers::values::number(chart.lowest) }}, highest {{ crate::pages::drawers::values::number(chart.highest) }}, last {{ crate::pages::drawers::values::number(latest.values[0].value) }} {{ series.unit }}. All values are in the table below.">
-    {% if chart.points.len() > 1 %}<polyline points="{% for (x, y) in chart.points %}{{ x }},{{ y }} {% endfor %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>{% endif %}
-    {% for (x, y) in chart.points %}<circle cx="{{ x }}" cy="{{ y }}" r="3" fill="currentColor"/>{% endfor %}
+  <svg class="h-auto w-full overflow-visible border-y border-line text-accent" viewBox="0 0 {{ crate::pages::drawers::chart::WIDTH }} {{ crate::pages::drawers::chart::HEIGHT }}" fill="none" role="img" aria-label="Line chart from {{ crate::pages::drawers::values::moment(latest.values[latest.values.len() - 1].measured_at) }} to {{ crate::pages::drawers::values::moment(latest.values[0].measured_at) }}. Lowest {{ crate::pages::drawers::values::number(chart.lowest) }}, highest {{ crate::pages::drawers::values::number(chart.highest) }}, last {{ crate::pages::drawers::values::number(latest.values[0].value) }} {{ series.unit }}.{% if chart.outside > 0 %} Outside their limits: {{ chart.outside }}.{% endif %} All values are in the table below.">
+    {% for line in chart.lines %}<polyline points="{% for point in line %}{{ point.x }},{{ point.y }} {% endfor %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>{% endfor %}
+    {% for point in chart.points %}
+    {% if point.is_outside %}
+    <path class="text-danger" d="M{{ point.x }} {{ point.y }}m0-6 6 6-6 6-6-6z" fill="currentColor"/>
+    {% else %}
+    <circle cx="{{ point.x }}" cy="{{ point.y }}" r="3" fill="currentColor"/>
+    {% endif %}
+    {% endfor %}
   </svg>
   <p class="wrap-anywhere tabular-nums">{{ crate::pages::drawers::values::number(chart.lowest) }}</p>
   <p class="flex flex-wrap justify-between gap-x-4">
@@ -30,6 +42,9 @@
 </figure>
 {% endif %}
 {% if latest.has_more %}<p class="text-sm text-muted">Only the newest {{ latest.values.len() }} values are shown. Ask your AI app for the others.</p>{% endif %}
+{% if latest.values.is_empty() %}
+<p class="py-10 text-center text-muted">This item has no values in this series.</p>
+{% else %}
 <div class="overflow-x-auto rounded-xl border border-line bg-surface">
   <table class="w-full text-start text-sm">
     <thead class="border-b border-line text-muted">
@@ -45,8 +60,7 @@
       {% for value in latest.values %}
       <tr class="hover:bg-hover">
         <th class="px-4 py-3 text-start font-medium whitespace-nowrap" scope="row">{{ crate::pages::drawers::values::moment(value.measured_at) }}</th>
-        <td class="px-4 py-3 whitespace-nowrap tabular-nums">{{ crate::pages::drawers::values::number(value.value) }} {{ value.unit }}</td>
-        <td class="px-4 py-3 whitespace-nowrap tabular-nums">{% if let Some(normal) = crate::pages::drawers::values::normal(value) %}{{ normal }}{% endif %}</td>
+        {% include "drawers/value_cells.html" %}
         <td class="min-w-40 px-4"><a class="flex min-h-11 items-center underline-offset-4 hover:underline" href="{{ crate::pages::drawers::address(drawer.id) }}/items/{{ value.item_id }}">{{ value.item_title }}</a></td>
         <td class="min-w-28 px-4 py-3 wrap-anywhere">{% if let Some(note) = value.note %}{{ note }}{% endif %}</td>
       </tr>
@@ -54,6 +68,7 @@
     </tbody>
   </table>
 </div>
+{% endif %}
 {% else %}
 {{ ui::heading("Values") }}
 {{ tasks::from_the_app("There are no values in this drawer. They are added from your AI app.") }}

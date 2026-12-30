@@ -59,6 +59,9 @@
 <p class="py-10 text-center break-words text-muted">Nothing found for “{{ query }}”.</p>
 {% endif %}
 {% if can_trash %}
-{{ ui::post(format!("/drawers/{}/trash", self.drawer.id), "Move to trash") }}
+<div class="flex flex-wrap items-center gap-2">
+  {{ ui::post(format!("/drawers/{}/trash", self.drawer.id), "Move to trash") }}
+  {% if drawer.owner_id == shell.user_id %}{{ ui::link(crate::pages::drawers::trash::PATH, "Trash of your drawers") }}{% endif %}
+</div>
 {% endif %}
 {% endblock %}
