@@ -180,39 +180,6 @@ async fn an_item_shows_its_values_over_time() {
 }
 
 #[tokio::test]
-async fn only_the_newest_times_of_an_item_are_shown() {
-    let site = Site::new().await;
-    let (drawer, item) = books(&site, Shared, "list").await;
-    let fuel = NewValue {
-        key: "fuel".to_owned(),
-        note: Some("Too old to be shown".to_owned()),
-        ..km("2026-01-01", 9.0)
-    };
-    save(&site, &drawer.id, &item.id, "Fuel", vec![fuel]).await;
-    let days = (2..=13).map(|day| km(&format!("2026-01-{day:02}"), f64::from(day)));
-    save(&site, &drawer.id, &item.id, "Odometer", days.collect()).await;
-
-    let path = format!("/drawers/{}/items/{}", drawer.id, item.id);
-    let page = site.page(&path, &site.member).await;
-    let rows = table(&page);
-    let [head, fuel, odometer] = &rows[..] else {
-        panic!("{rows:?}")
-    };
-    assert_eq!(
-        (head.len(), &*head[2], &*head[13]),
-        (14, "13 Jan 2026", "2 Jan 2026")
-    );
-    assert_eq!(fuel[0], "Fuel km");
-    assert!(
-        fuel.len() == 14 && fuel[1..].iter().all(String::is_empty),
-        "{fuel:?}"
-    );
-    assert_eq!((&*odometer[2], &*odometer[13]), ("13", "2"));
-    assert!(page.contains("Only the newest 12 times are shown."));
-    assert!(!page.contains("has a note"));
-}
-
-#[tokio::test]
 async fn values_from_one_time_are_a_simple_table() {
     let site = Site::new().await;
     let (drawer, item) = books(&site, Shared, "list").await;

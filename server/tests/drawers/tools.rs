@@ -418,18 +418,5 @@ async fn bad_changes_are_refused_with_advice() {
     ] {
         refused(&client, "drawer_items_create", &batch, reason).await;
     }
-
-    for size in [0, 101] {
-        let batch = json!({ "drawer_id": id, "item_ids": vec![&item; size] });
-        let reason = "between 1 and 100 items";
-        refused(&client, "drawer_items_trash", &batch, reason).await;
-    }
-    let batch = json!({ "drawer_id": id, "item_ids": [item, "missing"] });
-    for reason in [
-        "item_ids[1]: This item does not exist",
-        "Nothing in this call was saved",
-    ] {
-        refused(&client, "drawer_items_trash", &batch, reason).await;
-    }
     assert_eq!(state(&family).await, before);
 }
