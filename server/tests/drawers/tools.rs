@@ -25,18 +25,31 @@ use crate::{
     state, titled,
 };
 
-const READ_TOOLS: [&str; 4] = [
+const READ_TOOLS: [&str; 9] = [
+    "drawer_comments_list",
     "drawer_items_list",
     "drawer_items_read",
+    "drawer_people_list",
+    "drawer_series_list",
+    "drawer_values_query",
     "drawers_list",
     "drawers_read",
+    "drawers_trash_list",
 ];
-const WRITE_TOOLS: [&str; 6] = [
+const WRITE_TOOLS: [&str; 14] = [
+    "drawer_comments_add",
+    "drawer_comments_delete",
+    "drawer_files_add",
+    "drawer_files_upload_link",
     "drawer_items_create",
-    "drawer_items_delete",
+    "drawer_items_restore",
+    "drawer_items_trash",
     "drawer_items_update",
+    "drawer_values_delete",
+    "drawer_values_save",
     "drawers_create",
-    "drawers_delete",
+    "drawers_restore",
+    "drawers_trash",
     "drawers_update",
 ];
 
@@ -92,7 +105,9 @@ async fn every_tool_says_what_it_does() {
         }
         let hints = &tool["annotations"];
         assert_eq!(hints["readOnlyHint"], READ_TOOLS.contains(&name), "{name}");
-        let destructive = name.ends_with("_update") || name.ends_with("_delete");
+        // Saving values replaces the old ones.
+        let destructive = ["_update", "_trash", "_delete", "_save"];
+        let destructive = destructive.iter().any(|end| name.ends_with(end));
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
     }
 }
@@ -152,7 +167,11 @@ async fn a_drawer_of_books_goes_through_the_tools() {
         "version": 2, "web_url": book_url, "files": [],
     });
     assert_eq!(client.ok("drawer_items_update", change).await, expected);
-    assert_eq!(client.ok("drawer_items_read", item.clone()).await, expected);
+    // Only this one also has the comments.
+    let mut read = expected.clone();
+    read["comment_count"] = json!(0);
+    read["comments"] = json!([]);
+    assert_eq!(client.ok("drawer_items_read", item.clone()).await, read);
     let due = json!({ "drawer_id": id, "due_before": "2027-03-02" });
     let due = client.ok("drawer_items_list", due).await;
     assert_eq!(due["items"][0]["web_url"], book_url);
@@ -167,8 +186,15 @@ async fn a_drawer_of_books_goes_through_the_tools() {
     expected.as_object_mut().unwrap().remove("due_on");
     assert_eq!(client.ok("drawer_items_update", clear).await, expected);
 
-    let deleted = client.ok("drawer_items_delete", item).await;
-    assert_eq!(deleted, json!({ "id": book["id"], "deleted": true }));
+    let trashed = client.ok("drawer_items_trash", item.clone()).await;
+    assert_eq!(trashed["id"], book["id"]);
+    let trash = client.ok("drawers_trash_list", json!({})).await;
+    let in_trash = &trash["items"][0];
+    let expected = json!({
+        "id": book["id"], "title": "Book 0", "drawer_id": id, "drawer_name": "Books",
+        "trashed_at": in_trash["trashed_at"],
+    });
+    assert_eq!(*in_trash, expected);
     // A field that is no longer in the drawer is not shown.
     let spec = json!({ "layout": "list" });
     let change = json!({ "drawer_id": id, "expected_version": 1, "view_spec": spec });
@@ -184,11 +210,20 @@ async fn a_drawer_of_books_goes_through_the_tools() {
     let items = client.ok("drawer_items_list", json!({ "drawer_id": id }));
     assert_eq!(items.await["items"][0]["fields"], json!({}));
 
-    client
-        .ok("drawers_delete", json!({ "drawer_id": id }))
-        .await;
+    let drawer = json!({ "drawer_id": id });
+    client.ok("drawers_trash", drawer.clone()).await;
     let listed = client.ok("drawers_list", json!({})).await;
     assert_eq!(listed, json!({ "drawers": [] }));
+    let trash = client.ok("drawers_trash_list", json!({})).await;
+    assert_eq!(trash["drawers"][0]["id"], id);
+    let reason = "Restore the drawer first";
+    refused(&client, "drawer_items_restore", &item, reason).await;
+    let restored = client.ok("drawers_restore", drawer).await;
+    assert!(restored["message"].as_str().unwrap().contains("private"));
+    client.ok("drawer_items_restore", item.clone()).await;
+    client.ok("drawer_items_read", item).await;
+    let empty = json!({ "drawers": [], "items": [] });
+    assert_eq!(client.ok("drawers_trash_list", json!({})).await, empty);
 }
 
 #[tokio::test]
@@ -220,7 +255,7 @@ async fn an_item_is_read_with_its_files_but_not_their_content() {
 }
 
 #[tokio::test]
-async fn deleting_also_empties_the_storage() {
+async fn the_tools_leave_the_files_in_the_storage() {
     let mut shelf = Shelf::new().await;
     let storage = Storage::in_memory();
     shelf.family.app.state.storage = Some(storage.clone());
@@ -231,11 +266,10 @@ async fn deleting_also_empties_the_storage() {
 
     let client = Client::new(&shelf.family.app, &shelf.family.owner, "drawers:write").await;
     let item = json!({ "drawer_id": shelf.drawer, "item_id": shelf.item });
-    client.ok("drawer_items_delete", item).await;
-    assert_eq!(stored(&storage), 1);
+    client.ok("drawer_items_trash", item).await;
     let drawer = json!({ "drawer_id": shelf.drawer });
-    client.ok("drawers_delete", drawer).await;
-    assert_eq!((shelf.known().await, stored(&storage)), ([0, 0, 0], 0));
+    client.ok("drawers_trash", drawer).await;
+    assert_eq!((shelf.known().await, stored(&storage)), ([2, 2, 2], 2));
 }
 
 /// A call of each tool that works on this drawer and this item.
@@ -261,10 +295,10 @@ fn calls(drawer_id: &str, item_id: &str) -> [(&'static str, Value); 8] {
             with(&drawer, "items", json!([{ "title": "x" }])),
         ),
         ("drawers_update", rename),
-        ("drawers_delete", drawer),
+        ("drawers_trash", drawer),
         ("drawer_items_read", item.clone()),
         ("drawer_items_update", retitle),
-        ("drawer_items_delete", item),
+        ("drawer_items_trash", item),
     ]
 }
 

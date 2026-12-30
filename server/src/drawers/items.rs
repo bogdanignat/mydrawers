@@ -1,12 +1,11 @@
-//! Adding, finding, changing and deleting the items of a drawer. Every change raises the item's
-//! version.
+//! Adding, finding and changing the items of a drawer. Every change raises the item's version.
 
 use std::collections::HashMap;
 
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{
-    Error, Result, access, invalid,
+    Result, access, at, invalid,
     model::{Actor, Content, Item, ItemFilter, ItemPage, ItemUpdate, ViewSpec},
     repository::items,
     view_spec::is_date,
@@ -15,7 +14,7 @@ use crate::actor::{begin_write, fold, line};
 
 const MAX_ITEMS_PER_DRAWER: i64 = 1000;
 const MAX_BATCH_CREATE: usize = 50;
-const MAX_NOTES_CHARS: usize = 2000;
+const MAX_NOTES_CHARS: usize = 10_000;
 const DEFAULT_PAGE: u32 = 30;
 const MAX_PAGE: u32 = 100;
 const MAX_QUERY_CHARS: usize = 200;
@@ -36,10 +35,7 @@ pub async fn create(
     let mut created = Vec::with_capacity(new.len());
     for (index, new) in new.iter().enumerate() {
         let content = apply(&drawer.view_spec, &Content::default(), new);
-        let content = content.map_err(|error| Error::At {
-            index,
-            error: Box::new(error),
-        })?;
+        let content = content.map_err(|error| at("items", index, error))?;
         let id = items::insert(&mut *tx, &actor, drawer_id, &content).await?;
         created.push(access::find_item(&mut *tx, &actor, &id).await?);
     }
@@ -103,15 +99,6 @@ pub async fn update(
     Ok(updated)
 }
 
-/// For good: there is no trash and no history.
-pub async fn delete(db: &SqlitePool, actor: &Actor, id: &str) -> Result<()> {
-    let (mut tx, actor) = begin_write(db, actor).await?;
-    access::find_item(&mut *tx, &actor, id).await?;
-    items::delete(&mut *tx, id).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
 const BAD_DATE: &str = "A date must be a real day, as YYYY-MM-DD.";
 
 /// `old` with the changes, validated.
@@ -122,7 +109,7 @@ fn apply(view_spec: &ViewSpec, old: &Content, update: &ItemUpdate) -> Result<Con
         .ok_or_else(|| invalid("The title must have between 1 and 200 characters, on one line."))?;
     let notes = update.notes.as_ref().unwrap_or(&old.notes);
     if notes.chars().count() > MAX_NOTES_CHARS {
-        return Err(invalid("The notes can have at most 2000 characters."));
+        return Err(invalid("The notes can have at most 10000 characters."));
     }
     let due_on = match &update.due_on {
         None => old.due_on.clone(),
@@ -153,6 +140,9 @@ fn words(query: &str) -> Result<Vec<String>> {
 async fn check_limit(tx: &mut SqliteConnection, drawer_id: &str) -> Result<()> {
     match items::count(tx, drawer_id).await? {
         ..=MAX_ITEMS_PER_DRAWER => Ok(()),
-        _ => Err(invalid("A drawer can have at most 1000 items.")),
+        _ => Err(invalid(
+            "A drawer can have at most 1000 items, with those in the trash. Only the owner of the \
+             drawer can delete those forever, in the web app.",
+        )),
     }
 }

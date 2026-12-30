@@ -7,10 +7,15 @@ Without a storage for them, drawers work the same, only without uploads and down
 
 - The **content** of a file is in an S3-compatible bucket: RustFS next to the app, Cloudflare R2 or another service.
   Its name, its size and the item it belongs to are in the database.
-- Files are added and downloaded **only in the web app**: with **Add files** in a drawer, where each file becomes an
-  item, or with **Upload** on the page of an item.
+- In the web app, files are added with **Add files** in a drawer, where each file becomes an item, or with **Upload** on
+  the page of an item. They are downloaded only there.
+- ChatGPT can add [a file that you attach in the chat](#files-attached-in-chatgpt) to an item. An AI app that can run
+  commands or send HTTP requests can [send a file itself](#files-from-an-ai-app). The others give you the page where you
+  can upload it.
 - An AI app sees only the name and the size of a file, and a link that works in a browser where you are signed in. It
-  cannot read what is in the file, upload one, or delete one alone. Deleting an item or a drawer also deletes its files.
+  cannot read what is in the file, or delete one.
+- The files of an item or a drawer in the [trash](drawers.md#trash) cannot be seen or downloaded, but stay in the bucket
+  until its owner deletes it forever.
 - Whoever sees a drawer can also download, add and delete its files.
 - A deleted file cannot be brought back. If the bucket does not answer at that moment, its content is deleted later.
 
@@ -50,11 +55,49 @@ that bucket**, set the variables and start the app without the profile. On Cloud
 Set all the required ones, or no `MYDRAWERS_S3_*` variable at all: with only a part of them, the app does not start. Do
 not use the bucket of [Litestream](litestream.md), and do not give the same bucket to two servers.
 
+## Files from an AI app
+
+An app with write access to drawers can ask for an upload link with the tool `drawer_files_upload_link`. It says to which
+item the file goes, its name and its exact size in bytes, then sends the content with a `PUT` request:
+
+```sh
+curl --fail-with-body --header "Authorization: $UPLOAD_AUTHORIZATION" \
+  --upload-file "$UPLOAD_FILE" "https://<your address>/uploads"
+```
+
+- The link works **once, for 10 minutes**, also if the upload fails. The app then has to ask for another one.
+- The server receives at most 4 files from apps at the same time. The next one gets the answer `503` with `Retry-After`,
+  which does not use the link up: the app can try the same link again.
+- Its secret is only in the `Authorization` header, never in the address. The database has only its hash.
+- Before the file is received, and again when it is saved, the server checks that the app is still connected, that it may
+  still write in drawers, and that you still see the item. Disconnecting the app also stops its links.
+- The file must have exactly the size that was declared. The [limits](#limits) are the same as in the web app.
+- A user can have at most 20 links that are not used and have not expired.
+
+The app must be able to reach the address of your server from where its commands run.
+
+## Files attached in ChatGPT
+
+Attach a file in the chat and say to which item it goes: "Add this warranty to the vacuum cleaner." ChatGPT calls the
+tool `drawer_files_add` with a temporary link to the file, and your server downloads it from there.
+
+- Only links of OpenAI are accepted: `https`, on `oaiusercontent.com` or a subdomain of it. If OpenAI starts to use
+  another host, the file is refused and the log of the server has the name of that host, never the whole link.
+- The download has to end within 60 seconds. It counts as one of the 4 files that the server receives from apps at the
+  same time.
+- After the download, the server checks again that the app is still connected and may write in drawers, and that you
+  still see the item. The [limits](#limits) are the same as in the web app. An empty file is refused.
+- Adding the same file twice makes two files. Delete the one that is too many on the page of the item.
+
+The server must be able to reach the internet.
+
 ## Limits
 
 - 25 MB for a file.
 - 10 files for an item.
-- 2 GB for all the files in the drawers of a user, also those that others added to his shared drawers.
+- 2 GB for all the files in the drawers of a user, also those in the trash and those that others added to his shared
+  drawers. To change it for all users, set `MYDRAWERS_FILES_QUOTA_GB` to a whole number from 1 to 1000. With a lower
+  limit, the files already added stay.
 - 20 files and 50 MB at once with **Add files**. If one of them is refused, those before it stay.
 
 If a proxy in front of the app limits the size of requests, allow 55 MB. A single file has to arrive within 2 minutes,
@@ -96,6 +139,17 @@ docker compose --profile files run --rm --no-deps -T --entrypoint tar rustfs -C 
 ```
 
 For R2 or another service, copy the bucket with a tool such as `rclone`, to another account or computer.
+
+A daily job can also copy the files one by one, from any storage and while the app is running:
+
+```sh
+(umask 077 && docker compose exec -T mydrawers mydrawers admin file <id> > <id>)
+```
+
+The ids are in the copy of the database, in the table `drawer_files`, where `item_id` and `stored_at` are not empty.
+`-T` is required: without it, Docker can change the bytes of the file. If the file is missing or not whole, the exit
+code is not 0, the reason is on stderr and nothing is on stdout. This can also happen with a file deleted after the copy
+of the database.
 
 If you restore an older copy of the database, the files deleted since then are still listed, but can no longer be
 downloaded, unless you also restore the files.

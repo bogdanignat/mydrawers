@@ -1,6 +1,7 @@
 //! Users as the admins manage them, and what the other members may know about them.
 
-use sqlx::SqliteExecutor;
+use serde::Deserialize;
+use sqlx::{SqliteConnection, SqliteExecutor};
 
 use super::users::{Role, SignInMethods, User};
 use crate::db::now;
@@ -25,7 +26,7 @@ pub async fn list(db: impl SqliteExecutor<'_>) -> sqlx::Result<Vec<Member>> {
 }
 
 /// All that a member can learn about another one.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, sqlx::FromRow)]
 pub struct Person {
     pub id: String,
     pub name: String,
@@ -66,6 +67,24 @@ pub async fn set_timezone(
 ) -> sqlx::Result<()> {
     sqlx::query("UPDATE users SET timezone = ? WHERE id = ?")
         .bind(timezone)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Takes the user out of all the drawers that others have shared with him. Their versions grow, so that
+/// an owner who has read the old list cannot bring him back with it. The last change stays that of the
+/// owner: the admin who disables the user may not know about these drawers.
+pub async fn leave_drawers(db: &mut SqliteConnection, id: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE drawers SET version = version + 1
+         WHERE id IN (SELECT drawer_id FROM drawer_members WHERE user_id = ?)",
+    )
+    .bind(id)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query("DELETE FROM drawer_members WHERE user_id = ?")
         .bind(id)
         .execute(db)
         .await?;

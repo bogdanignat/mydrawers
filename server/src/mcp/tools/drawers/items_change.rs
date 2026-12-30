@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     ItemId,
-    summary::{Deleted, ItemDetails, item_url},
+    summary::{ItemDetails, item_url},
 };
 use crate::{
     drawers::{Error, files, items, model::ItemUpdate},
@@ -25,7 +25,7 @@ struct NewItem {
     #[schemars(length(min = 1, max = 200))]
     title: String,
     /// Plain text.
-    #[schemars(length(max = 2000))]
+    #[schemars(length(max = 10000))]
     notes: Option<String>,
     /// Values by the keys of the drawer's fields. All are strings: a number as `"12.5"`, a date as
     /// `"YYYY-MM-DD"`, a choice exactly as in the view_spec.
@@ -69,7 +69,7 @@ struct UpdateItem {
     #[schemars(length(min = 1, max = 200))]
     title: Option<String>,
     /// The whole new text. Empty to remove it.
-    #[schemars(length(max = 2000))]
+    #[schemars(length(max = 10000))]
     notes: Option<String>,
     /// Only the fields that change, as in drawer_items_create. An empty value removes the old one.
     #[serde(default)]
@@ -151,29 +151,5 @@ impl Server {
         let files = files::list_for_item(&self.db, actor, &updated.id).await?;
         let details = ItemDetails::new(&self.public_url, &drawer.view_spec, updated, files);
         Ok(Json(details))
-    }
-
-    /// Delete an item for good, with its files: there is no trash. Only when the user asks for it.
-    #[tool(
-        title = "Delete an item",
-        annotations(
-            read_only_hint = false,
-            destructive_hint = true,
-            idempotent_hint = false,
-            open_world_hint = false
-        )
-    )]
-    async fn drawer_items_delete(
-        &self,
-        Extension(caller): Extension<Caller>,
-        Parameters(input): Parameters<ItemId>,
-    ) -> Result<Json<Deleted>, Failure> {
-        let (_, item) = self.drawer_item(&caller.actor, &input).await?;
-        items::delete(&self.db, &caller.actor, &item.id).await?;
-        files::sweep_briefly(&self.db, self.storage.as_ref()).await;
-        Ok(Json(Deleted {
-            id: item.id,
-            deleted: true,
-        }))
     }
 }

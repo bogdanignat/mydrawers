@@ -1,10 +1,15 @@
-//! The pages of the Drawers module. They show the drawers and their items, and can only delete
-//! them and add files; every other change is made from the AI apps.
+//! The pages of the Drawers module. They show the drawers and their items, and can only move them to
+//! the trash and back, delete what is there and add files and comments; every other change is made from
+//! the AI apps.
 
+mod chart;
+pub mod comments;
 mod delete;
 pub mod files;
 mod item;
 mod show;
+pub mod trash;
+mod values;
 
 use std::time::Duration;
 
@@ -56,8 +61,17 @@ pub fn upload_routes(state: AppState) -> Router<AppState> {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/drawers/{id}", get(show::show))
+        .route("/drawers/{id}/values", get(values::show))
+        .route(trash::PATH, get(trash::list))
+        .route("/drawers/{id}/trash", post(trash::put_drawer))
+        .route("/drawers/{id}/restore", post(trash::restore_drawer))
         .route("/drawers/{id}/delete", post(delete::drawer))
         .route("/drawers/{id}/items/{item}", get(item::show))
+        .route("/drawers/{id}/items/{item}/trash", post(trash::put_item))
+        .route(
+            "/drawers/{id}/items/{item}/restore",
+            post(trash::restore_item),
+        )
         .route("/drawers/{id}/items/{item}/delete", post(delete::item))
         .route(
             "/drawers/{id}/items/{item}/files/{file}/delete",
@@ -86,11 +100,16 @@ pub fn item_address(item: &Item) -> String {
     format!("/drawers/{}/items/{}", item.drawer_id, item.id)
 }
 
+/// With everyone or only with some members.
+pub fn is_shared(drawer: &Drawer) -> bool {
+    drawer.visibility == Visibility::Shared || !drawer.members.0.is_empty()
+}
+
 /// On the dashboard, the icon also says that the drawer is shared.
 pub fn icon(drawer: &Drawer) -> &'static str {
-    match drawer.visibility {
-        Visibility::Private => "drawer",
-        Visibility::Shared => "shared",
+    match is_shared(drawer) {
+        true => "shared",
+        false => "drawer",
     }
 }
 

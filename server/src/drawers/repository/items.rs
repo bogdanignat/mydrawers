@@ -28,7 +28,8 @@ pub async fn find(
 ) -> sqlx::Result<Option<Item>> {
     sqlx::query_as(concat!(
         select!(),
-        " JOIN drawers ON drawers.id = drawer_items.drawer_id WHERE drawer_items.id = ?2 AND ",
+        " JOIN drawers ON drawers.id = drawer_items.drawer_id WHERE drawer_items.id = ?2
+           AND drawer_items.trashed_at IS NULL AND ",
         visible!()
     ))
     .bind(user_id)
@@ -37,8 +38,8 @@ pub async fn find(
     .await
 }
 
-/// Those in a drawer that the user can see, which the caller has checked, with all the words, which
-/// must be folded, and due before this day, if given. The last changed first.
+/// Those in a drawer that the user can see, which the caller has checked, without those in the trash, with
+/// all the words, which must be folded, and due before this day, if given. The last changed first.
 pub async fn matching(
     db: impl SqliteExecutor<'_>,
     drawer_id: &str,
@@ -48,7 +49,7 @@ pub async fn matching(
 ) -> sqlx::Result<Vec<Item>> {
     sqlx::query_as(concat!(
         select!(),
-        " WHERE drawer_id = ?1
+        " WHERE drawer_id = ?1 AND trashed_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM json_each(?2) AS word
                           WHERE instr(drawer_items.search_key, word.value) = 0)
           AND (?3 IS NULL OR due_on < ?3)
@@ -120,6 +121,26 @@ pub async fn update(
     Ok(())
 }
 
+/// The next version of an item whose values were changed. Returns it.
+pub async fn raise_version(
+    db: impl SqliteExecutor<'_>,
+    actor: &Actor,
+    id: &str,
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "UPDATE drawer_items SET version = version + 1, updated_at = ?, last_actor_type = ?,
+             last_actor_id = ?, last_actor_label = ?
+         WHERE id = ? RETURNING version",
+    )
+    .bind(now())
+    .bind(actor.kind)
+    .bind(&actor.user.id)
+    .bind(&actor.label)
+    .bind(id)
+    .fetch_one(db)
+    .await
+}
+
 pub async fn delete(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM drawer_items WHERE id = ?")
         .bind(id)
@@ -128,18 +149,24 @@ pub async fn delete(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Deletes an item that this user has just added, only if nobody has changed it or added files to it.
-/// His own file that was not stored does not count.
+/// Deletes an item that this user has just added, only if nobody has changed it, added files to it or
+/// commented on it, and neither it nor its drawer is in the trash. His own file that was not stored does
+/// not count.
 pub async fn delete_untouched(
     db: impl SqliteExecutor<'_>,
     user_id: &str,
     id: &str,
 ) -> sqlx::Result<()> {
+    // Whatever else an item will have must be added to this condition, unless it raises the version, as
+    // saving values does.
     sqlx::query(
         "DELETE FROM drawer_items
-         WHERE id = ?1 AND version = 1
+         WHERE id = ?1 AND version = 1 AND trashed_at IS NULL
+           AND EXISTS (SELECT 1 FROM drawers
+                       WHERE drawers.id = drawer_items.drawer_id AND drawers.trashed_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM drawer_files
-                           WHERE item_id = ?1 AND (stored_at IS NOT NULL OR uploaded_by IS NOT ?2))",
+                           WHERE item_id = ?1 AND (stored_at IS NOT NULL OR uploaded_by IS NOT ?2))
+           AND NOT EXISTS (SELECT 1 FROM drawer_comments WHERE item_id = ?1)",
     )
     .bind(id)
     .bind(user_id)
@@ -148,6 +175,7 @@ pub async fn delete_untouched(
     Ok(())
 }
 
+/// Also those in the trash.
 pub async fn count(db: impl SqliteExecutor<'_>, drawer_id: &str) -> sqlx::Result<i64> {
     sqlx::query_scalar("SELECT COUNT(*) FROM drawer_items WHERE drawer_id = ?")
         .bind(drawer_id)
@@ -155,14 +183,15 @@ pub async fn count(db: impl SqliteExecutor<'_>, drawer_id: &str) -> sqlx::Result
         .await
 }
 
-/// Of each drawer that the user can see and that has items.
+/// Of each drawer that the user can see and that has items outside the trash.
 pub async fn counts(
     db: impl SqliteExecutor<'_>,
     user_id: &str,
 ) -> sqlx::Result<Vec<(String, i64)>> {
     sqlx::query_as(concat!(
         "SELECT drawer_id, COUNT(*) FROM drawer_items
-         JOIN drawers ON drawers.id = drawer_items.drawer_id WHERE ",
+         JOIN drawers ON drawers.id = drawer_items.drawer_id
+         WHERE drawer_items.trashed_at IS NULL AND ",
         visible!(),
         " GROUP BY drawer_id"
     ))

@@ -23,6 +23,7 @@ mod security;
 pub mod serve;
 pub mod storage;
 pub mod tasks;
+mod uploads;
 
 use std::sync::Arc;
 
@@ -31,12 +32,13 @@ use axum::{
     routing::{get, post},
 };
 use sqlx::SqlitePool;
+use tokio::sync::Semaphore;
 
 use auth::{csrf, google::provider::Provider};
 use config::{Config, Module};
 use error::AppError;
 use oauth::fetch::Fetch;
-use outbound::webhook::Post;
+use outbound::{download::Download, webhook::Post};
 use storage::Storage;
 
 const FORM_LIMIT: usize = 16 * 1024;
@@ -49,16 +51,25 @@ pub struct AppState {
     pub fetch_document: Fetch,
     /// Sends the events of MCP.
     pub post_webhook: Post,
+    /// Downloads the files attached in a chat.
+    pub download_file: Download,
+    /// From `files::slots_for_apps`.
+    pub upload_slots: Arc<Semaphore>,
     /// The content of files, only if a storage is configured.
     pub storage: Option<Storage>,
 }
 
 pub fn app(state: AppState) -> Router {
+    let uploads = match state.config.modules.contains(&Module::Drawers) {
+        true => uploads::routes(),
+        false => Router::new(),
+    };
     // Routes that do not use the session cookie are added here, outside the CSRF check.
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/static/{*path}", get(assets::serve))
         .merge(mcp::http::routes(&state))
+        .merge(uploads)
         .merge(oauth::routes(&state.config))
         .merge(browser_routes(state.clone()))
         .fallback(async || AppError::NotFound)
@@ -87,12 +98,13 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         true => pages::lists::routes(),
         false => Router::new(),
     };
-    let (drawers, uploads) = match state.config.modules.contains(&Module::Drawers) {
+    let (drawers, comments, uploads) = match state.config.modules.contains(&Module::Drawers) {
         true => (
             pages::drawers::routes(),
+            pages::drawers::comments::routes(state.clone()),
             pages::drawers::upload_routes(state.clone()),
         ),
-        false => (Router::new(), Router::new()),
+        false => (Router::new(), Router::new(), Router::new()),
     };
     Router::new()
         .route("/", get(pages::dashboard))
@@ -124,6 +136,7 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         .route_layer(middleware::map_request_with_state(FORM_LIMIT, body::read))
         // After the layer above, because they read longer forms with their own limits.
         .merge(editor)
+        .merge(comments)
         .merge(uploads)
         .route_layer(middleware::from_fn_with_state(state, csrf::protect))
         .route_layer(middleware::from_fn(pages::htmx::redirect_the_whole_page))

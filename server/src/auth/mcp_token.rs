@@ -1,12 +1,9 @@
 use sqlx::{SqliteExecutor, SqlitePool};
 
-use super::{scopes::Scopes, session};
+use super::{bearer::Identity, credential::Credential, scopes::Scopes, session};
 use crate::{
     db::{self, now},
-    repo::{
-        mcp_tokens::{self, NewToken, TokenInfo},
-        users::User,
-    },
+    repo::mcp_tokens::{self, NewToken, TokenInfo},
     secret::{Secret, token_hash},
 };
 
@@ -65,11 +62,8 @@ pub async fn revoke(db: &SqlitePool, user_id: &str, id: &str) -> sqlx::Result<bo
     mcp_tokens::revoke(db, user_id, id).await
 }
 
-/// The token's user, scopes and name. Refuses revoked and expired tokens, and those of disabled users.
-pub async fn authenticate(
-    db: &SqlitePool,
-    token: &str,
-) -> sqlx::Result<Option<(User, Scopes, String)>> {
+/// Who is behind a personal token. Refuses revoked and expired tokens, and those of disabled users.
+pub async fn authenticate(db: &SqlitePool, token: &str) -> sqlx::Result<Option<Identity>> {
     let Some(active) = mcp_tokens::find_active(db, token_hash(token)).await? else {
         return Ok(None);
     };
@@ -84,5 +78,11 @@ pub async fn authenticate(
     {
         tracing::warn!(%error, "could not record the use of an MCP token");
     }
-    Ok(Some((active.user, scopes, active.token_name)))
+    Ok(Some(Identity {
+        user: active.user,
+        scopes,
+        label: active.token_name,
+        credential: Credential::Token(active.token_id),
+        app: None,
+    }))
 }

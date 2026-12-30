@@ -1,11 +1,14 @@
 //! The files of items. What is known about them is in the database, their content in the storage.
 
+pub mod links;
 mod upload;
+mod via;
 
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use sqlx::{SqliteConnection, SqlitePool};
-use tokio::time::timeout;
+use anyhow::{Context, ensure};
+use sqlx::SqlitePool;
+use tokio::{sync::Semaphore, time::timeout};
 
 use super::{
     Error, FileError, Result, access,
@@ -18,13 +21,21 @@ use crate::{
     storage::{self, Storage},
 };
 pub use upload::{NewFile, upload, upload_to_new_items};
+pub use via::Via;
 
 const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
+/// Of the files from apps, each in memory until it is stored.
+const MAX_AT_ONCE: usize = 4;
 /// No upload takes so many seconds.
 const ABANDONED_AFTER: i64 = 60 * 60;
 const SWEEP_LIMIT: u32 = 20;
 /// How long a request may wait for `sweep_all`.
 const BRIEF_SWEEP: Duration = Duration::from_secs(5);
+
+/// One for the whole server, however the files come: they are all in the same memory.
+pub fn slots_for_apps() -> Arc<Semaphore> {
+    Arc::new(Semaphore::new(MAX_AT_ONCE))
+}
 
 /// The file, if the actor may see its drawer.
 pub async fn find(db: &SqlitePool, actor: &Actor, id: &str) -> Result<DrawerFile> {
@@ -37,6 +48,24 @@ pub async fn content(storage: &Storage, file: &DrawerFile) -> Result<Vec<u8>, Fi
     let content = storage.get(&key(&file.id), MAX_FILE_BYTES).await;
     let content = content.map_err(unavailable)?;
     Ok(content.ok_or(Error::NotFound("file"))?)
+}
+
+/// Any file, whole or not at all. Checks nobody's rights: only for whoever runs the server.
+pub async fn content_for_operator(
+    db: &SqlitePool,
+    storage: &Storage,
+    id: &str,
+) -> anyhow::Result<Vec<u8>> {
+    let size = files::stored_size(db, id).await?;
+    let size = size.with_context(|| format!("no stored file has the id {id}"))?;
+    let content = storage.get(&key(id), MAX_FILE_BYTES).await?;
+    let content = content.with_context(|| format!("the storage does not have the file {id}"))?;
+    let found = content.len();
+    ensure!(
+        found as i64 == size,
+        "the file {id} has {found} bytes in the storage instead of {size}"
+    );
+    Ok(content)
 }
 
 /// The oldest first.
@@ -71,7 +100,7 @@ pub async fn delete(
     id: &str,
 ) -> Result<()> {
     let (mut tx, actor) = begin_write(db, actor).await?;
-    check_place(&mut tx, &actor, drawer_id, item_id).await?;
+    access::find_item_in(&mut *tx, &actor, drawer_id, item_id).await?;
     let file = files::find(&mut *tx, &actor.user.id, id).await?;
     if file.is_none_or(|file| file.item_id != item_id) {
         return Err(Error::NotFound("file"));
@@ -113,24 +142,10 @@ pub async fn sweep_all(db: &SqlitePool, storage: Option<&Storage>) {
 }
 
 /// `sweep_all` for a request, which must not wait long for a slow storage. Call it after deleting items
-/// or drawers, whose files are still in the storage. What is left stays for the next sweep.
+/// or drawers for good, whose files are still in the storage. What is left stays for the next sweep.
 pub async fn sweep_briefly(db: &SqlitePool, storage: Option<&Storage>) {
     if timeout(BRIEF_SWEEP, sweep_all(db, storage)).await.is_err() {
         tracing::warn!("the storage is slow, the other files are deleted later");
-    }
-}
-
-/// The actor must see the item, and it must be in this drawer.
-async fn check_place(
-    tx: &mut SqliteConnection,
-    actor: &Actor,
-    drawer_id: &str,
-    item_id: &str,
-) -> Result<()> {
-    let item = access::find_item(tx, actor, item_id).await?;
-    match item.drawer_id == drawer_id {
-        true => Ok(()),
-        false => Err(Error::NotFound("item")),
     }
 }
 

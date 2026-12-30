@@ -27,6 +27,35 @@
     <p class="max-w-[70ch] wrap-anywhere whitespace-pre-wrap">{{ item.content.notes }}</p>
   </section>
   {% endif %}
+  {% if !values.is_empty() %}
+  <section class="space-y-2" aria-labelledby="values">
+    <h2 class="text-sm font-medium text-muted" id="values">Values</h2>
+    <div class="overflow-x-auto rounded-xl border border-line bg-surface">
+      <table class="w-full text-start text-sm">
+        <thead class="border-b border-line text-muted">
+          <tr>
+            <th class="px-4 py-3 text-start font-medium" scope="col">Name</th>
+            <th class="px-4 py-3 text-start font-medium" scope="col">Value</th>
+            <th class="px-4 py-3 text-start font-medium" scope="col">Normal</th>
+            <th class="px-4 py-3 text-start font-medium" scope="col">Measured</th>
+            <th class="px-4 py-3 text-start font-medium" scope="col">Note</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          {% for newest in values %}
+          {% let value = &newest.value %}
+          <tr class="hover:bg-hover">
+            <th class="min-w-32 px-4 text-start font-medium" scope="row"><a class="flex min-h-11 flex-wrap items-center gap-x-2 py-2 underline-offset-4 hover:underline" href="{{ crate::pages::drawers::values::history_address(drawer.id, newest) }}"><span>{{ value.label }}</span>{% if newest.value_count > 1 %} <span class="font-normal whitespace-nowrap text-muted">{{ newest.value_count }} values</span>{% endif %}</a></th>
+            {% include "drawers/value_cells.html" %}
+            <td class="px-4 py-3 whitespace-nowrap">{{ crate::pages::drawers::values::moment(value.measured_at) }}</td>
+            <td class="min-w-28 px-4 py-3 wrap-anywhere">{% if let Some(note) = value.note %}{{ note }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
   <section class="space-y-2" aria-labelledby="files">
     <h2 class="text-sm font-medium text-muted" id="files">Files</h2>
     {% if files.is_empty() %}
@@ -53,6 +82,7 @@
     </form>
     {% endif %}
   </section>
+  {% include "drawers/comments.html" %}
 </article>
-{{ ui::confirm(format!("/drawers/{}/items/{}/delete", self.item.drawer_id, self.item.id), "Delete", "It cannot be brought back.", "Delete this forever") }}
+{{ ui::post(format!("/drawers/{}/items/{}/trash", self.item.drawer_id, self.item.id), "Move to trash") }}
 {% endblock %}

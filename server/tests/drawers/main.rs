@@ -5,8 +5,16 @@ mod common;
 
 mod access;
 mod changes;
+mod comments;
+mod comments_tools;
 mod files;
+mod files_add;
+mod members;
 mod tools;
+mod trash;
+mod uploads;
+mod values;
+mod values_tools;
 mod view_spec;
 
 use common::{
@@ -37,16 +45,27 @@ fn refusal(error: Error) -> &'static str {
     }
 }
 
-/// Every column of every drawer and item.
+/// Every column of every drawer, item, chosen member, series, value and comment.
 async fn state(family: &Family) -> String {
     let sql = "SELECT coalesce(group_concat(line, char(10) ORDER BY line), '') FROM (
             SELECT concat_ws('|', id, owner_id, name, visibility, view_spec, version,
-                last_actor_type, last_actor_id, last_actor_label, created_at, updated_at) AS line
+                last_actor_type, last_actor_id, last_actor_label, created_at, updated_at,
+                trashed_at) AS line
             FROM drawers
             UNION ALL
             SELECT concat_ws('|', id, drawer_id, title, notes, fields, due_on, search_key, version,
-                last_actor_type, last_actor_id, last_actor_label, created_at, updated_at)
-            FROM drawer_items)";
+                last_actor_type, last_actor_id, last_actor_label, created_at, updated_at, trashed_at)
+            FROM drawer_items
+            UNION ALL
+            SELECT concat_ws('|', drawer_id, user_id) FROM drawer_members
+            UNION ALL
+            SELECT concat_ws('|', id, drawer_id, key, label, unit) FROM drawer_series
+            UNION ALL
+            SELECT concat_ws('|', id, drawer_id, series_id, item_id, measured_at, value, low, high, note)
+            FROM drawer_values
+            UNION ALL
+            SELECT concat_ws('|', id, item_id, actor_type, actor_id, actor_label, text, created_at)
+            FROM drawer_comments)";
     let query = sqlx::query_scalar(sql);
     query.fetch_one(family.db()).await.unwrap()
 }

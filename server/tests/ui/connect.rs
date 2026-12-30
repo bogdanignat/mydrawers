@@ -154,6 +154,8 @@ async fn memory_cannot_be_chosen_and_has_no_page() {
     let site = Site::new().await;
     let page = site.page("/connect", &site.member).await;
     assert!(page.contains(r#"name="notes""#), "{page}");
+    // What the access means, as on the consent page.
+    assert!(page.contains("the values that items have over time"));
     assert!(!page.contains(r#"name="memory""#), "{page}");
     let missing = site.get("/memory", &site.member).await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);

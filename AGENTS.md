@@ -19,7 +19,8 @@ One Rust binary, one SQLite file, one container.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
 - `server/src/notes/`, `server/src/tasks/`, `server/src/drawers/`: the modules, each with its access rules, services
   and repository. `server/src/actor.rs`: what they and `memory` share. The web pages of tasks show them and mark
-  them as done; those of drawers show them, delete and add files. `docs/drawers.md`: drawers, for users.
+  them as done; those of drawers show them, add files and comments, and have their trash. `docs/drawers.md`:
+  drawers, for users.
 - `server/src/storage/`: the optional S3 bucket with the content of the files in drawers, used only through
   `drawers::files`. `docs/files.md`: setup, limits and backup.
 - `server/src/memory/`: short, durable facts about the family. Only through MCP, without web pages; not a module, so
@@ -88,15 +89,17 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
   `may_use` for tools, by the `ToolAccess` declared in `mcp::tools::by_module`. `Module(m)` needs `read` on the
   module if the tool has `read_only_hint = true`, otherwise `write`. `AnyMember` (`memory`) needs any active token
   with access to at least one enabled module, even if only to read. `ServerAdmin` works on the whole server: only an
-  admin may use it, with `write` on all enabled modules. The only exception is `events::access`: webhooks are sent
-  without a token, so before each one it reads again what the connected app may do.
+  admin may use it, with `write` on all enabled modules. The only exceptions are for what an app does without its
+  token, so its rights are read again each time: `events::access` before each webhook, and `auth::credential`
+  for the files that it sends to `/uploads`.
 - What events send has only ids, kinds and times, never titles or names, and the log never has the secret or
   the full address of a webhook.
 - Scopes are `<module>:read` and `<module>:write` (`auth/scopes.rs`). `write` includes `read` only in the
   same module; an empty list gives no access. An app never gets more than it asked for.
 - OAuth clients are never trusted: only an approval on the consent page gives access, a request that is
   not valid gets a page and never a redirect. Every request to an address from a client goes through
-  `outbound`: documents with `oauth::fetch`, webhooks with `outbound::webhook`.
+  `outbound`: documents with `oauth::fetch`, webhooks with `outbound::webhook`, files attached in a chat with
+  `outbound::download`, which accepts only links of OpenAI. Such a link never goes to the log or into an error.
 - Modules stay small, under about 200 lines, with one responsibility.
 - UI texts, code, comments and docs are in English.
 - Dependencies: add only what is used, prefer releases older than 7 days, commit `Cargo.lock`.

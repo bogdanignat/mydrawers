@@ -74,20 +74,22 @@ pub async fn list(db: impl SqliteExecutor<'_>, user_id: &str) -> sqlx::Result<Ve
     .await
 }
 
-/// `None` if the grant can no longer be used or its user is disabled.
+/// `None` if the user has no such grant, it can no longer be used or he is disabled.
 pub async fn usable_scopes(
     db: impl SqliteExecutor<'_>,
+    user_id: &str,
     id: &str,
     now: i64,
 ) -> sqlx::Result<Option<String>> {
     sqlx::query_scalar(concat!(
         "SELECT oauth_grants.scopes
          FROM oauth_grants JOIN users ON users.id = oauth_grants.user_id
-         WHERE oauth_grants.id = ?1 AND users.disabled_at IS NULL AND ",
+         WHERE oauth_grants.id = ?1 AND users.id = ?3 AND users.disabled_at IS NULL AND ",
         usable!("?2")
     ))
     .bind(id)
     .bind(now)
+    .bind(user_id)
     .fetch_optional(db)
     .await
 }

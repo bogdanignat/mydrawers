@@ -1,13 +1,13 @@
-//! Creating, reading, changing and deleting drawers. Every change raises the drawer's version.
+//! Creating, reading and changing drawers. Every change raises the drawer's version.
 
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{
     Result,
     access::{self, Operation},
-    invalid,
-    model::{Actor, Drawer, DrawerUpdate, ViewSpec, Visibility},
-    repository::drawers,
+    invalid, members,
+    model::{Actor, Drawer, DrawerUpdate, Members, ViewSpec, Visibility},
+    repository::{drawers, members as member_rows},
 };
 use crate::actor::{begin_write, line};
 
@@ -67,24 +67,26 @@ pub async fn update(
         access::check(&actor, &old, operation)?;
         new.visibility = visibility;
     }
+    if new.visibility == Visibility::Shared {
+        // They must not come back when the drawer is private again.
+        new.members = Members::default();
+    }
+    if let Some(ids) = update.member_ids {
+        access::check(&actor, &old, Operation::SetMembers)?;
+        new.members = members::choose(&mut tx, &new, &ids).await?;
+    }
     access::check_version("drawer", old.version, expected_version)?;
-    let same_view = new.view_spec == old.view_spec;
-    if same_view && new.name == old.name && new.visibility == old.visibility {
+    let same_look = new.name == old.name && new.view_spec == old.view_spec;
+    let same_members = new.members == old.members;
+    if same_look && same_members && new.visibility == old.visibility {
         return Ok(old.version);
     }
     let version = drawers::update(&mut *tx, &actor, &new).await?;
+    if !same_members {
+        member_rows::replace(&mut tx, id, &new.members.0).await?;
+    }
     tx.commit().await?;
     Ok(version)
-}
-
-/// For good, with all its items: there is no trash and no history.
-pub async fn delete(db: &SqlitePool, actor: &Actor, id: &str) -> Result<()> {
-    let (mut tx, actor) = begin_write(db, actor).await?;
-    let drawer = access::find_drawer(&mut *tx, &actor, id).await?;
-    access::check(&actor, &drawer, Operation::Delete)?;
-    drawers::delete(&mut *tx, id).await?;
-    tx.commit().await?;
-    Ok(())
 }
 
 fn valid_name(raw: &str) -> Result<String> {
@@ -98,7 +100,8 @@ async fn check_limit(tx: &mut SqliteConnection, owner_id: &str) -> Result<()> {
     match drawers::count(tx, owner_id).await? {
         ..=MAX_DRAWERS_PER_OWNER => Ok(()),
         _ => Err(invalid(
-            "A user can have at most 50 drawers. Delete one that is no longer needed.",
+            "A user can have at most 50 drawers, with those in the trash. Only he can delete those \
+             forever, in the web app.",
         )),
     }
 }

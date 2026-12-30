@@ -16,7 +16,7 @@ use crate::{
     drawers::files,
     events::worker,
     oauth::fetch,
-    outbound::webhook,
+    outbound::{download, webhook},
     repo::oauth_states,
     storage::Storage,
 };
@@ -45,6 +45,8 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         db: db.clone(),
         fetch_document: fetch::from_internet(),
         post_webhook: webhook::to_internet(),
+        download_file: download::from_internet(),
+        upload_slots: files::slots_for_apps(),
         storage,
     };
     let has_events = state.config.modules.contains(&Module::Tasks);

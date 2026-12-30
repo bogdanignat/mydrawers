@@ -1,11 +1,11 @@
 use mydrawers::{
     drawers::{
-        Error, Result, items,
+        Error, Result, comments, items,
         model::{
             Actor, DrawerUpdate, ItemFilter,
             Visibility::{Private, Shared},
         },
-        service,
+        service, trash,
     },
     repo::{members, users::Role},
 };
@@ -18,25 +18,75 @@ const OK: &str = "ok";
 const SAME: &str = "ok, as it was";
 const NO: &str = "forbidden";
 const NONE: &str = "not found";
+/// Everyone already sees the drawer.
+const BAD: &str = "invalid";
 
 /// The owner on his shared and his private drawer, then the member and the admin on the shared one,
-/// then both of them on the private one, then the admin on a shared drawer of his own.
-const RULES: &[(&str, [&str; 7])] = &[
-    ("see", [SAME, SAME, SAME, SAME, NONE, NONE, SAME]),
-    ("read", [SAME, SAME, SAME, SAME, NONE, NONE, SAME]),
-    ("rename", [OK, OK, NO, NO, NONE, NONE, OK]),
-    ("set the view", [OK, OK, NO, NO, NONE, NONE, OK]),
-    ("share", [SAME, OK, NO, NO, NONE, NONE, SAME]),
-    ("unshare", [OK, SAME, NO, OK, NONE, NONE, OK]),
-    ("rename and unshare", [OK, OK, NO, NO, NONE, NONE, OK]),
-    ("delete", [OK, OK, NO, OK, NONE, NONE, OK]),
-    ("list items", [SAME, SAME, SAME, SAME, NONE, NONE, SAME]),
-    ("read item", [SAME, SAME, SAME, SAME, NONE, NONE, SAME]),
-    ("add item", [OK, OK, OK, OK, NONE, NONE, OK]),
-    ("change item", [OK, OK, OK, OK, NONE, NONE, OK]),
-    ("delete item", [OK, OK, OK, OK, NONE, NONE, OK]),
+/// then both of them on the private one, then the admin on a shared drawer of his own, then the member and
+/// the admin on a private drawer whose owner has chosen them.
+const RULES: &[(&str, [&str; 9])] = &[
+    (
+        "see",
+        [SAME, SAME, SAME, SAME, NONE, NONE, SAME, SAME, SAME],
+    ),
+    (
+        "read",
+        [SAME, SAME, SAME, SAME, NONE, NONE, SAME, SAME, SAME],
+    ),
+    ("rename", [OK, OK, NO, NO, NONE, NONE, OK, NO, NO]),
+    ("set the view", [OK, OK, NO, NO, NONE, NONE, OK, NO, NO]),
+    (
+        "choose a member",
+        [BAD, OK, NO, NO, NONE, NONE, BAD, NO, NO],
+    ),
+    ("share", [SAME, OK, NO, NO, NONE, NONE, SAME, NO, NO]),
+    ("unshare", [OK, SAME, NO, OK, NONE, NONE, OK, NO, NO]),
+    (
+        "rename and unshare",
+        [OK, OK, NO, NO, NONE, NONE, OK, NO, NO],
+    ),
+    ("trash", [OK, OK, NO, OK, NONE, NONE, OK, NO, NO]),
+    (
+        "list items",
+        [SAME, SAME, SAME, SAME, NONE, NONE, SAME, SAME, SAME],
+    ),
+    (
+        "read item",
+        [SAME, SAME, SAME, SAME, NONE, NONE, SAME, SAME, SAME],
+    ),
+    ("add item", [OK, OK, OK, OK, NONE, NONE, OK, OK, OK]),
+    ("change item", [OK, OK, OK, OK, NONE, NONE, OK, OK, OK]),
+    ("trash item", [OK, OK, OK, OK, NONE, NONE, OK, OK, OK]),
+    (
+        "read comments",
+        [SAME, SAME, SAME, SAME, NONE, NONE, SAME, SAME, SAME],
+    ),
+    ("comment", [OK, OK, OK, OK, NONE, NONE, OK, OK, OK]),
+    (
+        "see the trash",
+        [SAME, SAME, NONE, NONE, NONE, NONE, SAME, NONE, NONE],
+    ),
+    ("restore", OF_THE_OWNER),
+    ("purge", OF_THE_OWNER),
+    ("restore item", OF_THE_OWNER),
+    ("purge item", OF_THE_OWNER),
 ];
-const READS: [&str; 4] = ["see", "read", "list items", "read item"];
+/// On what is already in the trash.
+const OF_THE_OWNER: [&str; 9] = [OK, OK, NONE, NONE, NONE, NONE, OK, NONE, NONE];
+const TRASH_DRAWERS: &str = "UPDATE drawers SET trashed_at = 1";
+const TRASH_ITEMS: &str = "UPDATE drawer_items SET trashed_at = 1";
+const RESTORE_ITEMS: &str = "UPDATE drawer_items SET trashed_at = NULL";
+/// Without raising the version of the drawer.
+const CHOOSE_OTHERS: &str = "INSERT INTO drawer_members (drawer_id, user_id)
+    SELECT drawers.id, users.id FROM drawers JOIN users ON users.id != drawers.owner_id";
+const READS: [&str; 6] = [
+    "see",
+    "read",
+    "list items",
+    "read item",
+    "read comments",
+    "see the trash",
+];
 
 async fn attempt(
     family: &Family,
@@ -54,13 +104,31 @@ async fn attempt(
             return found.then_some(()).ok_or(Error::NotFound("drawer"));
         }
         "read" => return service::read(db, actor, drawer).await.map(drop),
-        "delete" => return service::delete(db, actor, drawer).await,
+        "trash" => return trash::put_drawer(db, actor, drawer).await,
+        "trash item" => return trash::put_item(db, actor, item).await,
+        "see the trash" => {
+            let listed = trash::list(db, actor, None, None).await?;
+            let found = listed.items.iter().any(|one| one.id == item);
+            return found.then_some(()).ok_or(Error::NotFound("item"));
+        }
+        "restore" => return trash::restore_drawer(db, actor, drawer).await,
+        "purge" => return trash::purge_drawer(db, actor, drawer).await,
+        "restore item" => return trash::restore_item(db, actor, drawer, item).await,
+        "purge item" => return trash::purge_item(db, actor, drawer, item).await,
         "list items" => {
             let page = items::list(db, actor, drawer, &ItemFilter::default()).await?;
             assert_eq!(page.items[0].id, item);
             return Ok(());
         }
         "read item" => return items::read(db, actor, item).await.map(drop),
+        "read comments" => {
+            let listed = comments::list(db, actor, drawer, item, None, None).await;
+            return listed.map(drop);
+        }
+        "comment" => {
+            let added = comments::add(db, actor, drawer, item, "Read it").await;
+            return added.map(drop);
+        }
         "add item" => {
             let created = items::create(db, actor, drawer, vec![titled("Emma")]).await;
             return created.map(drop);
@@ -69,9 +137,9 @@ async fn attempt(
             let updated = items::update(db, actor, item, version, titled("Emma")).await;
             return updated.map(drop);
         }
-        "delete item" => return items::delete(db, actor, item).await,
         "rename" => update.name = Some("Novels".to_owned()),
         "set the view" => update.view_spec = Some(spec(json!({ "layout": "list" }))),
+        "choose a member" => update.member_ids = Some(vec![family.member.user.id.clone()]),
         "share" => update.visibility = Some(Shared),
         "unshare" => update.visibility = Some(Private),
         "rename and unshare" => {
@@ -89,23 +157,37 @@ async fn every_operation_follows_the_access_rules() {
     let family = Family::new().await;
     let (owner, member, admin) = (&family.owner, &family.member, &family.admin);
     let columns = [
-        (owner, owner, Shared),
-        (owner, owner, Private),
-        (member, owner, Shared),
-        (admin, owner, Shared),
-        (member, owner, Private),
-        (admin, owner, Private),
-        (admin, admin, Shared),
+        (owner, owner, Shared, false),
+        (owner, owner, Private, false),
+        (member, owner, Shared, false),
+        (admin, owner, Shared, false),
+        (member, owner, Private, false),
+        (admin, owner, Private, false),
+        (admin, admin, Shared, false),
+        (member, owner, Private, true),
+        (admin, owner, Private, true),
     ];
     for (operation, expected) in RULES {
-        for ((actor, owner, visibility), expected) in columns.iter().zip(expected) {
+        for ((actor, owner, visibility, chosen), expected) in columns.iter().zip(expected) {
             // Those of the other cells would reach the limit of the owner.
             family.app.execute("DELETE FROM drawers").await;
             let drawer = drawer(&family, owner, *visibility).await;
             let item = add(&family, owner, &drawer.id, titled("Ion")).await;
+            if *chosen {
+                family.app.execute(CHOOSE_OTHERS).await;
+            }
+            match *operation {
+                "restore" | "purge" => family.app.execute(TRASH_DRAWERS).await,
+                "see the trash" | "restore item" | "purge item" => {
+                    family.app.execute(TRASH_ITEMS).await;
+                }
+                _ => {}
+            }
             let ids = (&*drawer.id, &*item.id);
             let (who, whose) = (&actor.label, &owner.label);
-            let cell = format!("{operation}: {who} on a {visibility:?} drawer of {whose}");
+            let cell = format!(
+                "{operation}: {who} on a {visibility:?} drawer of {whose}, chosen: {chosen}"
+            );
 
             let old = state(&family).await;
             if *expected == NONE {
@@ -123,6 +205,43 @@ async fn every_operation_follows_the_access_rules() {
                 assert_eq!(state(&family).await, old, "{cell}");
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn what_is_in_the_trash_does_not_exist_for_other_operations() {
+    let family = Family::new().await;
+    let drawer = drawer(&family, &family.owner, Shared).await;
+    let item = add(&family, &family.owner, &drawer.id, titled("Ion")).await;
+    let ids = (&*drawer.id, &*item.id);
+    let on_item = [
+        "read item",
+        "change item",
+        "trash item",
+        "read comments",
+        "comment",
+    ];
+    let of_the_trash = [
+        "see the trash",
+        "restore",
+        "purge",
+        "restore item",
+        "purge item",
+    ];
+    let others = RULES.iter().map(|(operation, _)| *operation);
+    let others: Vec<_> = others.filter(|one| !of_the_trash.contains(one)).collect();
+    for (sql, operations) in [(TRASH_ITEMS, &on_item[..]), (TRASH_DRAWERS, &others)] {
+        // The drawer alone must hide an active item.
+        family.app.execute(RESTORE_ITEMS).await;
+        family.app.execute(sql).await;
+        let before = state(&family).await;
+        for actor in [&family.owner, &family.member, &family.admin] {
+            for operation in operations {
+                let refused = attempt(&family, actor, operation, ids, 99).await;
+                assert_eq!(outcome(refused), NONE, "{}: {operation}", actor.label);
+            }
+        }
+        assert_eq!(state(&family).await, before);
     }
 }
 
@@ -164,7 +283,7 @@ async fn a_demoted_admin_has_only_the_rights_of_a_member() {
     assert!(demoted.unwrap());
 
     let before = state(&family).await;
-    for operation in ["unshare", "delete"] {
+    for operation in ["unshare", "trash"] {
         let refused = attempt(&family, admin, operation, ids, 1).await;
         assert_eq!(outcome(refused), NO, "{operation}");
     }

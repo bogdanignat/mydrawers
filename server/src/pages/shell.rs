@@ -15,6 +15,7 @@ pub struct Shell {
     /// The search is only for the Notes module.
     pub has_notes: bool,
     pub has_tasks: bool,
+    pub has_drawers: bool,
     /// The address of this page or of the one it belongs to, empty if there is none.
     pub current: String,
     /// The address and the name of the drawer made by the family that this page is in.
@@ -33,6 +34,7 @@ impl Shell {
             is_admin: user.role == Role::Admin,
             has_notes: modules.contains(&Module::Notes),
             has_tasks: modules.contains(&Module::Tasks),
+            has_drawers: modules.contains(&Module::Drawers),
             current: current.to_owned(),
             custom_drawer: None,
             search: String::new(),

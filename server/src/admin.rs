@@ -1,6 +1,6 @@
 //! Commands for whoever has access to the server itself; they also work while it is running.
 
-use std::io::Write;
+use std::{io::Write, path::Path};
 
 use anyhow::{Context, anyhow, ensure};
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
@@ -10,8 +10,10 @@ use crate::{
     backup,
     config::Config,
     db,
+    drawers::files,
     repo::{login_attempts, mcp_tokens, oauth_grants, sessions, users},
     secret::Secret,
+    storage::Storage,
 };
 
 /// Returns the new random password, usable at once even if the login was rate limited.
@@ -40,14 +42,30 @@ pub async fn reset_password(config: &Config, email: &str) -> anyhow::Result<Secr
 
 /// Writes a copy of the whole database to `output`, and nothing else.
 pub async fn backup(config: &Config, output: &mut impl Write) -> anyhow::Result<()> {
-    let path = &config.database_path;
-    ensure!(path.exists(), "there is no database at {}", path.display());
-    // Not `db::open`, which can migrate the database and, when it closes, run a checkpoint.
-    let options = SqliteConnectOptions::new().filename(path).read_only(true);
-    let db = SqlitePool::connect_with(options)
-        .await
-        .with_context(|| format!("cannot open the database {}", path.display()))?;
+    let db = open_read_only(&config.database_path).await?;
     backup::write(&db, output).await?;
     db.close().await;
     Ok(())
+}
+
+/// Writes the content of a file from a drawer to `output`, and nothing else.
+pub async fn file(config: &Config, id: &str, output: &mut impl Write) -> anyhow::Result<()> {
+    let storage = config.s3.clone().map(Storage::s3).transpose()?;
+    let storage = storage.context("no storage for files is set: see MYDRAWERS_S3_ENDPOINT")?;
+    let db = open_read_only(&config.database_path).await?;
+    let content = files::content_for_operator(&db, &storage, id).await?;
+    db.close().await;
+    output
+        .write_all(&content)
+        .context("cannot write the file")?;
+    output.flush().context("cannot write the file")?;
+    Ok(())
+}
+
+/// Not `db::open`, which can migrate the database and, when it closes, run a checkpoint.
+async fn open_read_only(path: &Path) -> anyhow::Result<SqlitePool> {
+    ensure!(path.exists(), "there is no database at {}", path.display());
+    let options = SqliteConnectOptions::new().filename(path).read_only(true);
+    let db = SqlitePool::connect_with(options).await;
+    db.with_context(|| format!("cannot open the database {}", path.display()))
 }

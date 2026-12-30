@@ -18,7 +18,10 @@ use rmcp::transport::streamable_http_server::{
 };
 use url::Url;
 
-use super::{caller::CallerSource, server::Server};
+use super::{
+    caller::CallerSource,
+    server::{Downloads, Server},
+};
 use crate::{
     AppState,
     auth::bearer,
@@ -63,8 +66,12 @@ fn service(state: &AppState) -> StreamableHttpService<Server, NeverSessionManage
         &state.config.public_url,
         &state.config.modules,
         CallerSource::HttpRequest,
-        Some(state.post_webhook.clone()),
         state.storage.clone(),
+        Downloads {
+            download: state.download_file.clone(),
+            slots: state.upload_slots.clone(),
+        },
+        Some(state.post_webhook.clone()),
     );
     StreamableHttpService::new(move || Ok(server.clone()), Arc::default(), config)
 }
@@ -120,7 +127,13 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::{config::Config, db, oauth::fetch, outbound::webhook};
+    use crate::{
+        config::Config,
+        db,
+        drawers::files,
+        oauth::fetch,
+        outbound::{download, webhook},
+    };
 
     #[tokio::test]
     async fn tools_need_a_token_even_without_the_middleware() {
@@ -130,6 +143,8 @@ mod tests {
             db: db::open(&directory.path().join("test.db")).await.unwrap(),
             fetch_document: fetch::from_internet(),
             post_webhook: webhook::to_internet(),
+            download_file: download::from_internet(),
+            upload_slots: files::slots_for_apps(),
             storage: None,
         };
         let request = Request::post("/mcp")

@@ -16,7 +16,8 @@ use crate::{
     auth::session,
     drawers::{
         FileError,
-        files::{self, NewFile},
+        files::{self, NewFile, Via},
+        model::{Actor, DrawerFile},
     },
     error::AppError,
     pages::attachment,
@@ -35,11 +36,11 @@ pub async fn add(
         let status = StatusCode::UNPROCESSABLE_ENTITY;
         return Err(AppError::Refused(status, "Choose one file.".to_owned()));
     };
-    let (db, session) = (
+    let (db, via) = (
         &state.db,
-        session::token_from_cookie(&state.config, &headers),
+        Via::Browser(session::token_from_cookie(&state.config, &headers)),
     );
-    files::upload(db, storage, &actor, session, &drawer_id, &item_id, file).await?;
+    files::upload(db, storage, &actor, via, &drawer_id, &item_id, file).await?;
     let drawer = address(&drawer_id);
     Ok(Redirect::to(&format!("{drawer}/items/{item_id}")))
 }
@@ -66,9 +67,10 @@ pub async fn download(
     State(state): State<AppState>,
     WebActor(actor): WebActor,
     Segments(id): Segments<String>,
+    headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let file = files::find(&state.db, &actor, &id).await?;
-    let content = files::content(storage(&state)?, &file).await?;
+    let content = content(&state, &actor, &headers, &file).await?;
     let headers = [
         (CONTENT_TYPE, "application/octet-stream".to_owned()),
         (CONTENT_DISPOSITION, attachment(&file.name)),
@@ -80,15 +82,33 @@ pub async fn image(
     State(state): State<AppState>,
     WebActor(actor): WebActor,
     Segments(id): Segments<String>,
+    headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let file = files::find(&state.db, &actor, &id).await?;
     let image_type = file.image_type.ok_or(AppError::NotFound)?;
-    let content = files::content(storage(&state)?, &file).await?;
+    let content = content(&state, &actor, &headers, &file).await?;
     let headers = [
         (CONTENT_TYPE, image_type.content_type()),
         (CONTENT_DISPOSITION, "inline"),
     ];
     Ok((headers, content).into_response())
+}
+
+/// The storage can take long to answer, so the user must still be signed in and see the file after it.
+async fn content(
+    state: &AppState,
+    actor: &Actor,
+    headers: &HeaderMap,
+    file: &DrawerFile,
+) -> Result<Vec<u8>, AppError> {
+    let content = files::content(storage(state)?, file).await?;
+    let session = session::token_from_cookie(&state.config, headers);
+    // Also `false` for a disabled user.
+    if !session::is_still(&mut *state.db.acquire().await?, session, &actor.user.id).await? {
+        return Err(AppError::Forbidden);
+    }
+    files::find(&state.db, actor, &file.id).await?;
+    Ok(content)
 }
 
 /// A size as people read it.

@@ -4,7 +4,10 @@ use rmcp::{
     model::{CallToolResponse, CallToolResult, ContentBlock},
 };
 
-use crate::{drawers, memory, notes, tasks};
+use crate::{
+    drawers::{self, FileError},
+    memory, notes, tasks,
+};
 
 /// An error that the model sees and can act on: what happened, then what to do about it.
 pub struct Failure(String);
@@ -38,6 +41,21 @@ impl From<tasks::Error> for Failure {
 impl From<drawers::Error> for Failure {
     fn from(error: drawers::Error) -> Self {
         let advice = drawers_advice(&error);
+        Self(format!("{error}{advice}"))
+    }
+}
+
+impl From<FileError> for Failure {
+    fn from(error: FileError) -> Self {
+        let advice = match error {
+            // Unlike for the other tools, it is not about what only an owner may do.
+            FileError::Other(drawers::Error::Forbidden) => {
+                " The app may no longer add files for this user, who has to connect it again."
+            }
+            FileError::Other(error) => return error.into(),
+            FileError::StorageUnavailable => " Nothing was added: try again later.",
+            FileError::TooLarge => " Nothing was added.",
+        };
         Self(format!("{error}{advice}"))
     }
 }
@@ -86,15 +104,29 @@ fn tasks_advice(error: &tasks::Error) -> String {
 fn drawers_advice(error: &drawers::Error) -> String {
     use drawers::Error::*;
     let advice = match error {
-        NotFound("drawer") => " Use drawers_list to find the right id.",
-        NotFound(_) => " Use drawer_items_list to find the right id.",
+        NotFound("drawer") => {
+            " Use drawers_list to find the right id, or drawers_trash_list if the user may have moved it \
+             to the trash."
+        }
+        NotFound("series") => " Use drawer_series_list to find the right key.",
+        NotFound("value") => " Use drawer_values_query with the item_id to find its values.",
+        NotFound("comment") => " Use drawer_comments_list to find the comments of the item.",
+        NotFound(_) => {
+            " Use drawer_items_list to find the right id, or drawers_trash_list if the user may have \
+             moved it to the trash."
+        }
         Forbidden => {
-            " Only the owner of a drawer can rename it, share it or change its view_spec. An admin \
-             can also delete a shared drawer or make it private."
+            " Only the owner of a drawer can rename it, change its view_spec or choose with whom it is \
+             shared. An admin can also move a `shared` drawer to the trash or make it private. Only \
+             the author of a comment or the owner of the drawer can delete it."
         }
-        Conflict { .. } => {
-            " Read it again with drawers_read or drawer_items_read before changing it."
+        // Also from the tools for values, which drawer_items_read does not show.
+        Conflict { what: "item", .. } => {
+            " Read it again with drawer_items_read before changing it. If you were saving or deleting \
+             values, then read its values too, with drawer_values_query, and send only what still has \
+             to change."
         }
+        Conflict { .. } => " Read it again with drawers_read before changing it.",
         Invalid(_) => "",
         At { error, .. } => {
             return format!("{} Nothing in this call was saved.", drawers_advice(error));

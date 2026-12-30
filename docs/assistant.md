@@ -15,8 +15,10 @@ When the app connects, you choose for notes, for tasks and for drawers: no acces
 - **Read only** for tasks is enough to be told what is new and what you have to do today.
 - **Read and write** for tasks is needed to add and complete tasks, and to confirm what you were told. Without it,
   the app cannot confirm anything, so it tells you the same things again at the next check.
-- **Read and write** for drawers is needed to make drawers and to add things to them. It also allows deleting them, and
-  there is no trash.
+- **Read and write** for drawers is needed to make drawers and to add things to them. It also allows moving them to the
+  trash, but not deleting them forever: only you can do that, in the web app. The exceptions are the
+  [values over time](drawers.md#values-over-time), such as the odometer of a car, and the
+  [comments](drawers.md#comments), which the app can delete forever.
 
 To change this later, disconnect the app and connect it again. Do the same with an app that you connected before your
 server had drawers: it does not get access to them by itself.
@@ -47,7 +49,8 @@ Use your own words. Some examples:
   warranties expire before June?"
 
 [Your own drawers](drawers.md) explains the layouts and who sees what. Pictures, books and PDFs are added by you, in the
-web app, if your server has a [storage for files](files.md).
+web app, or by an app that [can send files itself](files.md#files-from-an-ai-app), if your server has a
+[storage for files](files.md). In ChatGPT, attach the file in the chat and say to which item it goes.
 
 You can also check things off by hand in mydrawers. **To-dos** has your lists of tasks and **Lists** has your
 checklists, such as shopping; a checklist with everything checked off moves to **Done**. In a shared list,

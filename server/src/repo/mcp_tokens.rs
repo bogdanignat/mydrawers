@@ -69,22 +69,49 @@ pub async fn list(db: impl SqliteExecutor<'_>, user_id: &str) -> sqlx::Result<Ve
     .await
 }
 
+/// A token that can still be used, of an active user. `?2` is the current time.
+macro_rules! usable {
+    () => {
+        "(mcp_tokens.revoked_at IS NULL
+          AND (mcp_tokens.expires_at IS NULL OR mcp_tokens.expires_at > ?2)
+          AND users.disabled_at IS NULL)"
+    };
+}
+
 pub async fn find_active(
     db: impl SqliteExecutor<'_>,
     token_hash: Vec<u8>,
 ) -> sqlx::Result<Option<ActiveToken>> {
-    sqlx::query_as(
+    sqlx::query_as(concat!(
         "SELECT mcp_tokens.id AS token_id, mcp_tokens.name AS token_name, mcp_tokens.scopes,
                 mcp_tokens.last_used_at,
                 users.id, users.email, users.name, users.role
          FROM mcp_tokens JOIN users ON users.id = mcp_tokens.user_id
-         WHERE mcp_tokens.token_hash = ?
-           AND mcp_tokens.revoked_at IS NULL
-           AND (mcp_tokens.expires_at IS NULL OR mcp_tokens.expires_at > ?)
-           AND users.disabled_at IS NULL",
-    )
+         WHERE mcp_tokens.token_hash = ?1 AND ",
+        usable!()
+    ))
     .bind(token_hash)
     .bind(now())
+    .fetch_optional(db)
+    .await
+}
+
+/// `None` if the user has no such token, it can no longer be used or he is disabled.
+pub async fn usable_scopes(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+    id: &str,
+    now: i64,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar(concat!(
+        "SELECT mcp_tokens.scopes
+         FROM mcp_tokens JOIN users ON users.id = mcp_tokens.user_id
+         WHERE mcp_tokens.id = ?1 AND users.id = ?3 AND ",
+        usable!()
+    ))
+    .bind(id)
+    .bind(now)
+    .bind(user_id)
     .fetch_optional(db)
     .await
 }

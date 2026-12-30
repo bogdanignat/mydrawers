@@ -13,7 +13,8 @@ use crate::{
 
 pub enum Change {
     Role(Role),
-    /// Also ends the sessions and disconnects the apps, which `Enable` does not bring back.
+    /// Also ends the sessions, disconnects the apps and leaves the drawers that others have shared with
+    /// this member. `Enable` does not bring them back.
     Disable,
     Enable,
 }
@@ -44,6 +45,7 @@ pub async fn change(
             sessions::delete_for_user(&mut *tx, id).await?;
             mcp_tokens::revoke_all(&mut *tx, id).await?;
             oauth_grants::revoke_all(&mut *tx, id).await?;
+            members::leave_drawers(&mut tx, id).await?;
             members::disable(&mut *tx, id).await?
         }
     };

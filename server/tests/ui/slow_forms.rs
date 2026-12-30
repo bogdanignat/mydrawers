@@ -1,8 +1,9 @@
-use mydrawers::{auth::session, notes::folders};
+use mydrawers::{auth::session, drawers::model::Visibility::Private, notes::folders};
 use tokio::{io::AsyncWriteExt, net::TcpStream};
 
 use crate::{
     common::slow::{self, response, send_headers},
+    drawers::books,
     site::Site,
 };
 
@@ -19,9 +20,9 @@ async fn start(site: &Site, path: &str, body: &str) -> TcpStream {
 }
 
 #[tokio::test]
-async fn editor_does_not_wait_for_the_text_of_strangers() {
+async fn long_forms_do_not_wait_for_the_text_of_strangers() {
     let site = Site::new().await;
-    for path in ["/notes/new", "/notes/x/edit"] {
+    for path in ["/notes/new", "/notes/x/edit", "/drawers/x/items/x/comments"] {
         // The body never comes: waiting for it would end in a 408.
         let stream = slow::start(&site.family.app, &headers(path, ""), 100).await;
         let refused = response(stream).await;
@@ -34,10 +35,13 @@ async fn editor_does_not_wait_for_the_text_of_strangers() {
 async fn signing_out_before_the_body_arrives_saves_nothing() {
     let site = Site::new().await;
     let family = &site.family;
-    // The editor reads its form with a limit of its own.
+    let (drawer, item) = books(&site, Private, "list").await;
+    let comments = format!("/drawers/{}/items/{}/comments", drawer.id, item.id);
+    // The editor and the comments read their forms with limits of their own.
     let forms = [
         ("/notes/new", "title=Late&tags=&content=text&folder="),
         ("/folders", "name=Late&parent="),
+        (&*comments, "text=Late"),
     ];
     for (path, body) in forms {
         let mut stream = start(&site, path, body).await;
@@ -60,5 +64,7 @@ async fn signing_out_before_the_body_arrives_saves_nothing() {
     }
     let notes = family.app.number("SELECT COUNT(*) FROM notes").await;
     let folders = folders::list(family.db(), &family.owner).await.unwrap();
-    assert_eq!((notes, folders.len()), (1, 1));
+    let comments = "SELECT COUNT(*) FROM drawer_comments";
+    let comments = family.app.number(comments).await;
+    assert_eq!((notes, folders.len(), comments), (1, 1, 1));
 }

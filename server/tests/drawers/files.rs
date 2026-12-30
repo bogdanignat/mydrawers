@@ -7,16 +7,16 @@ use axum::{
 };
 use mydrawers::{
     auth::session,
-    config::S3Config,
+    config::{S3Config, StorageConfig},
     drawers::{
         FileError,
-        files::{self, NewFile},
+        files::{self, NewFile, Via},
         items,
         model::{
             Actor, ItemFilter,
             Visibility::{Private, Shared},
         },
-        service,
+        trash,
     },
     secret::Secret,
     storage::Storage,
@@ -25,7 +25,10 @@ use tokio::net::TcpListener;
 
 use crate::{
     add,
-    common::{drawers::stored, family::Family},
+    common::{
+        drawers::{share_with, stored},
+        family::Family,
+    },
     drawer, refusal, titled,
 };
 
@@ -35,9 +38,9 @@ fn file(name: &str) -> NewFile {
     NewFile::new(name, "content".into())
 }
 
-fn outcome(result: Result<(), FileError>) -> &'static str {
+fn outcome<T>(result: Result<T, FileError>) -> &'static str {
     match result {
-        Ok(()) => "ok",
+        Ok(_) => "ok",
         Err(FileError::StorageUnavailable) => "unavailable",
         Err(FileError::TooLarge) => "too large",
         Err(FileError::Other(error)) => refusal(error),
@@ -74,8 +77,8 @@ impl Shelf {
 
     pub async fn upload(&self, storage: &Storage, file: NewFile) -> &'static str {
         let (db, member) = (self.family.db(), &self.family.member);
-        let (session, drawer) = (self.session.as_deref(), &self.drawer);
-        outcome(files::upload(db, storage, member, session, drawer, &self.item, file).await)
+        let (via, drawer) = (Via::Browser(self.session.as_deref()), &self.drawer);
+        outcome(files::upload(db, storage, member, via, drawer, &self.item, file).await)
     }
 
     pub async fn upload_batch(&self, storage: &Storage, batch: Vec<NewFile>) -> &'static str {
@@ -97,11 +100,11 @@ impl Shelf {
     }
 }
 
-type Requests = Arc<Mutex<Vec<(Method, String)>>>;
+pub type Requests = Arc<Mutex<Vec<(Method, String)>>>;
 
 /// An S3 server that runs `sql` while it receives a file, and always answers with `status`. Also
 /// returns what it was asked.
-async fn server(family: &Family, sql: &'static str, status: StatusCode) -> (Storage, Requests) {
+pub async fn server(family: &Family, sql: &'static str, status: StatusCode) -> (Storage, Requests) {
     let requests = Requests::default();
     let (db, seen) = (family.db().clone(), requests.clone());
     let answer = async move |request: Request<Body>| {
@@ -116,13 +119,14 @@ async fn server(family: &Family, sql: &'static str, status: StatusCode) -> (Stor
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let router = Router::new().fallback(answer);
     tokio::spawn(async { axum::serve(listener, router).await });
-    let config = S3Config {
+    let s3 = S3Config {
         endpoint: endpoint.parse().unwrap(),
         bucket: "bucket".to_owned(),
         region: "us-east-1".to_owned(),
         access_key_id: "id".to_owned(),
         secret_access_key: Secret::new("secret".to_owned()),
     };
+    let config = StorageConfig { s3, quota_gb: 2 };
     (Storage::s3(config).unwrap(), requests)
 }
 
@@ -192,16 +196,23 @@ async fn nothing_is_written_without_a_session() {
 #[tokio::test]
 async fn what_changes_while_the_file_is_stored_is_respected() {
     let disable = "UPDATE users SET disabled_at = 1 WHERE name = 'Ion'";
+    let take_out = "DELETE FROM drawer_members";
     for (sql, reason) in [
         (disable, "forbidden"),
         ("DELETE FROM sessions", "forbidden"),
         ("UPDATE drawers SET visibility = 'private'", "not found"),
+        (take_out, "not found"),
         ("DELETE FROM drawer_items", "not found"),
         ("DELETE FROM drawers", "not found"),
+        ("UPDATE drawer_items SET trashed_at = 1", "not found"),
+        ("UPDATE drawers SET trashed_at = 1", "not found"),
     ] {
         for in_batch in [false, true] {
             let shelf = Shelf::new().await;
             let app = &shelf.family.app;
+            if sql == take_out {
+                share_with(&shelf.family, &shelf.drawer, &[&shelf.family.member]).await;
+            }
             let (storage, requests) = server(&shelf.family, sql, StatusCode::OK).await;
             let batch = vec![file("Emma.epub"), file("Persuasion.epub")];
             let refused = match in_batch {
@@ -209,11 +220,12 @@ async fn what_changes_while_the_file_is_stored_is_respected() {
                 false => shelf.upload(&storage, file("x")).await,
             };
             assert_eq!(refused, reason, "{sql}");
-            // The batch stops at its first file and leaves no empty item.
+            // The batch stops at its first file and leaves no empty item, except in the trash.
             let [files, ready, _] = shelf.known().await;
             assert_eq!((files, ready), (1, 0), "{sql}");
             let new = app.number("SELECT COUNT(*) FROM drawer_items WHERE title != 'Ion'");
-            assert_eq!(new.await, 0, "{sql}");
+            let in_trash = in_batch && sql.contains("trashed_at");
+            assert_eq!(new.await, i64::from(in_trash), "{sql}");
             // Another request must not sweep it while it could still be on its way.
             let swept = files::sweep(shelf.family.db(), &Storage::in_memory()).await;
             assert_eq!(swept, 0, "{sql}");
@@ -240,6 +252,9 @@ async fn a_failed_batch_keeps_an_item_that_is_already_used() {
         "INSERT INTO drawer_files (id, item_id, name, size_bytes, uploaded_by, created_at)
          SELECT 'other', drawer_items.id, 'x', 1, owner_id, 1
          FROM drawer_items JOIN drawers ON drawers.id = drawer_id WHERE title = 'Emma'",
+        "INSERT INTO drawer_comments (id, item_id, actor_type, actor_id, actor_label, text, created_at)
+         SELECT 'comment', drawer_items.id, 'user', owner_id, 'Ana', 'x', 1
+         FROM drawer_items JOIN drawers ON drawers.id = drawer_id WHERE title = 'Emma'",
     ] {
         let shelf = Shelf::new().await;
         let (broken, _) = server(&shelf.family, sql, BROKEN).await;
@@ -259,7 +274,8 @@ async fn files_that_the_storage_refuses_to_delete_stay_for_later() {
     shelf.drawer = drawer(&shelf.family, owner, Shared).await.id;
     let batch = vec![file("Emma.epub"), file("Persuasion.epub")];
     assert_eq!(shelf.upload_batch(&storage, batch).await, "ok");
-    service::delete(db, owner, &shelf.drawer).await.unwrap();
+    trash::put_drawer(db, owner, &shelf.drawer).await.unwrap();
+    trash::purge_drawer(db, owner, &shelf.drawer).await.unwrap();
     assert_eq!(shelf.known().await, [3, 3, 1]);
 
     let (broken, requests) = server(&shelf.family, "SELECT 1", BROKEN).await;
@@ -307,6 +323,40 @@ async fn files_have_limits() {
     let own = drawer(&shelf.family, &shelf.family.member, Private).await;
     shelf.drawer = own.id;
     assert_eq!(shelf.upload_batch(&storage, batch()).await, "ok");
+}
+
+#[tokio::test]
+async fn the_owner_of_the_drawer_has_the_quota_of_the_server() {
+    let shelf = Shelf::new().await;
+    let (db, member) = (shelf.family.db(), &shelf.family.member);
+    let storage = Storage {
+        quota_gb: 3,
+        ..Storage::in_memory()
+    };
+    assert_eq!(shelf.upload(&storage, file("x")).await, "ok");
+
+    // The member adds 7 bytes where the owner has only 6 left.
+    let fill = "UPDATE drawer_files SET size_bytes = 3221225472 - 6";
+    shelf.family.app.execute(fill).await;
+    let (via, drawer) = (Via::Browser(shelf.session.as_deref()), &shelf.drawer);
+    let refused = files::upload(db, &storage, member, via, drawer, &shelf.item, file("x"));
+    assert_eq!(
+        refused.await.unwrap_err().to_string(),
+        "The files in all drawers of a user can have at most 3 GB together, with those in the \
+         trash."
+    );
+    let batch = || vec![file("x")];
+    let app = &shelf.family.app;
+    app.execute("UPDATE drawer_items SET trashed_at = 1").await;
+    assert_eq!(shelf.upload_batch(&storage, batch()).await, "invalid");
+    app.execute("UPDATE drawer_items SET trashed_at = NULL")
+        .await;
+
+    let fill = "UPDATE drawer_files SET size_bytes = 3221225472 - 14";
+    shelf.family.app.execute(fill).await;
+    assert_eq!(shelf.upload(&storage, file("x")).await, "ok");
+    assert_eq!(shelf.upload_batch(&storage, batch()).await, "ok");
+    assert_eq!(shelf.upload(&storage, file("x")).await, "invalid");
 }
 
 #[tokio::test]

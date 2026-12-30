@@ -18,4 +18,7 @@
   {{ ui::drawer_card(crate::pages::drawers::address(drawer.id), drawer.name, crate::pages::drawers::icon(drawer), count, crate::pages::drawers::front(drawer)) }}
   {% endfor %}
 </ul>
+{% if shell.has_drawers %}
+<p><a class="inline-flex min-h-11 items-center text-sm text-muted underline underline-offset-4 hover:text-ink lg:min-h-9" href="{{ crate::pages::drawers::trash::PATH }}">Trash of your drawers</a></p>
+{% endif %}
 {% endblock %}

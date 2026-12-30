@@ -6,9 +6,12 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::summary::Person;
 use crate::{
-    mcp::{caller::Caller, server::Server, tools::Failure},
+    mcp::{
+        caller::Caller,
+        server::Server,
+        tools::{Failure, summary::Person},
+    },
     tasks::{model, people},
 };
 

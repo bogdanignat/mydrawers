@@ -40,7 +40,8 @@ the first admin. Then invite your family from **Family**; there is no open regis
 To choose the first account in advance, or to change anything else, copy `.env.example` to `.env`. Every
 setting is explained there. `MYDRAWERS_MODULES` chooses the modules, `notes`, `tasks` and `drawers`; all are on by
 default. The web pages **To-dos** and **Lists** (checklists) show the tasks and mark them as done, and those of drawers
-show the items, delete them and add files. Everything else about them is changed from the AI chat.
+show the items, add and delete files and comments, move items and drawers to the trash, restore them and delete them
+forever. Everything else about them is changed from the AI chat.
 
 ## Connect your AI
 
@@ -76,9 +77,18 @@ What the AI can do:
 | `occurrences_update` | Mark one day of a repeating task as done or skipped. |
 | `lists_share` | Share a list with **all** members, or make it private again. |
 | `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |
-| `drawers_list`, `drawers_read`, `drawer_items_list`, `drawer_items_read` | Find and read drawers and their items, with the names of the files. |
-| `drawers_create`, `drawers_update`, `drawer_items_create`, `drawer_items_update` | Make and change drawers and their items, and share a drawer with **all** members. |
-| `drawers_delete`, `drawer_items_delete` | Delete a drawer or an item **for good**, with its files: there is no trash. |
+| `drawers_list`, `drawers_read`, `drawer_items_list`, `drawer_items_read` | Find and read drawers and their items, with the names of the files and the newest comments. |
+| `drawers_create`, `drawers_update`, `drawer_items_create`, `drawer_items_update` | Make and change drawers and their items, and share a drawer with **all** members or only with the ones you choose. |
+| `drawer_people_list` | See with whom a drawer can be shared. |
+| `drawer_files_add` | Add a file [attached in a chat with ChatGPT](docs/files.md#files-attached-in-chatgpt) to an item. |
+| `drawer_files_upload_link` | Get a link with which the app can add [a file](docs/files.md#files-from-an-ai-app) to an item. |
+| `drawers_trash`, `drawer_items_trash` | Move a drawer or an item to the trash. No tool can delete one forever. |
+| `drawers_trash_list`, `drawers_restore`, `drawer_items_restore` | See what is in the trash of your own drawers and bring it back. |
+| `drawer_series_list`, `drawer_values_query` | Read the numbers that items have over time, such as the odometer of a car, for example for a chart. |
+| `drawer_values_save` | Save such numbers, and replace those of the same time. |
+| `drawer_values_delete` | Delete such numbers **for good**: there is no trash for them. |
+| `drawer_comments_list`, `drawer_comments_add` | Read what the members say about an item, and add a comment. |
+| `drawer_comments_delete` | Delete a comment **for good**: there is no trash for them. Only its author or the owner of the drawer can. |
 | `memory_list` | Find your own memories and the shared ones of the family. |
 | `memory_save`, `memory_update` | Save a short fact, private or shared with **all** members, or change it. |
 | `memory_delete` | Delete a memory **for good**: there is no trash. Only an admin can delete a shared one. |

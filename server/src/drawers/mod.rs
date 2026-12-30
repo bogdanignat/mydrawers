@@ -1,14 +1,18 @@
-//! Drawers, their items and the files of these. Everything goes through `service`, `items` and
-//! `files`, which decide what the actor may see and do.
+//! Drawers, their items, and the files, values and comments of these. Everything goes through `service`,
+//! `items`, `files`, `values`, `comments` and `trash`, which decide what the actor may see and do.
 
 pub mod accent;
 pub mod access;
+pub mod comments;
 pub mod files;
 pub mod image_type;
 pub mod items;
+pub mod members;
 pub mod model;
 mod repository;
 pub mod service;
+pub mod trash;
+pub mod values;
 pub mod view_spec;
 
 use crate::actor::BeginError;
@@ -30,15 +34,19 @@ pub enum Error {
     },
     #[error("{0}")]
     Invalid(String),
-    /// Which item of a batch was refused. Nothing of the batch is written.
-    #[error("items[{index}]: {error}")]
-    At { index: usize, error: Box<Error> },
+    /// What was refused in which list of a batch. Nothing of the batch is written.
+    #[error("{list}[{index}]: {error}")]
+    At {
+        list: &'static str,
+        index: usize,
+        error: Box<Error>,
+    },
     #[error("Something went wrong. Please try again.")]
     Internal(#[from] anyhow::Error),
 }
 
-/// Why the content of a file cannot be saved or read. Not in `Error`, because the AI apps never send
-/// or receive it.
+/// Why the content of a file cannot be saved or read. Not in `Error`, because most of what is done with
+/// drawers never touches the storage.
 #[derive(Debug, thiserror::Error)]
 pub enum FileError {
     /// There is none, or it does not answer as it should.
@@ -52,6 +60,14 @@ pub enum FileError {
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
+}
+
+fn at(list: &'static str, index: usize, error: Error) -> Error {
+    Error::At {
+        list,
+        index,
+        error: Box::new(error),
+    }
 }
 
 impl From<BeginError> for Error {

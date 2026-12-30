@@ -3,6 +3,7 @@ use sqlx::SqlitePool;
 use crate::{
     auth::{
         bearer::{ConnectedApp, Identity},
+        credential::Credential,
         mcp_token::LAST_USED_PRECISION,
         scopes::Scopes,
     },
@@ -33,6 +34,7 @@ pub async fn authenticate(db: &SqlitePool, token: &str) -> sqlx::Result<Option<I
         user: active.user,
         scopes,
         label: active.client_name,
+        credential: Credential::Grant(active.grant_id.clone()),
         app: Some(ConnectedApp {
             grant_id: active.grant_id,
             client_id: active.client_id,

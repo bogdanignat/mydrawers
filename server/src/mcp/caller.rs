@@ -8,6 +8,7 @@ use super::{internal_error, tools::ToolAccess};
 use crate::{
     auth::{
         bearer::{self, ConnectedApp, Identity},
+        credential::Credential,
         scopes::{Access, Scopes},
     },
     config::Module,
@@ -21,6 +22,8 @@ pub struct Caller {
     pub actor: Actor,
     /// The connected app, unless he uses a personal token.
     pub app: Option<ConnectedApp>,
+    /// For what he does after this request.
+    pub credential: Credential,
     scopes: Scopes,
     /// He may write in every enabled module.
     writes_everything: bool,
@@ -38,6 +41,7 @@ impl Caller {
                 label: identity.label,
             },
             app: identity.app,
+            credential: identity.credential,
             writes_everything: !scopes.is_empty() && scopes == everything,
             scopes,
         }
@@ -138,6 +142,7 @@ mod tests {
             user,
             scopes: Scopes::parse(scopes).unwrap(),
             label: String::new(),
+            credential: Credential::Token(String::new()),
             app: None,
         };
         Caller::new(identity, enabled)

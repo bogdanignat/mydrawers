@@ -17,7 +17,7 @@ macro_rules! select_visible {
              FROM drawer_files
              JOIN drawer_items ON drawer_items.id = drawer_files.item_id
              JOIN drawers ON drawers.id = drawer_items.drawer_id
-             WHERE drawer_files.stored_at IS NOT NULL AND ",
+             WHERE drawer_files.stored_at IS NOT NULL AND drawer_items.trashed_at IS NULL AND ",
             visible!()
         )
     };
@@ -30,6 +30,15 @@ pub async fn find(
 ) -> sqlx::Result<Option<DrawerFile>> {
     sqlx::query_as(concat!(select_visible!(), " AND drawer_files.id = ?2"))
         .bind(user_id)
+        .bind(id)
+        .fetch_optional(db)
+        .await
+}
+
+/// The size of a file whose content is in the storage, whoever may see it. Also of one that was just
+/// deleted: a backup that has it in its copy of the database can still read it until `sweep`.
+pub async fn stored_size(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar("SELECT size_bytes FROM drawer_files WHERE id = ? AND stored_at IS NOT NULL")
         .bind(id)
         .fetch_optional(db)
         .await
@@ -142,8 +151,8 @@ pub async fn count(
     .await
 }
 
-/// How large the files in all drawers of this user are together, whoever added them. Counts the
-/// same ones as `count`.
+/// How large the files in all drawers of this user are together, whoever added them, with those in the
+/// trash. Counts the same ones as `count`.
 pub async fn total_bytes(
     db: impl SqliteExecutor<'_>,
     owner_id: &str,

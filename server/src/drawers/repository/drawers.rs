@@ -15,7 +15,12 @@ macro_rules! select_visible {
             "SELECT drawers.id, drawers.owner_id, users.name AS owner_name, drawers.name,
                     drawers.visibility, drawers.view_spec, drawers.version,
                     (SELECT COUNT(*) FROM drawer_items
-                     WHERE drawer_items.drawer_id = drawers.id) AS item_count,
+                     WHERE drawer_items.drawer_id = drawers.id
+                       AND drawer_items.trashed_at IS NULL) AS item_count,
+                    (SELECT json_group_array(json_object('id', people.id, 'name', people.name)
+                                             ORDER BY people.id)
+                     FROM drawer_members JOIN users AS people ON people.id = drawer_members.user_id
+                     WHERE drawer_members.drawer_id = drawers.id) AS members,
                     drawers.last_actor_type AS actor_type, drawers.last_actor_id AS actor_id,
                     drawers.last_actor_label AS actor_label, drawers.created_at, drawers.updated_at
              FROM drawers JOIN users ON users.id = drawers.owner_id
@@ -73,7 +78,7 @@ pub async fn insert(
     Ok(id)
 }
 
-/// Writes what can be changed in a drawer as its next version, which it returns.
+/// Writes what can be changed in a drawer, without its members, as its next version, which it returns.
 pub async fn update(
     db: impl SqliteExecutor<'_>,
     actor: &Actor,
@@ -105,6 +110,7 @@ pub async fn delete(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// Also those in the trash.
 pub async fn count(db: impl SqliteExecutor<'_>, owner_id: &str) -> sqlx::Result<i64> {
     sqlx::query_scalar("SELECT COUNT(*) FROM drawers WHERE owner_id = ?")
         .bind(owner_id)

@@ -132,8 +132,7 @@ impl ViewSpec {
 
 impl FieldSpec {
     fn validated(self) -> Result<Self> {
-        let is_plain = |char| matches!(char, 'a'..='z' | '0'..='9' | '_');
-        if !(1..=30).contains(&self.key.len()) || !self.key.chars().all(is_plain) {
+        if !is_key(&self.key) {
             return Err(invalid(
                 "The key of a field must have between 1 and 30 characters: a-z, 0-9 and _.",
             ));
@@ -183,6 +182,12 @@ impl FieldSpec {
         };
         Err(invalid(problem))
     }
+}
+
+/// Also for the series of values.
+pub(super) fn is_key(raw: &str) -> bool {
+    let is_plain = |char| matches!(char, 'a'..='z' | '0'..='9' | '_');
+    (1..=30).contains(&raw.len()) && raw.chars().all(is_plain)
 }
 
 /// Only in the form `YYYY-MM-DD`, which compares correctly as text: chrono also reads `2026-1-5`.

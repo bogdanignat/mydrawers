@@ -9,11 +9,15 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     repeat::Weekday,
-    summary::{Person, State, iso_moment},
+    summary::{State, iso_moment},
 };
 use crate::{
     db::now,
-    mcp::{caller::Caller, server::Server, tools::Failure},
+    mcp::{
+        caller::Caller,
+        server::Server,
+        tools::{Failure, summary::Person},
+    },
     tasks::{
         agenda::{self, Period},
         model,

@@ -16,7 +16,7 @@ use crate::{
         access::{self, Operation},
         files, items,
         model::{Drawer, DrawerFile, Item, ItemFilter},
-        service,
+        service, values,
         view_spec::FieldSpec,
     },
     error::AppError,
@@ -41,9 +41,11 @@ struct DrawerPage {
     /// Files can be added.
     has_storage: bool,
     has_more: bool,
+    /// Some of its items have values.
+    has_values: bool,
     /// Why the search was refused.
     error: Option<String>,
-    can_delete: bool,
+    can_trash: bool,
 }
 
 /// What the layouts show of an item. Always starts from the fields that the drawer has now, because
@@ -137,17 +139,19 @@ pub async fn show(
     };
     let ids: Vec<_> = items.iter().map(|item| &*item.id).collect();
     let files = files::list_for_items(&state.db, &actor, &ids).await?;
+    let has_values = values::has_any(&state.db, &actor, &id).await?;
     let mut shell = Shell::open(&state, &actor.user, &address(&id)).await?;
     shell.custom_drawer = Some((address(&id), drawer.name.clone()));
     let page = render(&DrawerPage {
         shell,
-        can_delete: access::check(&actor, &drawer, Operation::Delete).is_ok(),
+        can_trash: access::check(&actor, &drawer, Operation::Trash).is_ok(),
         drawer,
         query: filter.query,
         items,
         files,
         has_storage: state.storage.is_some(),
         has_more,
+        has_values,
         error,
     })?;
     Ok((status, page).into_response())

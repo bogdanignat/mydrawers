@@ -8,15 +8,19 @@ use crate::{
         accent::Accent,
         model::{Actor, Drawer, DrawerFile, Item, ViewSpec},
     },
-    mcp::tools::summary::Visibility,
+    mcp::tools::summary::{Person, Visibility},
 };
 
 #[derive(Serialize, JsonSchema)]
 pub struct DrawerSummary {
     id: String,
     name: String,
-    /// `shared`: all members see the drawer and can change its items.
+    /// `private`: only its owner and the members in shared_with see the drawer and can change its
+    /// items. `shared`: all members do.
     visibility: Visibility,
+    /// The members with whom the owner has shared a private drawer. Empty if there are none, and
+    /// always for a `shared` one.
+    shared_with: Vec<Person>,
     /// False if the drawer belongs to another member, who shared it.
     owned_by_you: bool,
     owner_name: String,
@@ -37,6 +41,7 @@ impl DrawerSummary {
             id: drawer.id,
             name: drawer.name,
             visibility: drawer.visibility.into(),
+            shared_with: drawer.members.0.into_iter().map(Person::from).collect(),
             owner_name: drawer.owner_name,
             view_spec: drawer.view_spec,
             item_count: drawer.item_count,
@@ -85,7 +90,7 @@ pub struct ItemDetails {
     drawer_id: String,
     /// Empty if it has none.
     notes: String,
-    /// What the user added in the web app. Their content cannot be read from here.
+    /// Their content cannot be read from here.
     files: Vec<FileSummary>,
 }
 
@@ -129,12 +134,6 @@ impl ItemDetails {
             item: ItemSummary::new(public_url, view_spec, item),
         }
     }
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct Deleted {
-    pub id: String,
-    pub deleted: bool,
 }
 
 pub fn drawer_url(public_url: &str, id: &str) -> String {

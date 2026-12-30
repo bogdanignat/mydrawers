@@ -84,7 +84,7 @@ pub async fn subscribe(
     // The address can answer slowly: the subscription starts only now, and the app may have lost its
     // access in the meantime.
     let now = clock();
-    if !access::may_receive(&mut *tx, app.grant_id, now).await? {
+    if !access::may_receive(&mut *tx, app.user_id, app.grant_id, now).await? {
         return Err(Error::Forbidden);
     }
     make_room(&mut tx, app.user_id, &id, now).await?;
@@ -131,7 +131,7 @@ pub async fn unsubscribe(
 ) -> Result<()> {
     let Checked { id, .. } = target.check(app)?;
     let mut tx = begin_write(db).await?;
-    if !access::may_receive(&mut *tx, app.grant_id, clock()).await? {
+    if !access::may_receive(&mut *tx, app.user_id, app.grant_id, clock()).await? {
         return Err(Error::Forbidden);
     }
     event_subscriptions::delete(&mut *tx, &id).await?;

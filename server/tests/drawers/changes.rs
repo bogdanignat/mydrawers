@@ -114,7 +114,7 @@ async fn a_change_of_an_item_raises_only_its_version() {
         titled(" "),
         titled("two\nlines"),
         titled(&"ș".repeat(201)),
-        notes("ș".repeat(2001)),
+        notes("ș".repeat(10_001)),
         due("2027-02-29"),
         due("2027-3-1"),
         due("tomorrow"),
@@ -127,8 +127,10 @@ async fn a_change_of_an_item_raises_only_its_version() {
     assert_eq!(outcome(untitled), "invalid");
     assert_eq!(state(&family).await, before);
 
-    let longest = items::update(db, owner, &item.id, 2, notes("ș\n".repeat(1000))).await;
-    assert_eq!(longest.unwrap().version, 3);
+    let longest = "ș\n".repeat(5000);
+    let changed = items::update(db, owner, &item.id, 2, notes(longest.clone())).await;
+    let changed = changed.unwrap();
+    assert_eq!((changed.content.notes, changed.version), (longest, 3));
     let cleared = items::update(db, owner, &item.id, 3, due("")).await;
     assert_eq!(cleared.unwrap().content.due_on, None);
 }

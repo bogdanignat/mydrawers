@@ -1,0 +1,3 @@
+{# The cells of `value` that both tables of values have. #}
+<td class="px-4 py-3 whitespace-nowrap tabular-nums">{{ crate::pages::drawers::values::number(value.value) }} {{ value.unit }}</td>
+<td class="px-4 py-3 whitespace-nowrap tabular-nums">{% if let Some(normal) = crate::pages::drawers::values::normal(value) %}{{ normal }}{% endif %}{% if let Some(side) = value.outside() %} <span class="font-medium text-danger">{{ side }}</span>{% endif %}</td>

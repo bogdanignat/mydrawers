@@ -3,7 +3,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use super::view_spec::ViewSpec;
-pub use crate::actor::{Actor, RecordedActor, Visibility};
+use crate::notes::cursor::Cursor;
+pub use crate::{
+    actor::{Actor, RecordedActor, Visibility},
+    repo::members::Person,
+};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Drawer {
@@ -12,6 +16,8 @@ pub struct Drawer {
     pub owner_name: String,
     pub name: String,
     pub visibility: Visibility,
+    #[sqlx(try_from = "String")]
+    pub members: Members,
     #[sqlx(try_from = "String")]
     pub view_spec: ViewSpec,
     pub item_count: i64,
@@ -22,12 +28,26 @@ pub struct Drawer {
     pub updated_at: i64,
 }
 
+/// Those who see a private drawer besides its owner, in the order of their ids. A shared drawer has none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Members(pub Vec<Person>);
+
+impl TryFrom<String> for Members {
+    type Error = serde_json::Error;
+
+    fn try_from(json: String) -> Result<Self, Self::Error> {
+        serde_json::from_str(&json)
+    }
+}
+
 /// What is `None` stays as it is.
 #[derive(Debug, Default)]
 pub struct DrawerUpdate {
     pub name: Option<String>,
     pub visibility: Option<Visibility>,
     pub view_spec: Option<ViewSpec>,
+    /// All of them.
+    pub member_ids: Option<Vec<String>>,
 }
 
 /// The value of each field that has one, by its key. Also has the values of fields that were removed
@@ -84,6 +104,56 @@ pub struct ItemFilter {
     /// Only the items due before this day.
     pub due_before: Option<String>,
     pub limit: Option<u32>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct Comment {
+    pub id: String,
+    pub text: String,
+    #[sqlx(flatten)]
+    pub author: RecordedActor,
+    /// The user's own name, also when he wrote it through an app.
+    pub author_name: String,
+    pub created_at: i64,
+    /// Whether the actor who reads it may delete it. Not in the database: `comments` decides it.
+    #[sqlx(skip)]
+    pub can_delete: bool,
+}
+
+#[derive(Debug)]
+pub struct CommentPage {
+    pub comments: Vec<Comment>,
+    /// How many the item has, on all pages.
+    pub total: i64,
+    /// Where the next page starts.
+    pub next: Option<Cursor>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct TrashedDrawer {
+    pub id: String,
+    pub name: String,
+    pub trashed_at: i64,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct TrashedItem {
+    pub id: String,
+    pub title: String,
+    pub drawer_id: String,
+    pub drawer_name: String,
+    pub trashed_at: i64,
+}
+
+/// What a user has in the trash. The items of the drawers that are there come back with them, so they
+/// are not listed.
+#[derive(Debug)]
+pub struct Trash {
+    /// All of them, but only on the first page.
+    pub drawers: Vec<TrashedDrawer>,
+    pub items: Vec<TrashedItem>,
+    /// Where the next page of items starts.
+    pub next: Option<Cursor>,
 }
 
 /// The types of images that every browser shows and that cannot have scripts.

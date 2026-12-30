@@ -10,6 +10,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use axum::{
+    Router,
+    http::{StatusCode, Uri},
+};
 use common::{
     EMAIL, PASSWORD,
     process::{Process, mydrawers, output, start_server},
@@ -247,4 +251,67 @@ fn backup_fails_without_a_database() {
     assert!(!status.success() && !database.exists());
     assert!(errors.contains("there is no database"), "{errors}");
     assert_eq!(fs::read(&output).unwrap(), b"");
+}
+
+/// `endpoint` is the address of the storage, if there is one.
+fn admin_file(database: &Path, id: &str, endpoint: Option<&str>) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mydrawers"));
+    command
+        .args(["admin", "file", id])
+        .env_clear()
+        .env("MYDRAWERS_DATABASE_PATH", database);
+    if let Some(endpoint) = endpoint {
+        command
+            .env("MYDRAWERS_S3_ENDPOINT", endpoint)
+            .env("MYDRAWERS_S3_BUCKET", "bucket")
+            .env("MYDRAWERS_S3_ACCESS_KEY_ID", "id")
+            .env("MYDRAWERS_S3_SECRET_ACCESS_KEY", "secret");
+    }
+    output(&mut command)
+}
+
+// The storage has to answer while the test waits for the command.
+#[tokio::test(flavor = "multi_thread")]
+async fn admin_file_writes_a_whole_file_or_nothing() {
+    const CONTENT: &[u8] = b"\x00\xFF\r\n\x1A not text\n";
+    let storage = Router::new().fallback(async |uri: Uri| match uri.path() {
+        "/bucket/files/missing" => Err(StatusCode::NOT_FOUND),
+        "/bucket/files/refused" => Err(StatusCode::FORBIDDEN),
+        _ => Ok(CONTENT),
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async { axum::serve(listener, storage).await });
+
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("test.db");
+    let no_database = admin_file(&database, "whole", Some(&endpoint));
+    assert!(!no_database.status.success() && no_database.stdout.is_empty());
+    assert!(!database.exists());
+
+    let db = db::open(&database).await.unwrap();
+    let files = "INSERT INTO drawer_files (id, name, size_bytes, created_at, stored_at)
+        VALUES ('whole', 'x', ?1, 1, 1), ('missing', 'x', ?1, 1, 1),
+               ('refused', 'x', ?1, 1, 1),
+               ('damaged', 'x', ?1 + 1, 1, 1), ('unfinished', 'x', ?1, 1, NULL)";
+    let files = sqlx::query(files).bind(CONTENT.len() as i64);
+    files.execute(&db).await.unwrap();
+
+    let whole = admin_file(&database, "whole", Some(&endpoint));
+    assert!(whole.status.success(), "{whole:?}");
+    assert_eq!(whole.stdout, CONTENT);
+
+    for (id, endpoint, reason) in [
+        ("unknown", Some(&*endpoint), "no stored file has the id"),
+        ("unfinished", Some(&*endpoint), "no stored file has the id"),
+        ("missing", Some(&*endpoint), "the storage does not have"),
+        ("refused", Some(&*endpoint), "answered with status 403"),
+        ("damaged", Some(&*endpoint), "bytes in the storage instead"),
+        ("whole", None, "no storage for files is set"),
+    ] {
+        let refused = admin_file(&database, id, endpoint);
+        assert!(!refused.status.success() && refused.stdout.is_empty());
+        let errors = String::from_utf8_lossy(&refused.stderr);
+        assert!(errors.contains(reason), "{id}: {errors}");
+    }
 }

@@ -94,6 +94,14 @@ async fn page_shows_who_asks_for_what() {
     let page = text(reading).await;
     assert!(page.contains(r#"value="read" selected"#), "{page}");
     assert!(!page.contains(r#"value="write""#), "{page}");
+
+    let writing = connection
+        .show(&[callback, ("scope", "drawers:write")])
+        .await;
+    let page = text(writing).await;
+    let exception =
+        "Only comments and the values that items have over time can also be deleted forever.";
+    assert!(page.contains(exception), "{page}");
 }
 
 #[tokio::test]
