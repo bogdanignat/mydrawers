@@ -7,6 +7,7 @@ mod access;
 mod account;
 mod connect;
 mod dashboard;
+mod drawer_comments;
 mod drawer_files;
 mod drawer_values;
 mod drawers;

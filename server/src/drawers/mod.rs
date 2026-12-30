@@ -1,8 +1,9 @@
-//! Drawers, their items, and the files and values of these. Everything goes through `service`, `items`,
-//! `files`, `values` and `trash`, which decide what the actor may see and do.
+//! Drawers, their items, and the files, values and comments of these. Everything goes through `service`,
+//! `items`, `files`, `values`, `comments` and `trash`, which decide what the actor may see and do.
 
 pub mod accent;
 pub mod access;
+pub mod comments;
 pub mod files;
 pub mod image_type;
 pub mod items;

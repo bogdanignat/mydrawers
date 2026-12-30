@@ -3,7 +3,7 @@
 
 use sqlx::SqlitePool;
 
-use super::{MAX_FILE_BYTES, Via, check_place, upload::file_name};
+use super::{MAX_FILE_BYTES, Via, upload::file_name};
 use crate::{
     actor::{ActorKind, begin_write},
     auth::credential::Credential,
@@ -37,7 +37,7 @@ pub async fn create(
     }
     let token = Secret::random(PREFIX).map_err(anyhow::Error::from)?;
     let (mut tx, actor) = begin_write(db, actor).await?;
-    check_place(&mut tx, &actor, drawer_id, item_id).await?;
+    access::find_item_in(&mut *tx, &actor, drawer_id, item_id).await?;
     let now = now();
     upload_links::delete_expired(&mut *tx, now).await?;
     if upload_links::count(&mut *tx, &actor.user.id).await? >= MAX_UNUSED {

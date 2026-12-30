@@ -1,7 +1,9 @@
 //! The pages of the Drawers module. They show the drawers and their items, and can only move them to
-//! the trash and back, delete what is there and add files; every other change is made from the AI apps.
+//! the trash and back, delete what is there and add files and comments; every other change is made from
+//! the AI apps.
 
 mod chart;
+pub mod comments;
 mod delete;
 pub mod files;
 mod item;

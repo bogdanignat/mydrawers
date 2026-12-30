@@ -83,6 +83,7 @@
     </form>
     {% endif %}
   </section>
+  {% include "drawers/comments.html" %}
 </article>
 {{ ui::post(format!("/drawers/{}/items/{}/trash", self.item.drawer_id, self.item.id), "Move to trash") }}
 {% endblock %}

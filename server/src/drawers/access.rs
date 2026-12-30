@@ -33,6 +33,20 @@ pub async fn find_item(db: impl SqliteExecutor<'_>, actor: &Actor, id: &str) -> 
     item.ok_or(Error::NotFound("item"))
 }
 
+/// Like `find_item`, only if the item is in this drawer.
+pub async fn find_item_in(
+    db: impl SqliteExecutor<'_>,
+    actor: &Actor,
+    drawer_id: &str,
+    id: &str,
+) -> Result<Item> {
+    let item = find_item(db, actor, id).await?;
+    match item.drawer_id == drawer_id {
+        true => Ok(item),
+        false => Err(Error::NotFound("item")),
+    }
+}
+
 /// Whether the drawer is in the trash. Only its owner can ask: for the others it does not exist, even if
 /// they see it, so that nobody else learns what is in the trash.
 pub async fn is_in_trash(db: impl SqliteExecutor<'_>, actor: &Actor, id: &str) -> Result<bool> {

@@ -63,7 +63,7 @@ fn explanation(module: Module) -> &'static str {
         Module::Drawers => {
             "Your drawers with their items, and the drawers shared with you. Writing means to \
              create, share and change them, to move them to the trash and to restore your own. \
-             Only the values that items have over time can also be deleted forever."
+             Only comments and the values that items have over time can also be deleted forever."
         }
     }
 }

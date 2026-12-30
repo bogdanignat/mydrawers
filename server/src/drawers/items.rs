@@ -14,7 +14,7 @@ use crate::actor::{begin_write, fold, line};
 
 const MAX_ITEMS_PER_DRAWER: i64 = 1000;
 const MAX_BATCH_CREATE: usize = 50;
-const MAX_NOTES_CHARS: usize = 2000;
+const MAX_NOTES_CHARS: usize = 10_000;
 const DEFAULT_PAGE: u32 = 30;
 const MAX_PAGE: u32 = 100;
 const MAX_QUERY_CHARS: usize = 200;
@@ -109,7 +109,7 @@ fn apply(view_spec: &ViewSpec, old: &Content, update: &ItemUpdate) -> Result<Con
         .ok_or_else(|| invalid("The title must have between 1 and 200 characters, on one line."))?;
     let notes = update.notes.as_ref().unwrap_or(&old.notes);
     if notes.chars().count() > MAX_NOTES_CHARS {
-        return Err(invalid("The notes can have at most 2000 characters."));
+        return Err(invalid("The notes can have at most 10000 characters."));
     }
     let due_on = match &update.due_on {
         None => old.due_on.clone(),

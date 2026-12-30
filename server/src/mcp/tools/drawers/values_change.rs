@@ -1,5 +1,4 @@
-//! Saving and deleting values. There is no trash for them, so these are the only tools of the drawers
-//! that delete for good.
+//! Saving and deleting values. There is no trash for them, so `drawer_values_delete` is final.
 
 use rmcp::{
     Json,

@@ -107,6 +107,29 @@ pub struct ItemFilter {
 }
 
 #[derive(Debug, sqlx::FromRow)]
+pub struct Comment {
+    pub id: String,
+    pub text: String,
+    #[sqlx(flatten)]
+    pub author: RecordedActor,
+    /// The user's own name, also when he wrote it through an app.
+    pub author_name: String,
+    pub created_at: i64,
+    /// Whether the actor who reads it may delete it. Not in the database: `comments` decides it.
+    #[sqlx(skip)]
+    pub can_delete: bool,
+}
+
+#[derive(Debug)]
+pub struct CommentPage {
+    pub comments: Vec<Comment>,
+    /// How many the item has, on all pages.
+    pub total: i64,
+    /// Where the next page starts.
+    pub next: Option<Cursor>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
 pub struct TrashedDrawer {
     pub id: String,
     pub name: String,

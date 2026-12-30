@@ -1,0 +1,23 @@
+<section class="space-y-3" aria-labelledby="comments">
+  <h2 class="text-sm font-medium text-muted" id="comments">Comments</h2>
+  {# With the anchor, a refused comment is in view. #}
+  <form class="max-w-xl space-y-2" method="post" action="{{ crate::pages::drawers::item_address(item) }}/comments#comments" aria-label="Add a comment">
+    {{ ui::failure(draft.error) }}
+    {{ ui::text_area("New comment", "text", value=draft.text, hint="(at most 4000 characters; everyone who sees the drawer can read it)") }}
+    {{ ui::button("Add comment") }}
+  </form>
+  {% if comments.comments.is_empty() %}
+  <p class="text-sm text-muted">There are no comments.</p>
+  {% else %}
+  {% if comments.next.is_some() %}<p class="text-sm text-muted">Only the newest {{ comments.comments.len() }} of {{ comments.total }} are shown. Ask your AI app for the others.</p>{% endif %}
+  <ul class="space-y-3">
+    {% for comment in comments.comments %}
+    <li class="space-y-2 rounded-xl border border-line bg-surface p-4">
+      <p class="text-sm wrap-anywhere text-muted"><span class="font-medium text-ink">{{ comment.author_name }}</span>{% if comment.author.kind == crate::actor::ActorKind::Mcp %} through {{ ui::actor(comment.author) }}{% endif %}, {{ ui::time(comment.created_at) }}</p>
+      <p class="max-w-[70ch] wrap-anywhere whitespace-pre-wrap">{{ comment.text }}</p>
+      {% if comment.can_delete %}{{ ui::confirm(format!("/drawers/{}/items/{}/comments/{}/delete", self.item.drawer_id, self.item.id, comment.id), "Delete comment", "It cannot be brought back.", "Delete this comment forever") }}{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>

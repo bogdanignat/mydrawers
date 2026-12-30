@@ -4,7 +4,7 @@
 use axum::body::Bytes;
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
-use super::{MAX_FILE_BYTES, Via, check_place, key, sweep, unavailable};
+use super::{MAX_FILE_BYTES, Via, key, sweep, unavailable};
 use crate::{
     actor::{begin_write, line},
     db::now,
@@ -157,7 +157,7 @@ async fn reserve(
     file: &NewFile,
 ) -> Result<String> {
     let (mut tx, actor) = begin(db, actor, via).await?;
-    check_place(&mut tx, &actor, drawer_id, item_id).await?;
+    access::find_item_in(&mut *tx, &actor, drawer_id, item_id).await?;
     let image_type = image_type::detect(&file.content);
     let (user_id, size) = (&actor.user.id, file.content.len() as i64);
     let id = files::insert(&mut *tx, user_id, item_id, &file.name, size, image_type).await?;
@@ -189,7 +189,7 @@ async fn confirm(
     id: &str,
 ) -> Result<()> {
     let (mut tx, actor) = begin(db, actor, via).await?;
-    check_place(&mut tx, &actor, drawer_id, item_id).await?;
+    access::find_item_in(&mut *tx, &actor, drawer_id, item_id).await?;
     if !files::mark_stored(&mut *tx, id).await? {
         return Err(Error::NotFound("file"));
     }

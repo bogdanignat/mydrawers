@@ -252,6 +252,9 @@ async fn a_failed_batch_keeps_an_item_that_is_already_used() {
         "INSERT INTO drawer_files (id, item_id, name, size_bytes, uploaded_by, created_at)
          SELECT 'other', drawer_items.id, 'x', 1, owner_id, 1
          FROM drawer_items JOIN drawers ON drawers.id = drawer_id WHERE title = 'Emma'",
+        "INSERT INTO drawer_comments (id, item_id, actor_type, actor_id, actor_label, text, created_at)
+         SELECT 'comment', drawer_items.id, 'user', owner_id, 'Ana', 'x', 1
+         FROM drawer_items JOIN drawers ON drawers.id = drawer_id WHERE title = 'Emma'",
     ] {
         let shelf = Shelf::new().await;
         let (broken, _) = server(&shelf.family, sql, BROKEN).await;

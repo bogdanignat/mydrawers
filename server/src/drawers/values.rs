@@ -126,7 +126,7 @@ pub async fn query(
     let mut tx = db.begin().await?;
     access::find_drawer(&mut *tx, actor, drawer_id).await?;
     if let Some(item_id) = &filter.item_id {
-        find_item(&mut tx, actor, drawer_id, item_id).await?;
+        access::find_item_in(&mut *tx, actor, drawer_id, item_id).await?;
     }
     if filter.keys.len() > MAX_KEYS || (filter.keys.is_empty() && filter.item_id.is_none()) {
         return Err(invalid("Send between 1 and 20 keys, an item_id or both."));
@@ -172,22 +172,8 @@ async fn check_item(
     expected_version: i64,
 ) -> Result<()> {
     access::find_drawer(&mut *tx, actor, drawer_id).await?;
-    let version = find_item(tx, actor, drawer_id, id).await?;
-    access::check_version("item", version, expected_version)
-}
-
-/// Returns the version of an item, only if it is in this drawer.
-async fn find_item(
-    tx: &mut SqliteConnection,
-    actor: &Actor,
-    drawer_id: &str,
-    id: &str,
-) -> Result<i64> {
-    let item = access::find_item(tx, actor, id).await?;
-    match item.drawer_id == drawer_id {
-        true => Ok(item.version),
-        false => Err(Error::NotFound("item")),
-    }
+    let item = access::find_item_in(tx, actor, drawer_id, id).await?;
+    access::check_version("item", item.version, expected_version)
 }
 
 /// Call it after the change that adds values.

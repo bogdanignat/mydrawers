@@ -1,5 +1,6 @@
 //! The tools of the drawers module.
 
+mod comments;
 #[expect(
     clippy::module_inception,
     reason = "the tools of the drawers themselves"
@@ -34,6 +35,7 @@ pub fn tools() -> ToolRouter<Server> {
         + Server::drawer_people_tools()
         + Server::drawer_item_find_tools()
         + Server::drawer_item_change_tools()
+        + Server::drawer_comment_tools()
         + Server::drawer_file_tools()
         + Server::drawer_trash_tools()
         + Server::drawer_value_find_tools()

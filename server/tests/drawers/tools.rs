@@ -25,7 +25,8 @@ use crate::{
     state, titled,
 };
 
-const READ_TOOLS: [&str; 8] = [
+const READ_TOOLS: [&str; 9] = [
+    "drawer_comments_list",
     "drawer_items_list",
     "drawer_items_read",
     "drawer_people_list",
@@ -35,7 +36,9 @@ const READ_TOOLS: [&str; 8] = [
     "drawers_read",
     "drawers_trash_list",
 ];
-const WRITE_TOOLS: [&str; 11] = [
+const WRITE_TOOLS: [&str; 13] = [
+    "drawer_comments_add",
+    "drawer_comments_delete",
     "drawer_files_upload_link",
     "drawer_items_create",
     "drawer_items_restore",
@@ -163,7 +166,11 @@ async fn a_drawer_of_books_goes_through_the_tools() {
         "version": 2, "web_url": book_url, "files": [],
     });
     assert_eq!(client.ok("drawer_items_update", change).await, expected);
-    assert_eq!(client.ok("drawer_items_read", item.clone()).await, expected);
+    // Only this one also has the comments.
+    let mut read = expected.clone();
+    read["comment_count"] = json!(0);
+    read["comments"] = json!([]);
+    assert_eq!(client.ok("drawer_items_read", item.clone()).await, read);
     let due = json!({ "drawer_id": id, "due_before": "2027-03-02" });
     let due = client.ok("drawer_items_list", due).await;
     assert_eq!(due["items"][0]["web_url"], book_url);

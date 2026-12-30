@@ -1,6 +1,6 @@
 use mydrawers::{
     drawers::{
-        Error, Result, items,
+        Error, Result, comments, items,
         model::{
             Actor, DrawerUpdate, ItemFilter,
             Visibility::{Private, Shared},
@@ -58,6 +58,11 @@ const RULES: &[(&str, [&str; 9])] = &[
     ("change item", [OK, OK, OK, OK, NONE, NONE, OK, OK, OK]),
     ("trash item", [OK, OK, OK, OK, NONE, NONE, OK, OK, OK]),
     (
+        "read comments",
+        [SAME, SAME, SAME, SAME, NONE, NONE, SAME, SAME, SAME],
+    ),
+    ("comment", [OK, OK, OK, OK, NONE, NONE, OK, OK, OK]),
+    (
         "see the trash",
         [SAME, SAME, NONE, NONE, NONE, NONE, SAME, NONE, NONE],
     ),
@@ -74,7 +79,14 @@ const RESTORE_ITEMS: &str = "UPDATE drawer_items SET trashed_at = NULL";
 /// Without raising the version of the drawer.
 const CHOOSE_OTHERS: &str = "INSERT INTO drawer_members (drawer_id, user_id)
     SELECT drawers.id, users.id FROM drawers JOIN users ON users.id != drawers.owner_id";
-const READS: [&str; 5] = ["see", "read", "list items", "read item", "see the trash"];
+const READS: [&str; 6] = [
+    "see",
+    "read",
+    "list items",
+    "read item",
+    "read comments",
+    "see the trash",
+];
 
 async fn attempt(
     family: &Family,
@@ -109,6 +121,14 @@ async fn attempt(
             return Ok(());
         }
         "read item" => return items::read(db, actor, item).await.map(drop),
+        "read comments" => {
+            let listed = comments::list(db, actor, drawer, item, None, None).await;
+            return listed.map(drop);
+        }
+        "comment" => {
+            let added = comments::add(db, actor, drawer, item, "Read it").await;
+            return added.map(drop);
+        }
         "add item" => {
             let created = items::create(db, actor, drawer, vec![titled("Emma")]).await;
             return created.map(drop);
@@ -194,7 +214,13 @@ async fn what_is_in_the_trash_does_not_exist_for_other_operations() {
     let drawer = drawer(&family, &family.owner, Shared).await;
     let item = add(&family, &family.owner, &drawer.id, titled("Ion")).await;
     let ids = (&*drawer.id, &*item.id);
-    let on_item = ["read item", "change item", "trash item"];
+    let on_item = [
+        "read item",
+        "change item",
+        "trash item",
+        "read comments",
+        "comment",
+    ];
     let of_the_trash = [
         "see the trash",
         "restore",

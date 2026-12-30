@@ -92,13 +92,15 @@ fn drawers_advice(error: &drawers::Error) -> String {
         }
         NotFound("series") => " Use drawer_series_list to find the right key.",
         NotFound("value") => " Use drawer_values_query with the item_id to find its values.",
+        NotFound("comment") => " Use drawer_comments_list to find the comments of the item.",
         NotFound(_) => {
             " Use drawer_items_list to find the right id, or drawers_trash_list if the user may have \
              moved it to the trash."
         }
         Forbidden => {
             " Only the owner of a drawer can rename it, change its view_spec or choose with whom it is \
-             shared. An admin can also move a `shared` drawer to the trash or make it private."
+             shared. An admin can also move a `shared` drawer to the trash or make it private. Only \
+             the author of a comment or the owner of the drawer can delete it."
         }
         // Also from the tools for values, which drawer_items_read does not show.
         Conflict { what: "item", .. } => {

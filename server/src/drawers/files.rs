@@ -7,7 +7,7 @@ mod via;
 use std::{collections::HashMap, time::Duration};
 
 use anyhow::{Context, ensure};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::SqlitePool;
 use tokio::time::timeout;
 
 use super::{
@@ -93,7 +93,7 @@ pub async fn delete(
     id: &str,
 ) -> Result<()> {
     let (mut tx, actor) = begin_write(db, actor).await?;
-    check_place(&mut tx, &actor, drawer_id, item_id).await?;
+    access::find_item_in(&mut *tx, &actor, drawer_id, item_id).await?;
     let file = files::find(&mut *tx, &actor.user.id, id).await?;
     if file.is_none_or(|file| file.item_id != item_id) {
         return Err(Error::NotFound("file"));
@@ -139,20 +139,6 @@ pub async fn sweep_all(db: &SqlitePool, storage: Option<&Storage>) {
 pub async fn sweep_briefly(db: &SqlitePool, storage: Option<&Storage>) {
     if timeout(BRIEF_SWEEP, sweep_all(db, storage)).await.is_err() {
         tracing::warn!("the storage is slow, the other files are deleted later");
-    }
-}
-
-/// The actor must see the item, and it must be in this drawer.
-async fn check_place(
-    tx: &mut SqliteConnection,
-    actor: &Actor,
-    drawer_id: &str,
-    item_id: &str,
-) -> Result<()> {
-    let item = access::find_item(tx, actor, item_id).await?;
-    match item.drawer_id == drawer_id {
-        true => Ok(()),
-        false => Err(Error::NotFound("item")),
     }
 }
 

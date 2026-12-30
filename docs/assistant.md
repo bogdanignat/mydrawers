@@ -16,8 +16,9 @@ When the app connects, you choose for notes, for tasks and for drawers: no acces
 - **Read and write** for tasks is needed to add and complete tasks, and to confirm what you were told. Without it,
   the app cannot confirm anything, so it tells you the same things again at the next check.
 - **Read and write** for drawers is needed to make drawers and to add things to them. It also allows moving them to the
-  trash, but not deleting them forever: only you can do that, in the web app. The exception is the
-  [values over time](drawers.md#values-over-time), such as the odometer of a car, which the app can delete forever.
+  trash, but not deleting them forever: only you can do that, in the web app. The exceptions are the
+  [values over time](drawers.md#values-over-time), such as the odometer of a car, and the
+  [comments](drawers.md#comments), which the app can delete forever.
 
 To change this later, disconnect the app and connect it again. Do the same with an app that you connected before your
 server had drawers: it does not get access to them by itself.
