@@ -12,6 +12,7 @@ use axum::{
 use sqlx::SqlitePool;
 
 use super::{
+    credential::Credential,
     mcp_token,
     scopes::{Access, Scopes},
 };
@@ -24,6 +25,7 @@ pub struct Identity {
     pub scopes: Scopes,
     /// The name the user gave to the token, or the name of the connected app.
     pub label: String,
+    pub credential: Credential,
     /// `None` for a personal token.
     pub app: Option<ConnectedApp>,
 }
@@ -41,13 +43,7 @@ pub async fn identify(db: &SqlitePool, token: &str) -> sqlx::Result<Option<Ident
     if token.starts_with(access::PREFIX) {
         return access::authenticate(db, token).await;
     }
-    let accepted = mcp_token::authenticate(db, token).await?;
-    Ok(accepted.map(|(user, scopes, label)| Identity {
-        user,
-        scopes,
-        label,
-        app: None,
-    }))
+    mcp_token::authenticate(db, token).await
 }
 
 /// Refuses requests without a valid token before their body is read. The body can come much later,

@@ -7,6 +7,7 @@ pub mod items;
 pub mod members;
 pub mod series;
 pub mod trash;
+pub mod upload_links;
 pub mod values;
 
 /// What a user can see: his own drawers, the shared ones and those shared with him, without those in the

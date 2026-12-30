@@ -79,6 +79,7 @@ What the AI can do:
 | `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |
 | `drawers_list`, `drawers_read`, `drawer_items_list`, `drawer_items_read` | Find and read drawers and their items, with the names of the files. |
 | `drawers_create`, `drawers_update`, `drawer_items_create`, `drawer_items_update` | Make and change drawers and their items, and share a drawer with **all** members. |
+| `drawer_files_upload_link` | Get a link with which the app can add [a file](docs/files.md#files-from-an-ai-app) to an item. |
 | `drawers_trash`, `drawer_items_trash` | Move a drawer or an item to the trash. No tool can delete one forever. |
 | `drawers_trash_list`, `drawers_restore`, `drawer_items_restore` | See what is in the trash of your own drawers and bring it back. |
 | `drawer_series_list`, `drawer_values_query` | Read the numbers that items have over time, such as the odometer of a car, for example for a chart. |

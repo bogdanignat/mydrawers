@@ -48,7 +48,8 @@ Use your own words. Some examples:
   warranties expire before June?"
 
 [Your own drawers](drawers.md) explains the layouts and who sees what. Pictures, books and PDFs are added by you, in the
-web app, if your server has a [storage for files](files.md).
+web app, or by an app that [can send files itself](files.md#files-from-an-ai-app), if your server has a
+[storage for files](files.md).
 
 You can also check things off by hand in mydrawers. **To-dos** has your lists of tasks and **Lists** has your
 checklists, such as shopping; a checklist with everything checked off moves to **Done**. In a shared list,

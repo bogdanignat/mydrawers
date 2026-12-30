@@ -63,6 +63,7 @@ fn service(state: &AppState) -> StreamableHttpService<Server, NeverSessionManage
         &state.config.public_url,
         &state.config.modules,
         CallerSource::HttpRequest,
+        state.storage.clone(),
         Some(state.post_webhook.clone()),
     );
     StreamableHttpService::new(move || Ok(server.clone()), Arc::default(), config)

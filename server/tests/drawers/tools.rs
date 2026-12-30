@@ -35,7 +35,8 @@ const READ_TOOLS: [&str; 8] = [
     "drawers_read",
     "drawers_trash_list",
 ];
-const WRITE_TOOLS: [&str; 10] = [
+const WRITE_TOOLS: [&str; 11] = [
+    "drawer_files_upload_link",
     "drawer_items_create",
     "drawer_items_restore",
     "drawer_items_trash",

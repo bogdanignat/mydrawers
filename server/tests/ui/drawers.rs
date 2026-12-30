@@ -1,7 +1,7 @@
 use axum::http::StatusCode;
 use mydrawers::{
     drawers::{
-        files::{self, NewFile},
+        files::{self, NewFile, Via},
         items,
         model::{
             Drawer, DrawerUpdate, Item, ItemUpdate, ViewSpec,
@@ -296,8 +296,8 @@ async fn only_the_chosen_members_see_a_private_drawer() {
 
     let (_, session) = site.member.split_once('=').unwrap();
     let (db, file) = (family.db(), NewFile::new("Ion.png", PNG.into()));
-    let (session, drawer_id) = (Some(session), &drawer.id);
-    let added = files::upload(db, &storage, member, session, drawer_id, &item.id, file).await;
+    let (via, drawer_id) = (Via::Browser(Some(session)), &drawer.id);
+    let added = files::upload(db, &storage, member, via, drawer_id, &item.id, file).await;
     added.unwrap();
     let file = files::list_for_item(db, member, &item.id).await.unwrap();
     let file = format!("/files/{}", file[0].id);

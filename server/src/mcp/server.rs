@@ -22,7 +22,7 @@ use super::{
     events, instructions, note_view, resources,
     tools::{self, ToolAccess},
 };
-use crate::{config::Module, outbound::webhook::Post};
+use crate::{config::Module, outbound::webhook::Post, storage::Storage};
 
 static TOOLS: LazyLock<[(ToolAccess, ToolRouter<Server>); 5]> = LazyLock::new(tools::by_module);
 
@@ -33,6 +33,8 @@ pub struct Server {
     pub(super) public_url: Arc<str>,
     modules: Arc<[Module]>,
     callers: CallerSource,
+    /// The content of files, only if a storage is configured.
+    pub(super) storage: Option<Storage>,
     /// Sends the events. They are not supported without it.
     post: Option<Post>,
 }
@@ -44,6 +46,7 @@ impl Server {
         public_url: &str,
         modules: &[Module],
         callers: CallerSource,
+        storage: Option<Storage>,
         post: Option<Post>,
     ) -> Self {
         Self {
@@ -51,6 +54,7 @@ impl Server {
             public_url: public_url.into(),
             modules: modules.into(),
             callers,
+            storage,
             // All events are about tasks.
             post: post.filter(|_| modules.contains(&Module::Tasks)),
         }

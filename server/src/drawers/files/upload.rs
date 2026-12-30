@@ -4,10 +4,9 @@
 use axum::body::Bytes;
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
-use super::{MAX_FILE_BYTES, check_place, key, sweep, unavailable};
+use super::{MAX_FILE_BYTES, Via, check_place, key, sweep, unavailable};
 use crate::{
     actor::{begin_write, line},
-    auth::session::is_still,
     db::now,
     drawers::{
         Error, FileError, Result, access, image_type, invalid, items,
@@ -32,19 +31,9 @@ pub struct NewFile {
 }
 
 impl NewFile {
-    /// Of the name, which the browser sends, keeps what comes after any folders.
     pub fn new(raw_name: &str, content: Bytes) -> Self {
-        let name = raw_name.rsplit(['/', '\\']).next().unwrap_or_default();
-        let name = name.chars().filter(|character| !character.is_control());
-        let name: String = name.take(MAX_NAME_CHARS).collect();
-        let name = match name.trim() {
-            "" => "file",
-            name => name,
-        };
-        Self {
-            name: name.to_owned(),
-            content,
-        }
+        let name = file_name(raw_name);
+        Self { name, content }
     }
 
     /// For an item made from this file: its name without the extension.
@@ -62,23 +51,34 @@ impl NewFile {
     }
 }
 
-/// Only for a user in a browser: refused if `session` has ended, also while the file is stored.
+/// Of a name from a browser or an app, keeps what comes after any folders.
+pub fn file_name(raw_name: &str) -> String {
+    let name = raw_name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name = name.chars().filter(|character| !character.is_control());
+    let name: String = name.take(MAX_NAME_CHARS).collect();
+    match name.trim() {
+        "" => "file".to_owned(),
+        name => name.to_owned(),
+    }
+}
+
+/// Refused if `via` has ended, also while the file is stored.
 pub async fn upload(
     db: &SqlitePool,
     storage: &Storage,
     actor: &Actor,
-    session: Option<&str>,
+    via: Via<'_>,
     drawer_id: &str,
     item_id: &str,
     file: NewFile,
 ) -> Result<(), FileError> {
     file.check_size()?;
     sweep(db, storage).await;
-    store(db, storage, actor, session, drawer_id, item_id, file).await
+    store(db, storage, actor, via, drawer_id, item_id, file).await
 }
 
-/// Like `upload`, but adds an item for each file. Stops at the first one that is refused; those before
-/// it stay.
+/// Like `upload`, but adds an item for each file, and only for a user in a browser. Stops at the first
+/// one that is refused; those before it stay.
 pub async fn upload_to_new_items(
     db: &SqlitePool,
     storage: &Storage,
@@ -91,6 +91,7 @@ pub async fn upload_to_new_items(
         return Err(invalid("Choose between 1 and 20 files.").into());
     }
     files.iter().try_for_each(NewFile::check_size)?;
+    let via = Via::Browser(session);
     sweep(db, storage).await;
     for file in files {
         let new = ItemUpdate {
@@ -99,7 +100,7 @@ pub async fn upload_to_new_items(
         };
         let mut created = items::create(db, actor, drawer_id, vec![new]).await?;
         let item = created.remove(0);
-        let stored = store(db, storage, actor, session, drawer_id, &item.id, file).await;
+        let stored = store(db, storage, actor, via, drawer_id, &item.id, file).await;
         // Nobody asked for an item without its file, unless it is already used. The service would refuse
         // to delete it if the actor has just lost his rights.
         if stored.is_err()
@@ -116,24 +117,15 @@ async fn store(
     db: &SqlitePool,
     storage: &Storage,
     actor: &Actor,
-    session: Option<&str>,
+    via: Via<'_>,
     drawer_id: &str,
     item_id: &str,
     file: NewFile,
 ) -> Result<(), FileError> {
-    let id = reserve(
-        db,
-        storage.quota_gb,
-        actor,
-        session,
-        drawer_id,
-        item_id,
-        &file,
-    )
-    .await?;
+    let id = reserve(db, storage.quota_gb, actor, via, drawer_id, item_id, &file).await?;
     let stored = storage.put(&key(&id), file.content.into()).await;
     stored.map_err(unavailable)?;
-    let confirmed = confirm(db, actor, session, drawer_id, item_id, &id).await;
+    let confirmed = confirm(db, actor, via, drawer_id, item_id, &id).await;
     if confirmed.is_err() {
         // If this fails too, `sweep` does it later.
         let _ = storage.delete(&key(&id)).await;
@@ -141,14 +133,14 @@ async fn store(
     Ok(confirmed?)
 }
 
-/// `begin_write`, also refused if the browser is no longer signed in as the actor.
+/// `begin_write`, also refused if the actor can no longer come this way.
 async fn begin(
     db: &SqlitePool,
     actor: &Actor,
-    session: Option<&str>,
+    via: Via<'_>,
 ) -> Result<(Transaction<'static, Sqlite>, Actor)> {
     let (mut tx, actor) = begin_write(db, actor).await?;
-    match is_still(&mut tx, session, &actor.user.id).await? {
+    match via.is_still_allowed(&mut tx, &actor.user.id).await? {
         true => Ok((tx, actor)),
         false => Err(Error::Forbidden),
     }
@@ -159,12 +151,12 @@ async fn reserve(
     db: &SqlitePool,
     quota_gb: i64,
     actor: &Actor,
-    session: Option<&str>,
+    via: Via<'_>,
     drawer_id: &str,
     item_id: &str,
     file: &NewFile,
 ) -> Result<String> {
-    let (mut tx, actor) = begin(db, actor, session).await?;
+    let (mut tx, actor) = begin(db, actor, via).await?;
     check_place(&mut tx, &actor, drawer_id, item_id).await?;
     let image_type = image_type::detect(&file.content);
     let (user_id, size) = (&actor.user.id, file.content.len() as i64);
@@ -186,17 +178,17 @@ async fn reserve(
     Ok(id)
 }
 
-/// The actor may have signed out or lost his rights, or the item may be gone or in the trash, while the
-/// content was stored.
+/// While the content was stored, the actor may have signed out, disconnected the app or lost his rights,
+/// and the item may be gone or in the trash.
 async fn confirm(
     db: &SqlitePool,
     actor: &Actor,
-    session: Option<&str>,
+    via: Via<'_>,
     drawer_id: &str,
     item_id: &str,
     id: &str,
 ) -> Result<()> {
-    let (mut tx, actor) = begin(db, actor, session).await?;
+    let (mut tx, actor) = begin(db, actor, via).await?;
     check_place(&mut tx, &actor, drawer_id, item_id).await?;
     if !files::mark_stored(&mut *tx, id).await? {
         return Err(Error::NotFound("file"));

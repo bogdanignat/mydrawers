@@ -23,6 +23,7 @@ mod security;
 pub mod serve;
 pub mod storage;
 pub mod tasks;
+mod uploads;
 
 use std::sync::Arc;
 
@@ -54,11 +55,16 @@ pub struct AppState {
 }
 
 pub fn app(state: AppState) -> Router {
+    let uploads = match state.config.modules.contains(&Module::Drawers) {
+        true => uploads::routes(),
+        false => Router::new(),
+    };
     // Routes that do not use the session cookie are added here, outside the CSRF check.
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/static/{*path}", get(assets::serve))
         .merge(mcp::http::routes(&state))
+        .merge(uploads)
         .merge(oauth::routes(&state.config))
         .merge(browser_routes(state.clone()))
         .fallback(async || AppError::NotFound)

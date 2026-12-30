@@ -7,10 +7,12 @@ Without a storage for them, drawers work the same, only without uploads and down
 
 - The **content** of a file is in an S3-compatible bucket: RustFS next to the app, Cloudflare R2 or another service.
   Its name, its size and the item it belongs to are in the database.
-- Files are added and downloaded **only in the web app**: with **Add files** in a drawer, where each file becomes an
-  item, or with **Upload** on the page of an item.
+- In the web app, files are added with **Add files** in a drawer, where each file becomes an item, or with **Upload** on
+  the page of an item. They are downloaded only there.
+- An AI app that can run commands or send HTTP requests can also [add a file](#files-from-an-ai-app) to an item. The
+  others give you the page where you can upload it.
 - An AI app sees only the name and the size of a file, and a link that works in a browser where you are signed in. It
-  cannot read what is in the file, upload one, or delete one.
+  cannot read what is in the file, or delete one.
 - The files of an item or a drawer in the [trash](drawers.md#trash) cannot be seen or downloaded, but stay in the bucket
   until its owner deletes it forever.
 - Whoever sees a drawer can also download, add and delete its files.
@@ -51,6 +53,27 @@ that bucket**, set the variables and start the app without the profile. On Cloud
 
 Set all the required ones, or no `MYDRAWERS_S3_*` variable at all: with only a part of them, the app does not start. Do
 not use the bucket of [Litestream](litestream.md), and do not give the same bucket to two servers.
+
+## Files from an AI app
+
+An app with write access to drawers can ask for an upload link with the tool `drawer_files_upload_link`. It says to which
+item the file goes, its name and its exact size in bytes, then sends the content with a `PUT` request:
+
+```sh
+curl --fail-with-body --header "Authorization: $UPLOAD_AUTHORIZATION" \
+  --upload-file "$UPLOAD_FILE" "https://<your address>/uploads"
+```
+
+- The link works **once, for 10 minutes**, also if the upload fails. The app then has to ask for another one.
+- The server receives at most 4 files from apps at the same time. The next one gets the answer `503` with `Retry-After`,
+  which does not use the link up: the app can try the same link again.
+- Its secret is only in the `Authorization` header, never in the address. The database has only its hash.
+- Before the file is received, and again when it is saved, the server checks that the app is still connected, that it may
+  still write in drawers, and that you still see the item. Disconnecting the app also stops its links.
+- The file must have exactly the size that was declared. The [limits](#limits) are the same as in the web app.
+- A user can have at most 20 links that are not used and have not expired.
+
+The app must be able to reach the address of your server from where its commands run.
 
 ## Limits
 

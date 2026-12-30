@@ -10,7 +10,7 @@ use mydrawers::{
     config::{S3Config, StorageConfig},
     drawers::{
         FileError,
-        files::{self, NewFile},
+        files::{self, NewFile, Via},
         items,
         model::{
             Actor, ItemFilter,
@@ -77,8 +77,8 @@ impl Shelf {
 
     pub async fn upload(&self, storage: &Storage, file: NewFile) -> &'static str {
         let (db, member) = (self.family.db(), &self.family.member);
-        let (session, drawer) = (self.session.as_deref(), &self.drawer);
-        outcome(files::upload(db, storage, member, session, drawer, &self.item, file).await)
+        let (via, drawer) = (Via::Browser(self.session.as_deref()), &self.drawer);
+        outcome(files::upload(db, storage, member, via, drawer, &self.item, file).await)
     }
 
     pub async fn upload_batch(&self, storage: &Storage, batch: Vec<NewFile>) -> &'static str {
@@ -100,11 +100,11 @@ impl Shelf {
     }
 }
 
-type Requests = Arc<Mutex<Vec<(Method, String)>>>;
+pub type Requests = Arc<Mutex<Vec<(Method, String)>>>;
 
 /// An S3 server that runs `sql` while it receives a file, and always answers with `status`. Also
 /// returns what it was asked.
-async fn server(family: &Family, sql: &'static str, status: StatusCode) -> (Storage, Requests) {
+pub async fn server(family: &Family, sql: &'static str, status: StatusCode) -> (Storage, Requests) {
     let requests = Requests::default();
     let (db, seen) = (family.db().clone(), requests.clone());
     let answer = async move |request: Request<Body>| {
@@ -335,16 +335,8 @@ async fn the_owner_of_the_drawer_has_the_quota_of_the_server() {
     // The member adds 7 bytes where the owner has only 6 left.
     let fill = "UPDATE drawer_files SET size_bytes = 3221225472 - 6";
     shelf.family.app.execute(fill).await;
-    let (session, drawer) = (shelf.session.as_deref(), &shelf.drawer);
-    let refused = files::upload(
-        db,
-        &storage,
-        member,
-        session,
-        drawer,
-        &shelf.item,
-        file("x"),
-    );
+    let (via, drawer) = (Via::Browser(shelf.session.as_deref()), &shelf.drawer);
+    let refused = files::upload(db, &storage, member, via, drawer, &shelf.item, file("x"));
     assert_eq!(
         refused.await.unwrap_err().to_string(),
         "The files in all drawers of a user can have at most 3 GB together, with those in the \

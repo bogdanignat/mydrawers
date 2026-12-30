@@ -44,8 +44,8 @@ pub enum Error {
     Internal(#[from] anyhow::Error),
 }
 
-/// Why the content of a file cannot be saved or read. Not in `Error`, because the AI apps never send
-/// or receive it.
+/// Why the content of a file cannot be saved or read. Not in `Error`, because it never goes through the
+/// tools of the AI apps.
 #[derive(Debug, thiserror::Error)]
 pub enum FileError {
     /// There is none, or it does not answer as it should.

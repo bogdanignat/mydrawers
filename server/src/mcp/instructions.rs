@@ -59,8 +59,10 @@ Never write HTML or styles: choose in `view_spec` a layout, a color (any `#rrggb
 that the items have. \
 `shelf` is for books and other things with covers, `gallery` for pictures, `table` for comparing \
 values in columns, `list` for anything simple.\n\
-Files (pictures, PDFs, EPUBs) are uploaded by the user on the web page at `web_url`: give him the \
-link, and never try to send the bytes of a file through these tools.\n\
+To add a file (picture, PDF, EPUB) to an item, get a link with drawer_files_upload_link and send the \
+file to it, if you can run a command or send an HTTP request; then confirm with drawer_items_read. \
+Otherwise give the user the `web_url` of the item, where he can upload the file himself. \
+Never try to send the bytes of a file through these tools.\n\
 Drawers are private unless they are shared, with every user of this server (`shared`) or only with \
 the members chosen in `member_ids`, whose ids are in drawer_people_list. They can then see the drawer \
 and change its items, so share it only when the user explicitly asks for it, and only with whom he \

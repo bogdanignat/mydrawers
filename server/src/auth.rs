@@ -3,6 +3,7 @@ pub mod bearer;
 pub mod bootstrap;
 pub mod client_ip;
 pub mod cookie;
+pub mod credential;
 pub mod csrf;
 pub mod extract;
 pub mod google;

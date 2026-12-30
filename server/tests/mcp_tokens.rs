@@ -3,6 +3,7 @@ mod common;
 use common::{EMAIL, TestApp};
 use mydrawers::{
     auth::{
+        credential::Credential,
         mcp_token::{authenticate, create, create_in_session, list},
         scopes::{Access, Scopes},
         session,
@@ -29,11 +30,12 @@ async fn new_token_identifies_its_user_and_is_stored_only_as_a_hash() {
     assert_eq!(token.len(), "mdr_".len() + 43);
 
     let accepted = authenticate(&app.state.db, &token).await.unwrap();
-    let (user, scopes, name) = accepted.unwrap();
-    assert_eq!(name, "Laptop");
-    assert_eq!(user.email, EMAIL);
-    assert!(scopes.allows(Module::Notes, Access::Read));
-    assert!(!scopes.allows(Module::Notes, Access::Write));
+    let accepted = accepted.unwrap();
+    assert_eq!(accepted.label, "Laptop");
+    assert_eq!(accepted.user.email, EMAIL);
+    assert!(accepted.scopes.allows(Module::Notes, Access::Read));
+    assert!(!accepted.scopes.allows(Module::Notes, Access::Write));
+    assert!(matches!(accepted.credential, Credential::Token(of) if of == id));
 
     let tokens = list(&app.state.db, &app.user_id).await.unwrap();
     assert_eq!(tokens.len(), 1);

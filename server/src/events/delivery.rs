@@ -62,7 +62,13 @@ async fn begin(
     let subscription = event_subscriptions::find_active(&mut *tx, id, now).await?;
     let message = match subscription {
         Some(subscription)
-            if access::may_receive(&mut *tx, &subscription.grant_id, now).await? =>
+            if access::may_receive(
+                &mut *tx,
+                &subscription.user_id,
+                &subscription.grant_id,
+                now,
+            )
+            .await? =>
         {
             let user_id = &subscription.user_id;
             let item = inbox::find_open(&mut *tx, user_id, now, &delivery.item_id).await?;

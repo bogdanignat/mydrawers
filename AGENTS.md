@@ -88,8 +88,9 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
   `may_use` for tools, by the `ToolAccess` declared in `mcp::tools::by_module`. `Module(m)` needs `read` on the
   module if the tool has `read_only_hint = true`, otherwise `write`. `AnyMember` (`memory`) needs any active token
   with access to at least one enabled module, even if only to read. `ServerAdmin` works on the whole server: only an
-  admin may use it, with `write` on all enabled modules. The only exception is `events::access`: webhooks are sent
-  without a token, so before each one it reads again what the connected app may do.
+  admin may use it, with `write` on all enabled modules. The only exceptions are for what an app does without its
+  token, so its rights are read again each time: `events::access` before each webhook, and `auth::credential`
+  for the files that it sends to `/uploads`.
 - What events send has only ids, kinds and times, never titles or names, and the log never has the secret or
   the full address of a webhook.
 - Scopes are `<module>:read` and `<module>:write` (`auth/scopes.rs`). `write` includes `read` only in the

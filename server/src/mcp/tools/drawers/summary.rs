@@ -90,7 +90,7 @@ pub struct ItemDetails {
     drawer_id: String,
     /// Empty if it has none.
     notes: String,
-    /// What the user added in the web app. Their content cannot be read from here.
+    /// Their content cannot be read from here.
     files: Vec<FileSummary>,
 }
 

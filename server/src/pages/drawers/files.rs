@@ -16,7 +16,7 @@ use crate::{
     auth::session,
     drawers::{
         FileError,
-        files::{self, NewFile},
+        files::{self, NewFile, Via},
         model::{Actor, DrawerFile},
     },
     error::AppError,
@@ -36,11 +36,11 @@ pub async fn add(
         let status = StatusCode::UNPROCESSABLE_ENTITY;
         return Err(AppError::Refused(status, "Choose one file.".to_owned()));
     };
-    let (db, session) = (
+    let (db, via) = (
         &state.db,
-        session::token_from_cookie(&state.config, &headers),
+        Via::Browser(session::token_from_cookie(&state.config, &headers)),
     );
-    files::upload(db, storage, &actor, session, &drawer_id, &item_id, file).await?;
+    files::upload(db, storage, &actor, via, &drawer_id, &item_id, file).await?;
     let drawer = address(&drawer_id);
     Ok(Redirect::to(&format!("{drawer}/items/{item_id}")))
 }

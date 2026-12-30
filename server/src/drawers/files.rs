@@ -1,6 +1,8 @@
 //! The files of items. What is known about them is in the database, their content in the storage.
 
+pub mod links;
 mod upload;
+mod via;
 
 use std::{collections::HashMap, time::Duration};
 
@@ -19,6 +21,7 @@ use crate::{
     storage::{self, Storage},
 };
 pub use upload::{NewFile, upload, upload_to_new_items};
+pub use via::Via;
 
 const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
 /// No upload takes so many seconds.

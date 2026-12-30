@@ -4,7 +4,7 @@ use anyhow::{Context, ensure};
 use rmcp::{ServiceExt, service::ServerInitializeError, transport::stdio_pipes};
 
 use super::{caller::CallerSource, server::Server};
-use crate::{auth::mcp_token, config::Config, db};
+use crate::{auth::mcp_token, config::Config, db, storage::Storage};
 
 /// Returns when the client closes stdin.
 pub async fn run(config: Config) -> anyhow::Result<()> {
@@ -21,11 +21,13 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         "the token in MYDRAWERS_TOKEN is not valid"
     );
     let callers = CallerSource::Token(token);
+    let storage = config.s3.map(Storage::s3).transpose()?;
     let server = Server::new(
         db.clone(),
         &config.public_url,
         &config.modules,
         callers,
+        storage,
         None,
     );
     match server.serve(stdio_pipes()).await {

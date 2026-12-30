@@ -9,6 +9,7 @@ mod files;
 mod members;
 mod tools;
 mod trash;
+mod uploads;
 mod values;
 mod values_tools;
 mod view_spec;
