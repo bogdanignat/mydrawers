@@ -4,7 +4,7 @@
     {% if let Some(file) = cover(item) %}
     {{ picture(file, "aspect-4/3 w-full border-b border-line") }}
     {% else %}
-    <div class="flex aspect-4/3 items-center justify-center border-b border-line bg-drawer-{{ crate::pages::drawers::accent(drawer) }} text-muted">{{ icons::icon("drawer", "size-12") }}</div>
+    {% call ui::front(crate::pages::drawers::front(drawer), "flex aspect-4/3 items-center justify-center border-b border-line") %}{{ icons::icon("drawer", "size-12") }}{% endcall %}
     {% endif %}
     <div class="space-y-1 p-4 text-sm break-words text-muted">
       <a class="text-base font-medium text-ink after:absolute after:inset-0" href="{{ crate::pages::drawers::item_address(item) }}">{{ item.content.title }}</a>

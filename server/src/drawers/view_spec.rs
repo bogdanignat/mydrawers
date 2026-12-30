@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 
-use super::{Error, Result, invalid, model::Fields};
+use super::{Error, Result, accent::Accent, invalid, model::Fields};
 use crate::actor::line;
 
 const MAX_FIELDS: usize = 12;
@@ -38,18 +38,6 @@ pub enum Layout {
     Table,
     List,
     Gallery,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Accent {
-    #[default]
-    Slate,
-    Amber,
-    Emerald,
-    Sky,
-    Rose,
-    Violet,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

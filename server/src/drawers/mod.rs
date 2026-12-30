@@ -1,6 +1,7 @@
 //! Drawers, their items and the files of these. Everything goes through `service`, `items` and
 //! `files`, which decide what the actor may see and do.
 
+pub mod accent;
 pub mod access;
 pub mod files;
 pub mod image_type;

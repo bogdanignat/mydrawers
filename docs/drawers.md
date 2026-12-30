@@ -31,7 +31,8 @@ The AI app chooses between what mydrawers can already show. It cannot send HTML 
 | `table` | Comparing values | One row for each item, with the chosen columns and the date |
 | `list` | Anything simple | Rows with the subtitle, the badge, the date and up to 3 other fields |
 
-- **Accent:** `slate` (the default), `amber`, `emerald`, `sky`, `rose` or `violet`.
+- **Accent:** `slate` (the default), `amber`, `emerald`, `sky`, `rose`, `violet`, or any color as `#rrggbb`, such as
+  `#c2410c`. The names have a light and a dark version; a color of your own is the same in both themes.
 - **Fields:** each one has a key, a label and a kind: `text`, `number`, `date` or `choice`, which allows only the
   values in its list.
 - **Subtitle, badge and columns** are keys of these fields. A table without chosen columns shows the first 4 fields.
