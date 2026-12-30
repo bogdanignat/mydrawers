@@ -34,7 +34,7 @@
         {% if member.disabled_at.is_some() %}
         {{ ui::post(format!("/family/members/{}/enable", member.user.id), "Reactivate") }}
         {% else %}
-        {{ ui::confirm(format!("/family/members/{}/disable", member.user.id), "Deactivate", "They are signed out everywhere and their AI apps are disconnected. If you reactivate them, they have to connect their apps again. Their notes are kept.", "Deactivate this member") }}
+        {{ ui::confirm(format!("/family/members/{}/disable", member.user.id), "Deactivate", "They are signed out everywhere and their AI apps are disconnected. If you reactivate them, they have to connect their apps again, and others have to share their private drawers with them again. Their notes are kept.", "Deactivate this member") }}
         {% endif %}
       </div>
       {% endif %}

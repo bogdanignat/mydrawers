@@ -78,7 +78,8 @@ What the AI can do:
 | `lists_share` | Share a list with **all** members, or make it private again. |
 | `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |
 | `drawers_list`, `drawers_read`, `drawer_items_list`, `drawer_items_read` | Find and read drawers and their items, with the names of the files and the newest comments. |
-| `drawers_create`, `drawers_update`, `drawer_items_create`, `drawer_items_update` | Make and change drawers and their items, and share a drawer with **all** members. |
+| `drawers_create`, `drawers_update`, `drawer_items_create`, `drawer_items_update` | Make and change drawers and their items, and share a drawer with **all** members or only with the ones you choose. |
+| `drawer_people_list` | See with whom a drawer can be shared. |
 | `drawer_files_add` | Add a file [attached in a chat with ChatGPT](docs/files.md#files-attached-in-chatgpt) to an item. |
 | `drawer_files_upload_link` | Get a link with which the app can add [a file](docs/files.md#files-from-an-ai-app) to an item. |
 | `drawers_trash`, `drawer_items_trash` | Move a drawer or an item to the trash. No tool can delete one forever. |

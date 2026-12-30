@@ -1,6 +1,6 @@
 # Your own drawers
 
-A drawer keeps a collection of similar things: books, medicines, warranties, what is in the boxes in the attic. You
+A drawer keeps a collection of similar things: books, warranties, plants, what is in the boxes in the attic. You
 tell your AI app what you want to keep, and it makes the drawer with the right fields. On the Dashboard of the web
 app, each drawer is a card next to **Notes**, **To-dos** and **Lists**.
 

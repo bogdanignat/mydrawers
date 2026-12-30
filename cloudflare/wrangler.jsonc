@@ -20,7 +20,9 @@
     // and MYDRAWERS_S3_SECRET_ACCESS_KEY: the app does not start with only a part of them.
     // "MYDRAWERS_S3_ENDPOINT": "https://<ACCOUNT_ID>.r2.cloudflarestorage.com",
     // "MYDRAWERS_S3_BUCKET": "mydrawers-files",
-    // "MYDRAWERS_S3_REGION": "auto"
+    // "MYDRAWERS_S3_REGION": "auto",
+    // How many GB the files in the drawers of a user may take. Without it, 2.
+    // "MYDRAWERS_FILES_QUOTA_GB": "5"
   },
   // Set with `wrangler secret put`. The optional ones are listed in src/environment.ts.
   "secrets": {
