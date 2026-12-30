@@ -43,7 +43,7 @@ struct DrawerPage {
     has_more: bool,
     /// Why the search was refused.
     error: Option<String>,
-    can_delete: bool,
+    can_trash: bool,
 }
 
 /// What the layouts show of an item. Always starts from the fields that the drawer has now, because
@@ -141,7 +141,7 @@ pub async fn show(
     shell.custom_drawer = Some((address(&id), drawer.name.clone()));
     let page = render(&DrawerPage {
         shell,
-        can_delete: access::check(&actor, &drawer, Operation::Delete).is_ok(),
+        can_trash: access::check(&actor, &drawer, Operation::Trash).is_ok(),
         drawer,
         query: filter.query,
         items,

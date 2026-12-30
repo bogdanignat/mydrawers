@@ -9,6 +9,7 @@ mod items_change;
 mod items_find;
 mod people;
 mod summary;
+mod trash;
 
 use rmcp::{
     handler::server::tool::ToolRouter,
@@ -30,13 +31,21 @@ pub fn tools() -> ToolRouter<Server> {
         + Server::drawer_people_tools()
         + Server::drawer_item_find_tools()
         + Server::drawer_item_change_tools()
+        + Server::drawer_trash_tools()
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DrawerId {
+    /// Id from drawers_list or, to restore it, from drawers_trash_list.
+    drawer_id: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ItemId {
     drawer_id: String,
-    /// Id from drawer_items_list.
+    /// Id from drawer_items_list or, to restore it, from drawers_trash_list.
     item_id: String,
 }
 

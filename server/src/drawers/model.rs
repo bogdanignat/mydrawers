@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use super::view_spec::ViewSpec;
+use crate::notes::cursor::Cursor;
 pub use crate::{
     actor::{Actor, RecordedActor, Visibility},
     repo::members::Person,
@@ -103,6 +104,33 @@ pub struct ItemFilter {
     /// Only the items due before this day.
     pub due_before: Option<String>,
     pub limit: Option<u32>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct TrashedDrawer {
+    pub id: String,
+    pub name: String,
+    pub trashed_at: i64,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct TrashedItem {
+    pub id: String,
+    pub title: String,
+    pub drawer_id: String,
+    pub drawer_name: String,
+    pub trashed_at: i64,
+}
+
+/// What a user has in the trash. The items of the drawers that are there come back with them, so they
+/// are not listed.
+#[derive(Debug)]
+pub struct Trash {
+    /// All of them, but only on the first page.
+    pub drawers: Vec<TrashedDrawer>,
+    pub items: Vec<TrashedItem>,
+    /// Where the next page of items starts.
+    pub next: Option<Cursor>,
 }
 
 /// The types of images that every browser shows and that cannot have scripts.

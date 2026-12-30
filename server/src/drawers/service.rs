@@ -1,4 +1,4 @@
-//! Creating, reading, changing and deleting drawers. Every change raises the drawer's version.
+//! Creating, reading and changing drawers. Every change raises the drawer's version.
 
 use sqlx::{SqliteConnection, SqlitePool};
 
@@ -89,16 +89,6 @@ pub async fn update(
     Ok(version)
 }
 
-/// For good, with all its items: there is no trash and no history.
-pub async fn delete(db: &SqlitePool, actor: &Actor, id: &str) -> Result<()> {
-    let (mut tx, actor) = begin_write(db, actor).await?;
-    let drawer = access::find_drawer(&mut *tx, &actor, id).await?;
-    access::check(&actor, &drawer, Operation::Delete)?;
-    drawers::delete(&mut *tx, id).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
 fn valid_name(raw: &str) -> Result<String> {
     line(raw, 60).ok_or_else(|| {
         invalid("The drawer name must have between 1 and 60 characters, on one line.")
@@ -110,7 +100,8 @@ async fn check_limit(tx: &mut SqliteConnection, owner_id: &str) -> Result<()> {
     match drawers::count(tx, owner_id).await? {
         ..=MAX_DRAWERS_PER_OWNER => Ok(()),
         _ => Err(invalid(
-            "A user can have at most 50 drawers. Delete one that is no longer needed.",
+            "A user can have at most 50 drawers, with those in the trash. Only he can delete those \
+             forever, in the web app.",
         )),
     }
 }

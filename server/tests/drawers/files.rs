@@ -16,7 +16,7 @@ use mydrawers::{
             Actor, ItemFilter,
             Visibility::{Private, Shared},
         },
-        service,
+        trash,
     },
     secret::Secret,
     storage::Storage,
@@ -204,6 +204,8 @@ async fn what_changes_while_the_file_is_stored_is_respected() {
         (take_out, "not found"),
         ("DELETE FROM drawer_items", "not found"),
         ("DELETE FROM drawers", "not found"),
+        ("UPDATE drawer_items SET trashed_at = 1", "not found"),
+        ("UPDATE drawers SET trashed_at = 1", "not found"),
     ] {
         for in_batch in [false, true] {
             let shelf = Shelf::new().await;
@@ -218,11 +220,12 @@ async fn what_changes_while_the_file_is_stored_is_respected() {
                 false => shelf.upload(&storage, file("x")).await,
             };
             assert_eq!(refused, reason, "{sql}");
-            // The batch stops at its first file and leaves no empty item.
+            // The batch stops at its first file and leaves no empty item, except in the trash.
             let [files, ready, _] = shelf.known().await;
             assert_eq!((files, ready), (1, 0), "{sql}");
             let new = app.number("SELECT COUNT(*) FROM drawer_items WHERE title != 'Ion'");
-            assert_eq!(new.await, 0, "{sql}");
+            let in_trash = in_batch && sql.contains("trashed_at");
+            assert_eq!(new.await, i64::from(in_trash), "{sql}");
             // Another request must not sweep it while it could still be on its way.
             let swept = files::sweep(shelf.family.db(), &Storage::in_memory()).await;
             assert_eq!(swept, 0, "{sql}");
@@ -268,7 +271,8 @@ async fn files_that_the_storage_refuses_to_delete_stay_for_later() {
     shelf.drawer = drawer(&shelf.family, owner, Shared).await.id;
     let batch = vec![file("Emma.epub"), file("Persuasion.epub")];
     assert_eq!(shelf.upload_batch(&storage, batch).await, "ok");
-    service::delete(db, owner, &shelf.drawer).await.unwrap();
+    trash::put_drawer(db, owner, &shelf.drawer).await.unwrap();
+    trash::purge_drawer(db, owner, &shelf.drawer).await.unwrap();
     assert_eq!(shelf.known().await, [3, 3, 1]);
 
     let (broken, requests) = server(&shelf.family, "SELECT 1", BROKEN).await;
@@ -343,10 +347,15 @@ async fn the_owner_of_the_drawer_has_the_quota_of_the_server() {
     );
     assert_eq!(
         refused.await.unwrap_err().to_string(),
-        "The files in all drawers of a user can have at most 3 GB together."
+        "The files in all drawers of a user can have at most 3 GB together, with those in the \
+         trash."
     );
     let batch = || vec![file("x")];
+    let app = &shelf.family.app;
+    app.execute("UPDATE drawer_items SET trashed_at = 1").await;
     assert_eq!(shelf.upload_batch(&storage, batch()).await, "invalid");
+    app.execute("UPDATE drawer_items SET trashed_at = NULL")
+        .await;
 
     let fill = "UPDATE drawer_files SET size_bytes = 3221225472 - 14";
     shelf.family.app.execute(fill).await;

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use mydrawers::{
     config::Module,
+    drawers::trash as drawer_trash,
     notes::{model::Visibility, trash},
     tasks::{
         lists,
@@ -89,16 +90,25 @@ async fn drawers_of_the_family_have_their_accent_and_count() {
     for title in ["Ion", "Emma"] {
         add(family, owner, &shared.id, titled(title)).await;
     }
+    let db = family.db();
+    let trashed = add(family, owner, &shared.id, titled("Persuasion")).await;
+    drawer_trash::put_item(db, owner, &trashed.id)
+        .await
+        .unwrap();
+    let gone = new_drawer(family, owner, Visibility::Shared, spec("list", "amber")).await;
+    drawer_trash::put_drawer(db, owner, &gone.id).await.unwrap();
     let [shared, private] = [shared, private].map(|drawer| format!("/drawers/{}", drawer.id));
 
     let page = site.page("/", &site.owner).await;
     assert_eq!(count(&page, &shared).as_deref(), Some("2"));
     assert_eq!(count(&page, &private).as_deref(), Some("0"));
     assert!(page.contains("bg-drawer-rose") && page.contains("bg-drawer-sky"));
+    assert!(!page.contains(&gone.id));
     for cookie in [&site.member, &site.admin] {
         let page = site.page("/", cookie).await;
         assert_eq!(count(&page, &shared).as_deref(), Some("2"));
         assert!(!page.contains(&private) && !page.contains("bg-drawer-sky"));
+        assert!(!page.contains(&gone.id));
     }
 }
 

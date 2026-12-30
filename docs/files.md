@@ -10,7 +10,9 @@ Without a storage for them, drawers work the same, only without uploads and down
 - Files are added and downloaded **only in the web app**: with **Add files** in a drawer, where each file becomes an
   item, or with **Upload** on the page of an item.
 - An AI app sees only the name and the size of a file, and a link that works in a browser where you are signed in. It
-  cannot read what is in the file, upload one, or delete one alone. Deleting an item or a drawer also deletes its files.
+  cannot read what is in the file, upload one, or delete one.
+- The files of an item or a drawer in the [trash](drawers.md#trash) cannot be seen or downloaded, but stay in the bucket
+  until its owner deletes it forever.
 - Whoever sees a drawer can also download, add and delete its files.
 - A deleted file cannot be brought back. If the bucket does not answer at that moment, its content is deleted later.
 
@@ -54,9 +56,9 @@ not use the bucket of [Litestream](litestream.md), and do not give the same buck
 
 - 25 MB for a file.
 - 10 files for an item.
-- 2 GB for all the files in the drawers of a user, also those that others added to his shared drawers. To change it
-  for all users, set `MYDRAWERS_FILES_QUOTA_GB` to a whole number from 1 to 1000. With a lower limit, the files already
-  added stay.
+- 2 GB for all the files in the drawers of a user, also those in the trash and those that others added to his shared
+  drawers. To change it for all users, set `MYDRAWERS_FILES_QUOTA_GB` to a whole number from 1 to 1000. With a lower
+  limit, the files already added stay.
 - 20 files and 50 MB at once with **Add files**. If one of them is refused, those before it stay.
 
 If a proxy in front of the app limits the size of requests, allow 55 MB. A single file has to arrive within 2 minutes,

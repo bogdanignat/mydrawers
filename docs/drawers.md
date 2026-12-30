@@ -8,14 +8,15 @@ These are not the drawers inside **Notes**, which are folders of notes.
 
 ## How it works
 
-- **Made and changed from the AI chat.** In the web app you see a drawer, search it, add [files](files.md) and delete
-  things. Everything else is done by your AI app.
+- **Made and changed from the AI chat.** In the web app you see a drawer, search it, add and delete [files](files.md),
+  move things to the [trash](#trash), restore them or delete them forever. Everything else is done by your AI app.
 - **Every item has a title, notes and a date**, of which only the title is required. The other fields are chosen for
   each drawer.
 - **The date is only shown.** A drawer can call it `Expires` or `Return by`, and the AI app can find what is due before
   a day. It does not remind you: for that, ask for a task with a reminder.
 - **No silent overwriting.** An app that has read an old version of a drawer or an item cannot overwrite the new one.
-- **Deleting is final.** There is no trash and no history. Only a [backup](backup.md) can bring something back.
+- **Deleting starts in the trash.** An AI app can only move things there and restore them; see [Trash](#trash). There is
+  no history of changes: only a [backup](backup.md) has the old values.
 
 An app needs access to the module `drawers`. The apps and tokens that you had before it was enabled do not get this
 access by themselves: disconnect the app in **Connect AI** and connect it again, or create a new token.
@@ -44,10 +45,11 @@ The AI app chooses between what mydrawers can already show. It cannot send HTML 
 | | `shared` | `private` |
 | --- | --- | --- |
 | See the drawer, its items and their files | Everyone on your server | Its owner and the members he has chosen |
-| Add, change and delete items and files | Everyone on your server | Its owner and the members he has chosen |
+| Add and change items, move them to the trash, add and delete files | Everyone on your server | Its owner and the members he has chosen |
 | Rename it, change its layout or fields | Only its owner | Only its owner |
 | Change who sees it | Its owner or an admin can make it `private` | Only its owner can choose members or make it `shared` |
-| Delete it | Its owner or an admin | Only its owner |
+| Move it to the trash | Its owner or an admin | Only its owner |
+| See its trash, restore, delete forever | Only its owner | Only its owner |
 
 A new drawer is private unless you ask for a shared one. Sharing also shows the items that are already in it.
 
@@ -57,6 +59,22 @@ only the rights of a member there. The page of the drawer shows with whom it is 
 - Making the drawer `shared` forgets the chosen members. If it becomes `private` again, only its owner sees it, until
   he chooses again.
 - A member who is deactivated loses the drawers that others chose to share with him, also after he is activated again.
+
+## Trash
+
+**Move to trash** is on the page of a drawer and of an item. Your trash has only what is from **your own** drawers,
+whoever moved it there. Nobody else sees it, not even an admin.
+
+- Open it with **Trash of your drawers** on the Dashboard, or ask your AI app what is in it.
+- **Restore** brings back an item with its files, or a drawer with its items. The items that were already in the trash
+  stay there.
+- **A restored drawer is private**, without the members you had chosen, so that it is not shared again by mistake.
+- While a drawer is in the trash, its items cannot be restored or deleted one by one.
+- **Delete forever** is only in the web app, and only for what is already in the trash. It also deletes the files, and
+  only a [backup](backup.md) can bring them back.
+- The trash is never emptied by itself, and what is in it still counts for the limits.
+
+A single file does not go to the trash: **Delete file** on the page of an item is final.
 
 ## Example: digital books
 
@@ -94,16 +112,17 @@ Then add the books themselves, if your server has a [storage for files](files.md
 | `drawers_list`, `drawers_read` | Find a drawer, its fields and its layout. |
 | `drawer_people_list` | Find the members with whom a drawer can be shared. |
 | `drawers_create`, `drawers_update` | Make a drawer, rename it, change its fields or layout, share it. |
-| `drawers_delete` | Delete a drawer **for good**, with its items and their files. |
+| `drawers_trash`, `drawers_restore` | Move a drawer to the trash, or bring back one of your own, as a private one. |
+| `drawers_trash_list` | See what is in the trash of your own drawers. |
 | `drawer_items_list`, `drawer_items_read` | Search the items, also by date, and read one with its notes and the names of its files. |
 | `drawer_items_create`, `drawer_items_update` | Add up to 50 items at once, all or none, and change one. |
-| `drawer_items_delete` | Delete an item **for good**, with its files. |
+| `drawer_items_trash`, `drawer_items_restore` | Move an item to the trash, with its files, or bring back one from your own drawers. |
 
-The tools that only find and read need `drawers:read`, the others `drawers:write`.
+No tool deletes a drawer or an item forever. The tools that only find and read need `drawers:read`, the others `drawers:write`.
 
 ## Limits
 
-- 50 drawers for each user and 1000 items in each drawer.
+- 50 drawers for each user and 1000 items in each drawer, with those in the trash.
 - 12 fields in a drawer, 10 values in a `choice` and 6 columns in a table.
 - 200 characters for a title, 2000 for the notes and 300 for the value of a field.
 - The page of a drawer shows the 100 most recently changed items; search to find the others.

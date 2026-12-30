@@ -132,7 +132,7 @@ pub async fn sweep_all(db: &SqlitePool, storage: Option<&Storage>) {
 }
 
 /// `sweep_all` for a request, which must not wait long for a slow storage. Call it after deleting items
-/// or drawers, whose files are still in the storage. What is left stays for the next sweep.
+/// or drawers for good, whose files are still in the storage. What is left stays for the next sweep.
 pub async fn sweep_briefly(db: &SqlitePool, storage: Option<&Storage>) {
     if timeout(BRIEF_SWEEP, sweep_all(db, storage)).await.is_err() {
         tracing::warn!("the storage is slow, the other files are deleted later");

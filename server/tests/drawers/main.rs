@@ -8,6 +8,7 @@ mod changes;
 mod files;
 mod members;
 mod tools;
+mod trash;
 mod view_spec;
 
 use common::{
@@ -42,11 +43,12 @@ fn refusal(error: Error) -> &'static str {
 async fn state(family: &Family) -> String {
     let sql = "SELECT coalesce(group_concat(line, char(10) ORDER BY line), '') FROM (
             SELECT concat_ws('|', id, owner_id, name, visibility, view_spec, version,
-                last_actor_type, last_actor_id, last_actor_label, created_at, updated_at) AS line
+                last_actor_type, last_actor_id, last_actor_label, created_at, updated_at,
+                trashed_at) AS line
             FROM drawers
             UNION ALL
             SELECT concat_ws('|', id, drawer_id, title, notes, fields, due_on, search_key, version,
-                last_actor_type, last_actor_id, last_actor_label, created_at, updated_at)
+                last_actor_type, last_actor_id, last_actor_label, created_at, updated_at, trashed_at)
             FROM drawer_items
             UNION ALL
             SELECT concat_ws('|', drawer_id, user_id) FROM drawer_members)";

@@ -40,7 +40,8 @@ the first admin. Then invite your family from **Family**; there is no open regis
 To choose the first account in advance, or to change anything else, copy `.env.example` to `.env`. Every
 setting is explained there. `MYDRAWERS_MODULES` chooses the modules, `notes`, `tasks` and `drawers`; all are on by
 default. The web pages **To-dos** and **Lists** (checklists) show the tasks and mark them as done, and those of drawers
-show the items, delete them and add files. Everything else about them is changed from the AI chat.
+show the items, add and delete files, move items and drawers to the trash, restore them and delete them forever.
+Everything else about them is changed from the AI chat.
 
 ## Connect your AI
 
@@ -78,7 +79,8 @@ What the AI can do:
 | `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |
 | `drawers_list`, `drawers_read`, `drawer_items_list`, `drawer_items_read` | Find and read drawers and their items, with the names of the files. |
 | `drawers_create`, `drawers_update`, `drawer_items_create`, `drawer_items_update` | Make and change drawers and their items, and share a drawer with **all** members. |
-| `drawers_delete`, `drawer_items_delete` | Delete a drawer or an item **for good**, with its files: there is no trash. |
+| `drawers_trash`, `drawer_items_trash` | Move a drawer or an item to the trash. No tool can delete one forever. |
+| `drawers_trash_list`, `drawers_restore`, `drawer_items_restore` | See what is in the trash of your own drawers and bring it back. |
 | `memory_list` | Find your own memories and the shared ones of the family. |
 | `memory_save`, `memory_update` | Save a short fact, private or shared with **all** members, or change it. |
 | `memory_delete` | Delete a memory **for good**: there is no trash. Only an admin can delete a shared one. |

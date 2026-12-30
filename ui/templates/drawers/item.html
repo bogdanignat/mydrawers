@@ -54,5 +54,5 @@
     {% endif %}
   </section>
 </article>
-{{ ui::confirm(format!("/drawers/{}/items/{}/delete", self.item.drawer_id, self.item.id), "Delete", "It cannot be brought back.", "Delete this forever") }}
+{{ ui::post(format!("/drawers/{}/items/{}/trash", self.item.drawer_id, self.item.id), "Move to trash") }}
 {% endblock %}

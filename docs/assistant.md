@@ -15,8 +15,8 @@ When the app connects, you choose for notes, for tasks and for drawers: no acces
 - **Read only** for tasks is enough to be told what is new and what you have to do today.
 - **Read and write** for tasks is needed to add and complete tasks, and to confirm what you were told. Without it,
   the app cannot confirm anything, so it tells you the same things again at the next check.
-- **Read and write** for drawers is needed to make drawers and to add things to them. It also allows deleting them, and
-  there is no trash.
+- **Read and write** for drawers is needed to make drawers and to add things to them. It also allows moving them to the
+  trash, but not deleting them forever: only you can do that, in the web app.
 
 To change this later, disconnect the app and connect it again. Do the same with an app that you connected before your
 server had drawers: it does not get access to them by itself.

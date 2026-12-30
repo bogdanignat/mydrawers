@@ -6,10 +6,13 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::summary::{Deleted, DrawerSummary, schema};
+use super::{
+    DrawerId,
+    summary::{DrawerSummary, schema},
+};
 use crate::{
     drawers::{
-        Error, files,
+        Error,
         model::{DrawerUpdate, ViewSpec},
         service,
     },
@@ -23,13 +26,6 @@ use crate::{
 #[derive(Serialize, JsonSchema)]
 struct Drawers {
     drawers: Vec<DrawerSummary>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct DrawerId {
-    /// Id from drawers_list.
-    drawer_id: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -173,27 +169,5 @@ impl Server {
         let (id, version) = (input.drawer_id, input.expected_version);
         let version = service::update(&self.db, &caller.actor, &id, version, update).await?;
         Ok(Json(Updated { id, version }))
-    }
-
-    /// Delete a drawer for good, with all its items and their files: there is no trash. Only when
-    /// the user explicitly asks for it.
-    #[tool(
-        title = "Delete a drawer",
-        annotations(
-            read_only_hint = false,
-            destructive_hint = true,
-            idempotent_hint = false,
-            open_world_hint = false
-        )
-    )]
-    async fn drawers_delete(
-        &self,
-        Extension(caller): Extension<Caller>,
-        Parameters(input): Parameters<DrawerId>,
-    ) -> Result<Json<Deleted>, Failure> {
-        let id = input.drawer_id;
-        service::delete(&self.db, &caller.actor, &id).await?;
-        files::sweep_briefly(&self.db, self.storage.as_ref()).await;
-        Ok(Json(Deleted { id, deleted: true }))
     }
 }

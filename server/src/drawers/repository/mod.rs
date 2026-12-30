@@ -5,13 +5,17 @@ pub mod drawers;
 pub mod files;
 pub mod items;
 pub mod members;
+pub mod trash;
 
-/// What a user can see: his own drawers, the shared ones and those shared with him, with all their items.
+/// What a user can see: his own drawers, the shared ones and those shared with him, without those in the
+/// trash. An item can also be in the trash by itself, so a query about items checks that too.
 macro_rules! visible {
     () => {
-        "(drawers.owner_id = ?1 OR drawers.visibility = 'shared'
-          OR EXISTS (SELECT 1 FROM drawer_members
-                     WHERE drawer_members.drawer_id = drawers.id AND drawer_members.user_id = ?1))"
+        "(drawers.trashed_at IS NULL
+          AND (drawers.owner_id = ?1 OR drawers.visibility = 'shared'
+               OR EXISTS (SELECT 1 FROM drawer_members
+                          WHERE drawer_members.drawer_id = drawers.id
+                            AND drawer_members.user_id = ?1)))"
     };
 }
 

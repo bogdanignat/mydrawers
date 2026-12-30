@@ -1,5 +1,4 @@
-//! Adding, finding, changing and deleting the items of a drawer. Every change raises the item's
-//! version.
+//! Adding, finding and changing the items of a drawer. Every change raises the item's version.
 
 use std::collections::HashMap;
 
@@ -103,15 +102,6 @@ pub async fn update(
     Ok(updated)
 }
 
-/// For good: there is no trash and no history.
-pub async fn delete(db: &SqlitePool, actor: &Actor, id: &str) -> Result<()> {
-    let (mut tx, actor) = begin_write(db, actor).await?;
-    access::find_item(&mut *tx, &actor, id).await?;
-    items::delete(&mut *tx, id).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
 const BAD_DATE: &str = "A date must be a real day, as YYYY-MM-DD.";
 
 /// `old` with the changes, validated.
@@ -153,6 +143,9 @@ fn words(query: &str) -> Result<Vec<String>> {
 async fn check_limit(tx: &mut SqliteConnection, drawer_id: &str) -> Result<()> {
     match items::count(tx, drawer_id).await? {
         ..=MAX_ITEMS_PER_DRAWER => Ok(()),
-        _ => Err(invalid("A drawer can have at most 1000 items.")),
+        _ => Err(invalid(
+            "A drawer can have at most 1000 items, with those in the trash. Only the owner of the \
+             drawer can delete those forever, in the web app.",
+        )),
     }
 }

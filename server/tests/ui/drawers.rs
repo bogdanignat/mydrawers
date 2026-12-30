@@ -23,6 +23,7 @@ use crate::{
     site::Site,
 };
 
+const TRASH: &str = "/drawers/trash";
 const LAYOUTS: [&str; 4] = ["shelf", "table", "list", "gallery"];
 pub const UNKNOWN: &str = "0193f5a0-7c1e-7b52-8a4e-3f2d1c0b9a87";
 
@@ -70,17 +71,22 @@ fn pages(drawer_id: &str, item_id: &str) -> [String; 2] {
     [drawer, item]
 }
 
-/// The forms that delete them.
+/// The forms that move them to the trash.
 fn forms(drawer_id: &str, item_id: &str) -> [String; 2] {
-    pages(drawer_id, item_id).map(|page| format!("{page}/delete"))
+    pages(drawer_id, item_id).map(|page| format!("{page}/trash"))
 }
 
-/// How many drawers and items there are.
+/// How many drawers and items there are outside the trash.
 async fn stored(site: &Site) -> [i64; 2] {
     let app = &site.family.app;
     [
-        app.number("SELECT COUNT(*) FROM drawers").await,
-        app.number("SELECT COUNT(*) FROM drawer_items").await,
+        app.number("SELECT COUNT(*) FROM drawers WHERE trashed_at IS NULL")
+            .await,
+        app.number(
+            "SELECT COUNT(*) FROM drawer_items JOIN drawers ON drawers.id = drawer_id
+             WHERE drawers.trashed_at IS NULL AND drawer_items.trashed_at IS NULL",
+        )
+        .await,
     ]
 }
 
@@ -313,8 +319,8 @@ async fn only_the_chosen_members_see_a_private_drawer() {
         let shown = site.page(&page, cookie).await;
         assert!(shown.contains(by) && shown.contains(">with Ion, Maria<"));
         assert!(!shown.contains(">Private<"));
-        let can_delete = shown.contains(&format!("action=\"{form}\""));
-        assert_eq!(can_delete, cookie == &site.owner);
+        let can_trash = shown.contains(&format!("action=\"{form}\""));
+        assert_eq!(can_trash, cookie == &site.owner);
     }
     let refused = site.post(&form, &site.admin, &[]).await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
@@ -349,22 +355,22 @@ async fn an_item_exists_only_in_its_own_drawer() {
 }
 
 #[tokio::test]
-async fn a_member_deletes_items_but_not_the_drawers_of_others() {
+async fn a_member_moves_items_to_the_trash_but_not_the_drawers_of_others() {
     let site = Site::new().await;
     let (drawer, item) = books(&site, Shared, "shelf").await;
     let [page, item_page] = pages(&drawer.id, &item.id);
-    let [delete_drawer, delete_item] = forms(&drawer.id, &item.id);
-    let action = format!("action=\"{delete_drawer}\"");
+    let [trash_drawer, trash_item] = forms(&drawer.id, &item.id);
+    let action = format!("action=\"{trash_drawer}\"");
 
     let shown = site.page(&page, &site.member).await;
-    assert!(!shown.contains(&action) && !shown.contains("Delete drawer"));
-    let refused = site.post(&delete_drawer, &site.member, &[]).await;
+    assert!(!shown.contains(&action) && !shown.contains("Move to trash"));
+    let refused = site.post(&trash_drawer, &site.member, &[]).await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
     assert_eq!(stored(&site).await, [1, 1]);
 
     let shown = site.page(&item_page, &site.member).await;
-    assert!(shown.contains(&format!("action=\"{delete_item}\"")));
-    let target = site.submit(&delete_item, &site.member, &[]).await;
+    assert!(shown.contains(&format!("action=\"{trash_item}\"")));
+    let target = site.submit(&trash_item, &site.member, &[]).await;
     assert_eq!(target, page);
     assert_eq!(stored(&site).await, [1, 0]);
 
@@ -383,11 +389,102 @@ async fn a_member_deletes_items_but_not_the_drawers_of_others() {
 }
 
 #[tokio::test]
-async fn nothing_is_deleted_without_a_valid_session() {
+async fn only_the_owner_restores_and_deletes_from_the_trash() {
+    let site = Site::new().await;
+    let (drawer, item) = books(&site, Shared, "shelf").await;
+    let paths = pages(&drawer.id, &item.id);
+    let [page, item_page] = &paths;
+    let dashboard = site.page("/", &site.owner).await;
+    assert!(dashboard.contains(&format!("href=\"{TRASH}\"")));
+
+    // Only from the trash.
+    for path in &paths {
+        let delete = format!("{path}/delete");
+        let refused = site.post(&delete, &site.owner, &[]).await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert_eq!(stored(&site).await, [1, 1]);
+
+    // The item is moved by a member, the drawer by an admin.
+    for (path, cookie, title, back) in [
+        (item_page, &site.member, ">Ion<", "changed by Ana"),
+        (page, &site.admin, ">Books<", ">Private<"),
+    ] {
+        site.submit(&format!("{path}/trash"), cookie, &[]).await;
+        let (restore, delete) = (format!("{path}/restore"), format!("{path}/delete"));
+        for cookie in [&site.member, &site.admin] {
+            let shown = site.page(TRASH, cookie).await;
+            assert!(shown.contains("The trash is empty."), "{path}");
+            for form in [&restore, &delete] {
+                let refused = site.post(form, cookie, &[]).await;
+                assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{form}");
+            }
+        }
+        let shown = site.page(TRASH, &site.owner).await;
+        assert!(shown.contains(title), "{path}");
+        for form in [&restore, &delete] {
+            assert!(shown.contains(&format!("action=\"{form}\"")), "{form}");
+        }
+        assert_eq!(site.submit(&restore, &site.owner, &[]).await, *path);
+        assert!(site.page(path, &site.owner).await.contains(back), "{path}");
+    }
+
+    for path in [item_page, page] {
+        site.submit(&format!("{path}/trash"), &site.owner, &[])
+            .await;
+        let delete = format!("{path}/delete");
+        assert_eq!(site.submit(&delete, &site.owner, &[]).await, TRASH);
+    }
+    let left = "SELECT (SELECT COUNT(*) FROM drawers) + (SELECT COUNT(*) FROM drawer_items)";
+    assert_eq!(site.family.app.number(left).await, 0);
+}
+
+#[tokio::test]
+async fn the_oldest_items_in_the_trash_are_on_the_next_page() {
+    let site = Site::new().await;
+    let (family, owner) = (&site.family, &site.family.owner);
+    let drawer = new_drawer(family, owner, Private, spec("list", "slate")).await;
+    let oldest = add(family, owner, &drawer.id, titled("Emma")).await;
+    for _ in 0..2 {
+        let new = (0..50).map(|_| titled("Ion")).collect();
+        let created = items::create(family.db(), owner, &drawer.id, new).await;
+        created.unwrap();
+    }
+    let trash_items = "UPDATE drawer_items SET trashed_at = 1 + (title = 'Ion')";
+    family.app.execute(trash_items).await;
+
+    let first = site.page(TRASH, &site.owner).await;
+    assert_eq!(first.matches(">Ion<").count(), 100);
+    assert!(!first.contains(">Emma<") && !first.contains("Newest items"));
+    let older = first.split(&format!("href=\"{TRASH}?cursor=")).nth(1);
+    let older = older.unwrap().split('"').next().unwrap();
+    let older = format!("{TRASH}?cursor={older}");
+    let last = site.page(&older, &site.owner).await;
+    assert!(last.contains(">Emma<") && !last.contains(">Ion<"));
+    assert!(last.contains("Newest items") && !last.contains("Older items"));
+
+    let [_, item_page] = pages(&drawer.id, &oldest.id);
+    let restore = format!("{item_page}/restore");
+    assert!(last.contains(&format!("action=\"{restore}\"")));
+    site.submit(&restore, &site.owner, &[]).await;
+    let last = site.page(&older, &site.owner).await;
+    assert!(last.contains("There are no older items."));
+
+    let invalid = site.get(&format!("{TRASH}?cursor=x"), &site.owner).await;
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn nothing_moves_or_is_deleted_without_a_valid_session() {
     let site = Site::new().await;
     let app = &site.family.app;
     let (drawer, item) = books(&site, Shared, "shelf").await;
-    for path in forms(&drawer.id, &item.id) {
+    let pages = pages(&drawer.id, &item.id);
+    let forms = pages.iter().flat_map(|page| {
+        let actions = ["trash", "restore", "delete"];
+        actions.map(|action| format!("{page}/{action}"))
+    });
+    for path in forms {
         for cookie in ["", "mydrawers_session=x"] {
             let refused = site.post(&path, cookie, &[]).await;
             assert_eq!(refused.status(), StatusCode::SEE_OTHER, "{path}");
@@ -450,5 +547,15 @@ async fn hostile_text_is_shown_as_text() {
             assert!(page.contains("&#60;script&#62;"), "{layout} {path}");
             assert_clean(path, &page);
         }
+    }
+    // First the items, then the drawers.
+    for sql in [
+        "UPDATE drawer_items SET trashed_at = 1",
+        "UPDATE drawers SET trashed_at = 1",
+    ] {
+        site.family.app.execute(sql).await;
+        let page = site.page(TRASH, &site.owner).await;
+        assert!(page.contains("&#60;script&#62;"), "{sql}");
+        assert_clean(TRASH, &page);
     }
 }

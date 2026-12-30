@@ -136,12 +136,6 @@ impl ItemDetails {
     }
 }
 
-#[derive(Serialize, JsonSchema)]
-pub struct Deleted {
-    pub id: String,
-    pub deleted: bool,
-}
-
 pub fn drawer_url(public_url: &str, id: &str) -> String {
     format!("{public_url}/drawers/{id}")
 }

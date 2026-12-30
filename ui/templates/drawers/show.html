@@ -57,7 +57,7 @@
 {% else %}
 <p class="py-10 text-center break-words text-muted">Nothing found for “{{ query }}”.</p>
 {% endif %}
-{% if can_delete %}
-{{ ui::confirm(format!("/drawers/{}/delete", self.drawer.id), "Delete drawer", "The drawer and everything in it cannot be brought back.", "Delete this drawer forever") }}
+{% if can_trash %}
+{{ ui::post(format!("/drawers/{}/trash", self.drawer.id), "Move to trash") }}
 {% endif %}
 {% endblock %}

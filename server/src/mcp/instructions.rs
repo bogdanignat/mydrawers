@@ -42,8 +42,11 @@ documents, each drawer with its own fields and a built-in layout. They are not t
 Call drawers_list before creating a drawer, and create one with drawers_create only if none fits. \
 Open a drawer with drawers_read, find its items with drawer_items_list and open one with \
 drawer_items_read. Add items with drawer_items_create, many in a single call. Change them with \
-drawers_update and drawer_items_update; drawers_delete and drawer_items_delete are for good, so use \
-them only when the user asks for it.\n\
+drawers_update and drawer_items_update.\n\
+drawers_trash and drawer_items_trash move a drawer or an item to the trash: use them only when the user \
+asks for it. The owner of the drawer finds it there with drawers_trash_list and brings it back with \
+drawers_restore or drawer_items_restore; a restored drawer is private, also if it was shared before. \
+No tool deletes for good: the owner does that in the web app, on the page `/drawers/trash`.\n\
 Never write HTML or styles: choose in `view_spec` a layout, a color (any `#rrggbb`) and the fields \
 that the items have. \
 `shelf` is for books and other things with covers, `gallery` for pictures, `table` for comparing \

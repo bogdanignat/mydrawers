@@ -1,5 +1,5 @@
-//! Drawers, their items and the files of these. Everything goes through `service`, `items` and
-//! `files`, which decide what the actor may see and do.
+//! Drawers, their items and the files of these. Everything goes through `service`, `items`, `files` and
+//! `trash`, which decide what the actor may see and do.
 
 pub mod accent;
 pub mod access;
@@ -10,6 +10,7 @@ pub mod members;
 pub mod model;
 mod repository;
 pub mod service;
+pub mod trash;
 pub mod view_spec;
 
 use crate::actor::BeginError;

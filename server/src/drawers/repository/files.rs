@@ -17,7 +17,7 @@ macro_rules! select_visible {
              FROM drawer_files
              JOIN drawer_items ON drawer_items.id = drawer_files.item_id
              JOIN drawers ON drawers.id = drawer_items.drawer_id
-             WHERE drawer_files.stored_at IS NOT NULL AND ",
+             WHERE drawer_files.stored_at IS NOT NULL AND drawer_items.trashed_at IS NULL AND ",
             visible!()
         )
     };
@@ -151,8 +151,8 @@ pub async fn count(
     .await
 }
 
-/// How large the files in all drawers of this user are together, whoever added them. Counts the
-/// same ones as `count`.
+/// How large the files in all drawers of this user are together, whoever added them, with those in the
+/// trash. Counts the same ones as `count`.
 pub async fn total_bytes(
     db: impl SqliteExecutor<'_>,
     owner_id: &str,

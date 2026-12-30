@@ -26,7 +26,6 @@ use crate::{
     AppState,
     actor::{Actor, ActorKind},
     auth::extract::CurrentUser,
-    config::Module,
     drawers::model::Drawer,
     error::AppError,
     notes::service as note_service,
@@ -70,7 +69,7 @@ pub async fn dashboard(
         true => task_lists::list(&state.db, &actor, false).await?,
         false => Vec::new(),
     };
-    let drawers = match state.config.modules.contains(&Module::Drawers) {
+    let drawers = match shell.has_drawers {
         true => drawers::on_dashboard(&state.db, &actor).await?,
         false => Vec::new(),
     };

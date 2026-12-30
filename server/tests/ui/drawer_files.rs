@@ -314,7 +314,7 @@ async fn a_file_without_its_content_does_not_exist() {
 }
 
 #[tokio::test]
-async fn deleting_also_empties_the_storage() {
+async fn only_deleting_forever_empties_the_storage() {
     let site = site().await;
     let (drawer, item) = books(&site, Shared, "shelf").await;
     let file = upload(&site, &item, "Ion.epub", b"book").await;
@@ -325,8 +325,20 @@ async fn deleting_also_empties_the_storage() {
     assert_eq!(site.submit(&form, &site.member, &[]).await, page(&item));
     assert_eq!(stored(&site), 1);
 
+    // In the trash, the other file is only kept.
+    let files = files::list_for_item(site.family.db(), &site.family.owner, &item.id).await;
+    let picture = format!("/files/{}", files.unwrap()[0].id);
+    let move_to_trash = format!("{}/trash", page(&item));
+    site.submit(&move_to_trash, &site.member, &[]).await;
+    for cookie in [&site.owner, &site.member] {
+        for path in [picture.clone(), format!("{picture}/image")] {
+            let gone = site.get(&path, cookie).await;
+            assert_eq!(gone.status(), StatusCode::NOT_FOUND, "{path}");
+        }
+    }
+    assert_eq!(stored(&site), 1);
     let form = format!("{}/delete", page(&item));
-    site.submit(&form, &site.member, &[]).await;
+    site.submit(&form, &site.owner, &[]).await;
     assert_eq!(stored(&site), 0);
 
     // More than one sweep takes.
@@ -337,11 +349,38 @@ async fn deleting_also_empties_the_storage() {
         assert_eq!(sent.status(), StatusCode::SEE_OTHER);
     }
     assert_eq!(stored(&site), 25);
+    site.submit(&format!("{path}/trash"), &site.owner, &[])
+        .await;
+    assert_eq!(stored(&site), 25);
     let form = format!("{path}/delete");
     site.submit(&form, &site.owner, &[]).await;
     assert_eq!(stored(&site), 0);
     let known = site.family.app.number("SELECT COUNT(*) FROM drawer_files");
     assert_eq!(known.await, 0);
+}
+
+#[tokio::test]
+async fn a_drawer_in_the_trash_hides_the_files_of_its_active_items() {
+    let site = site().await;
+    let (drawer, item) = books(&site, Shared, "shelf").await;
+    let file = upload(&site, &item, "Ion.png", PNG).await;
+    let paths = [
+        format!("/files/{}", file.id),
+        format!("/files/{}/image", file.id),
+    ];
+    let move_to_trash = format!("/drawers/{}/trash", drawer.id);
+    for status in [StatusCode::OK, StatusCode::NOT_FOUND] {
+        for cookie in [&site.owner, &site.member, &site.admin] {
+            for path in &paths {
+                let answer = site.get(path, cookie).await;
+                assert_eq!(answer.status(), status, "{path}");
+            }
+        }
+        if status == StatusCode::OK {
+            site.submit(&move_to_trash, &site.owner, &[]).await;
+        }
+    }
+    assert_eq!(stored(&site), 1);
 }
 
 #[tokio::test]

@@ -90,6 +90,32 @@ async fn lists_from_before_kinds_are_todo_lists() {
 }
 
 #[tokio::test]
+async fn drawers_from_before_the_trash_are_active() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("test.db");
+    let options = SqliteConnectOptions::new().filename(&path);
+    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
+    let old = old.unwrap();
+    sqlx::migrate!().run_to(10, &old).await.unwrap();
+    let data = "INSERT INTO users (id, email, name, role, created_at)
+            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
+        INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
+                             last_actor_id, last_actor_label, created_at, updated_at)
+            VALUES ('drawer', 'ana', 'Books', 'private', '{}', 1, 'user', 'ana', 'Ana', 0, 0);
+        INSERT INTO drawer_items (id, drawer_id, title, search_key, version, last_actor_type,
+                                  last_actor_id, last_actor_label, created_at, updated_at)
+            VALUES ('item', 'drawer', 'Ion', 'ion', 1, 'user', 'ana', 'Ana', 0, 0)";
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    old.close().await;
+
+    let new = db::open(&path).await.unwrap();
+    let active = "SELECT drawers.name || drawer_items.title
+        FROM drawer_items JOIN drawers ON drawers.id = drawer_items.drawer_id
+        WHERE drawers.trashed_at IS NULL AND drawer_items.trashed_at IS NULL";
+    assert_eq!(pragma(&new, active).await, "BooksIon");
+}
+
+#[tokio::test]
 async fn connections_use_the_expected_settings() {
     let app = TestApp::without_users(&[]).await;
     assert_eq!(pragma(&app.state.db, "PRAGMA journal_mode").await, "wal");

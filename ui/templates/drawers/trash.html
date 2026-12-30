@@ -1,0 +1,56 @@
+{% extends "shell.html" %}
+
+{% block title %}Trash of your drawers · mydrawers{% endblock %}
+
+{% block content %}
+<header class="space-y-3">
+  {{ ui::heading("Trash of your drawers") }}
+  <p class="text-sm text-muted">Only you see what is here. It stays until you delete it forever, and still counts for the limits of your drawers.</p>
+</header>
+{% if drawers.is_empty() && items.is_empty() %}
+<p class="py-10 text-center text-muted">{% if newest.is_some() %}There are no older items.{% else %}The trash is empty.{% endif %}</p>
+{% endif %}
+{% if !drawers.is_empty() %}
+<section class="space-y-2" aria-labelledby="drawers">
+  <h2 class="text-lg font-semibold" id="drawers">Drawers</h2>
+  <p class="text-sm text-muted">A restored drawer is private, also if it was shared before.</p>
+  <ul class="divide-y divide-line rounded-xl border border-line bg-surface">
+    {% for drawer in drawers %}
+    <li class="space-y-2 px-4 py-3">
+      <p class="font-medium break-words">{{ drawer.name }}</p>
+      <p class="text-sm text-muted">moved here {{ ui::time(drawer.trashed_at) }}</p>
+      {# Next to a float, the open confirmation can take the whole width below both buttons. #}
+      <div class="flow-root">
+        <div class="float-start me-2">{{ ui::post(format!("/drawers/{}/restore", drawer.id), "Restore") }}</div>
+        {{ ui::confirm(format!("/drawers/{}/delete", drawer.id), "Delete forever", "The drawer and everything in it cannot be brought back.", "Delete this drawer forever") }}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% for group in items %}
+<section class="space-y-2" aria-labelledby="drawer-{{ loop.index }}">
+  <h2 class="text-lg font-semibold break-words" id="drawer-{{ loop.index }}">Items from {{ group[0].drawer_name }}</h2>
+  <ul class="divide-y divide-line rounded-xl border border-line bg-surface">
+    {% for item in group %}
+    <li class="space-y-2 px-4 py-3">
+      <p class="font-medium break-words">{{ item.title }}</p>
+      <p class="text-sm text-muted">moved here {{ ui::time(item.trashed_at) }}</p>
+      {# Next to a float, the open confirmation can take the whole width below both buttons. #}
+      <div class="flow-root">
+        <div class="float-start me-2">{{ ui::post(format!("/drawers/{}/items/{}/restore", item.drawer_id, item.id), "Restore") }}</div>
+        {{ ui::confirm(format!("/drawers/{}/items/{}/delete", item.drawer_id, item.id), "Delete forever", "The item and its files cannot be brought back.", "Delete this item forever") }}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% if newest.is_some() || older.is_some() %}
+<nav class="flex justify-between gap-3" aria-label="Pages">
+  {% if let Some(url) = newest %}{{ ui::link(url, "Newest items") }}{% endif %}
+  {% if let Some(url) = older %}<span class="ms-auto">{{ ui::link(url, "Older items") }}</span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

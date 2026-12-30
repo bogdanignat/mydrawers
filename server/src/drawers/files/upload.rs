@@ -178,14 +178,16 @@ async fn reserve(
         .owner_id;
     if files::total_bytes(&mut *tx, &owner_id, in_flight_since).await? > quota_gb * GB {
         return Err(invalid(format!(
-            "The files in all drawers of a user can have at most {quota_gb} GB together."
+            "The files in all drawers of a user can have at most {quota_gb} GB together, with those \
+             in the trash."
         )));
     }
     tx.commit().await?;
     Ok(id)
 }
 
-/// The actor may have signed out or lost his rights, or the item may be gone, while the content was stored.
+/// The actor may have signed out or lost his rights, or the item may be gone or in the trash, while the
+/// content was stored.
 async fn confirm(
     db: &SqlitePool,
     actor: &Actor,
