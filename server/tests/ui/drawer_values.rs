@@ -159,7 +159,14 @@ async fn an_item_shows_its_values_over_time() {
     assert_eq!(
         table(&page),
         [
-            ["Name", "Normal", days[0], days[1], days[2], days[3]],
+            [
+                "Name",
+                "Normal (newest)",
+                days[0],
+                days[1],
+                days[2],
+                days[3]
+            ],
             ["Fuel l", "up to 8", "9 above", "", "", ""],
             ["Odometer km", "", "400", "", "200", "100"],
             ["Tires bar", "2 to 3", "", "2.5", "1.5 below *", ""],

@@ -92,7 +92,9 @@ chat: "How many kilometers did I drive each month?"
   interrupted can be sent again.
 - In the web app, the page of an item has a table with a row for each series and a column for each time, the newest
   first. It shows the newest 12 times. If everything was measured at the same time, it is a simple list of the values.
-- In that table, `*` marks a value with a note. The name of the series opens the page where you can read it.
+- In that table, **Normal (newest)** has the limits of the newest value of each series, but `below` and `above` compare
+  each value with its own limits.
+- `*` marks a value with a note. The name of the series opens the page where you can read it.
 - **Values over time**, on the page of the drawer, has a line chart and a table for each series, with its newest 500
   values.
 - If an item has several values in a series, the name of the series on its page opens only the values of that item.

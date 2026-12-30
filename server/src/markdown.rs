@@ -46,7 +46,7 @@ const TAGS: [&str; 26] = [
 /// minutes to sanitize.
 const MAX_DEPTH: usize = 32;
 
-/// Made only by `sanitized`, so templates show it without escaping it again.
+/// Made only from what `sanitized` returns, so templates show it without escaping it again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SafeHtml(String);
 

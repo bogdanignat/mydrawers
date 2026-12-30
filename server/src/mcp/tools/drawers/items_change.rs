@@ -25,7 +25,8 @@ struct NewItem {
     #[schemars(length(min = 1, max = 200))]
     title: String,
     /// Markdown, shown formatted and with its line breaks; HTML is shown as text. Put a heading such as
-    /// `## Title` before each part, and use a table for what is not a number with a date.
+    /// `## Title` before each part, and use a table for what is not a number with a date. Lists start with
+    /// `-` or a number and links are `[text](https://...)`; quotes, `~~` and task lists stay plain text.
     #[schemars(length(max = 10000))]
     notes: Option<String>,
     /// Values by the keys of the drawer's fields. All are strings: a number as `"12.5"`, a date as

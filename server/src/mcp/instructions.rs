@@ -59,8 +59,8 @@ replaced, not doubled. But if the item was changed in the meantime, read it agai
 drawer_values_query, and send only what still has to change. For a chart or a question about them, \
 read them with drawer_values_query and never guess a number. Results without a number go in the notes of the item.\n\
 drawers_trash moves a drawer to the trash and drawer_items_trash moves items, all in one call: use them \
-only when the user asks for it. The owner of the drawer finds it there with drawers_trash_list and brings it back with \
-drawers_restore or drawer_items_restore; a restored drawer is private, also if it was shared before. \
+only when the user asks for it. The owner finds them there with drawers_trash_list and brings back a drawer with \
+drawers_restore or an item with drawer_items_restore; a restored drawer is private, also if it was shared before. \
 No tool deletes a drawer or an item for good: the owner does that in the web app, on the page \
 `/drawers/trash`. Values and comments have no trash: drawer_values_delete and drawer_comments_delete \
 are final, so use them only when the user asks for it.\n\

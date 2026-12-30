@@ -1,42 +1,54 @@
-//! The notes of an item in a drawer. Many were written as plain text, so what it has and Markdown would
-//! change or hide stays as it was: line breaks, `~`, the numbers of a list, units such as `10*3/uL`.
+//! The notes of an item in a drawer. Many were written as plain text, so what Markdown would change or hide
+//! in them stays as it was: line breaks, `~`, the numbers of a list, limits such as `>60`, units such as
+//! `10*3/uL`.
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 use super::{SafeHtml, sanitized};
 
-/// They stand for `*` and `[` where these are not Markdown. From the private use area of Unicode, so no
-/// text has them.
+/// They stand for characters that are not Markdown here, and become these again in the HTML. They are from
+/// the private use area of Unicode, so only a text made on purpose has them.
 const STAR: char = '\u{E000}';
 const BRACKET: char = '\u{E001}';
+const ANGLE: char = '\u{E002}';
+const PLUS: char = '\u{E003}';
 
 pub fn render(notes: &str) -> SafeHtml {
     let SafeHtml(html) = sanitized(events(&protected(notes)));
-    SafeHtml(html.replace(STAR, "*").replace(BRACKET, "["))
+    // In the address of a link, a character that is not ASCII is encoded.
+    let html = html.replace("%EE%80%80", "*").replace(STAR, "*");
+    let html = html.replace(BRACKET, "[").replace(PLUS, "+");
+    SafeHtml(html.replace(ANGLE, "&gt;"))
 }
 
-/// Without a `*` between two letters or digits, which would make a text italic, and without lines such as
-/// `[1]: text`, which would not be shown.
+/// Without quotes, lists with `+`, definitions of links, which are not shown, and `*` inside a word or a
+/// number.
 fn protected(notes: &str) -> String {
-    let mut safe = String::with_capacity(notes.len());
-    for line in notes.split_inclusive('\n') {
-        let label = line.trim_start().strip_prefix('[');
-        let rest = label.and_then(|label| label.split_once(']'));
-        let mut is_definition = rest.is_some_and(|(_, rest)| rest.starts_with(':'));
-        let mut previous = ' ';
-        let mut chars = line.chars().peekable();
-        while let Some(char) = chars.next() {
-            let is_inside = previous.is_alphanumeric()
-                && chars.peek().is_some_and(|next| next.is_alphanumeric());
-            safe.push(match char {
-                '*' if is_inside => STAR,
-                '[' if std::mem::take(&mut is_definition) => BRACKET,
-                _ => char,
-            });
+    // Before the `*`, if there are more of them.
+    let mut previous = ' ';
+    let chars = notes.char_indices().map(|(at, char)| {
+        let rest = &notes[at + char.len_utf8()..];
+        let is_definition = || {
+            let label = rest.split_once(']');
+            label.is_some_and(|(_, after)| after.starts_with(':'))
+        };
+        let is_inside = || {
+            let next = rest.trim_start_matches('*');
+            previous.is_alphanumeric() && next.starts_with(char::is_alphanumeric)
+        };
+        let safe = match char {
+            '>' => ANGLE,
+            '+' if rest.starts_with(char::is_whitespace) => PLUS,
+            '[' if is_definition() => BRACKET,
+            '*' if is_inside() => STAR,
+            _ => char,
+        };
+        if char != '*' {
             previous = char;
         }
-    }
-    safe
+        safe
+    });
+    chars.collect()
 }
 
 fn events(notes: &str) -> impl Iterator<Item = Event<'_>> {
@@ -104,7 +116,17 @@ mod tests {
                 "RBC 4.1 x10*6/uL, WBC 7 x10*3/uL, **bold**",
                 "<p>RBC 4.1 x10*6/uL, WBC 7 x10*3/uL, <strong>bold</strong></p>\n",
             ),
-            ("[1]: a note", "<p>[1]: a note</p>\n"),
+            ("Raised: 2**3 and 4**5", "<p>Raised: 2**3 and 4**5</p>\n"),
+            (
+                "[here](https://example.com/a*b+c)",
+                "<p><a href=\"https://example.com/a*b+c\" rel=\"noopener noreferrer nofollow\">here</a></p>\n",
+            ),
+            ("[1]: x", "<p>[1]: x</p>\n"),
+            ("- [1]: x", "<ul>\n<li>[1]: x</li>\n</ul>\n"),
+            ("Limit:\n>60 ml", "<p>Limit:<br>\n&gt;60 ml</p>\n"),
+            ("- > 90\n- 5", "<ul>\n<li>&gt; 90</li>\n<li>5</li>\n</ul>\n"),
+            ("+ 2 kg", "<p>+ 2 kg</p>\n"),
+            ("\u{E000}\u{E002}script>", "<p>*&gt;script&gt;</p>\n"),
             ("- [x] done", "<ul>\n<li>[x] done</li>\n</ul>\n"),
             (
                 "2 * 3 < 7 & a_b_c > 1",
