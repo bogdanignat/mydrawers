@@ -27,6 +27,9 @@ pub struct ViewSpec {
     /// For the table.
     #[serde(default)]
     pub columns: Vec<String>,
+    /// The key of a date field: the items with the newest dates come first. Without it, the last changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub newest_by: Option<String>,
     /// What the date of an item means, such as `Expires`.
     pub due_label: Option<String>,
 }
@@ -89,6 +92,15 @@ impl ViewSpec {
         let columns: HashSet<_> = self.columns.iter().collect();
         if self.columns.len() > MAX_COLUMNS || columns.len() < self.columns.len() {
             return Err(invalid("There can be at most 6 columns, all different."));
+        }
+        let is_date_field = |key: &String| {
+            let mut fields = fields.iter();
+            fields.any(|field| field.key == *key && field.kind == FieldKind::Date)
+        };
+        if !self.newest_by.as_ref().is_none_or(is_date_field) {
+            return Err(invalid(
+                "`newest_by` must be the key of a field of the kind `date`.",
+            ));
         }
         let due_label = self.due_label.map(|label| {
             line(&label, 30).ok_or_else(|| {

@@ -52,6 +52,8 @@ The AI app chooses between what mydrawers can already show. It cannot send HTML 
 - **Fields:** each one has a key, a label and a kind: `text`, `number`, `date` or `choice`, which allows only the
   values in its list.
 - **Subtitle, badge and columns** are keys of these fields. A table without chosen columns shows the first 4 fields.
+- **Order:** the last changed items come first. A drawer can put the newest first by one of its `date` fields, with
+  `newest_by`: "Show the newest documents first, by their date." Items without that date come last.
 - **A field that is removed** from the drawer is only hidden. Its values come back if it is added again with the same
   key.
 
@@ -196,7 +198,7 @@ No tool deletes a drawer or an item forever, only values and comments. The tools
 - 12 fields in a drawer, 10 values in a `choice` and 6 columns in a table.
 - 200 characters for a title, 10,000 for the notes and 300 for the value of a field.
 - 200 comments on an item, each with at most 4000 characters.
-- The page of a drawer shows the 100 most recently changed items; search to find the others.
+- The page of a drawer shows the first 100 items, in its [order](#layouts-colors-and-fields); search to find the others.
 
 ## Privacy and safety
 

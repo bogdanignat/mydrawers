@@ -48,7 +48,7 @@ pub async fn read(db: &SqlitePool, actor: &Actor, id: &str) -> Result<Item> {
     access::find_item(db, actor, id).await
 }
 
-/// The last changed first, at most `MAX_PAGE`.
+/// In the order that the drawer has chosen, at most `MAX_PAGE`.
 pub async fn list(
     db: &SqlitePool,
     actor: &Actor,
@@ -63,9 +63,18 @@ pub async fn list(
     let limit = filter.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
     // One transaction, so the drawer cannot become private between the two queries.
     let mut tx = db.begin().await?;
-    access::find_drawer(&mut *tx, actor, drawer_id).await?;
+    let drawer = access::find_drawer(&mut *tx, actor, drawer_id).await?;
+    let newest_by = drawer.view_spec.newest_by.as_deref();
     // One more than asked for, to know if there are others.
-    let mut items = items::matching(&mut *tx, drawer_id, &words, due_before, limit + 1).await?;
+    let mut items = items::matching(
+        &mut *tx,
+        drawer_id,
+        &words,
+        due_before,
+        newest_by,
+        limit + 1,
+    )
+    .await?;
     let has_more = items.len() > limit as usize;
     items.truncate(limit as usize);
     Ok(ItemPage { items, has_more })
