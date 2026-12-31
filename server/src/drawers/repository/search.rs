@@ -1,7 +1,7 @@
 use serde_json::json;
 use sqlx::SqliteExecutor;
 
-use super::visible;
+use super::{has_words, visible};
 use crate::drawers::search::DrawerSearchHit;
 
 /// Items outside the trash, in the drawers that the user can see, with all the words, which must be from
@@ -16,10 +16,9 @@ pub async fn matching(
         "SELECT drawer_items.id, drawer_items.drawer_id, drawers.name AS drawer_name,
                 drawer_items.title, drawer_items.updated_at
          FROM drawer_items JOIN drawers ON drawers.id = drawer_items.drawer_id
-         WHERE drawer_items.trashed_at IS NULL
-           AND NOT EXISTS (SELECT 1 FROM json_each(?2) AS word
-                           WHERE instr(drawer_items.search_key, word.value) = 0)
-           AND ",
+         WHERE drawer_items.trashed_at IS NULL AND ",
+        has_words!(),
+        " AND ",
         visible!(),
         " ORDER BY drawer_items.updated_at DESC, drawer_items.id DESC LIMIT ?3"
     ))

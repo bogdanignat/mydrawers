@@ -2,7 +2,7 @@ use serde_json::json;
 use sqlx::SqliteExecutor;
 use uuid::Uuid;
 
-use super::visible;
+use super::{has_words, visible};
 use crate::{
     actor::fold_search,
     db::now,
@@ -53,10 +53,9 @@ pub async fn matching(
 ) -> sqlx::Result<Vec<Item>> {
     sqlx::query_as(concat!(
         select!(),
-        " WHERE drawer_id = ?1 AND trashed_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM json_each(?2) AS word
-                          WHERE instr(drawer_items.search_key, word.value) = 0)
-          AND (?3 IS NULL OR due_on < ?3)
+        " WHERE drawer_id = ?1 AND trashed_at IS NULL AND ",
+        has_words!(),
+        " AND (?3 IS NULL OR due_on < ?3)
           ORDER BY CASE ?4 WHEN 'due_on' THEN due_on
                    ELSE (SELECT value FROM json_each(drawer_items.fields)
                          WHERE key = ?4 AND date(value) = value) END DESC NULLS LAST,

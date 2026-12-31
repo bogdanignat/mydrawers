@@ -90,7 +90,8 @@ pub struct ItemDetails {
     drawer_id: String,
     /// Empty if it has none.
     notes: String,
-    /// Their content cannot be read from here.
+    /// Their content cannot be read from here, only the text of those that have one, with
+    /// drawer_files_text_read.
     files: Vec<FileSummary>,
 }
 
@@ -101,6 +102,11 @@ struct FileSummary {
     name: String,
     size_bytes: i64,
     is_image: bool,
+    /// Whether what is written in it was saved with drawer_files_text_write.
+    has_text: bool,
+    /// How many characters its text has. Missing if it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text_chars: Option<i64>,
     /// For the user: it opens only in a browser where he is signed in to the web app.
     download_url: String,
 }
@@ -113,6 +119,8 @@ impl FileSummary {
             name: file.name,
             size_bytes: file.size_bytes,
             is_image: file.image_type.is_some(),
+            has_text: file.text_chars.is_some(),
+            text_chars: file.text_chars,
         }
     }
 }

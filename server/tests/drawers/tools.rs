@@ -25,9 +25,10 @@ use crate::{
     new_drawer, spec, state, titled,
 };
 
-const READ_TOOLS: [&str; 10] = [
+const READ_TOOLS: [&str; 11] = [
     "drawer_charts_read",
     "drawer_comments_list",
+    "drawer_files_text_read",
     "drawer_items_list",
     "drawer_items_read",
     "drawer_people_list",
@@ -37,10 +38,11 @@ const READ_TOOLS: [&str; 10] = [
     "drawers_read",
     "drawers_trash_list",
 ];
-const WRITE_TOOLS: [&str; 14] = [
+const WRITE_TOOLS: [&str; 15] = [
     "drawer_comments_add",
     "drawer_comments_delete",
     "drawer_files_add",
+    "drawer_files_text_write",
     "drawer_files_upload_link",
     "drawer_items_create",
     "drawer_items_restore",
@@ -106,8 +108,8 @@ async fn every_tool_says_what_it_does() {
         }
         let hints = &tool["annotations"];
         assert_eq!(hints["readOnlyHint"], READ_TOOLS.contains(&name), "{name}");
-        // Saving values replaces the old ones.
-        let destructive = ["_update", "_trash", "_delete", "_save"];
+        // Saving values or the text of a file replaces the old ones.
+        let destructive = ["_update", "_trash", "_delete", "_save", "_write"];
         let destructive = destructive.iter().any(|end| name.ends_with(end));
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
     }
@@ -292,6 +294,7 @@ async fn an_item_is_read_with_its_files_but_not_their_content() {
         let url = format!("http://localhost:8080/files/{id}");
         json!({
             "id": id, "name": name, "size_bytes": size, "is_image": is_image, "download_url": url,
+            "has_text": false,
         })
     };
     let expected = [

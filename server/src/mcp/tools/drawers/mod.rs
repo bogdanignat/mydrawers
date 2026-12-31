@@ -9,6 +9,7 @@ mod comments;
 mod drawers;
 mod files;
 mod files_add;
+mod files_text;
 mod items_change;
 mod items_find;
 mod people;
@@ -40,6 +41,7 @@ pub fn tools() -> ToolRouter<Server> {
         + Server::drawer_comment_tools()
         + Server::drawer_file_add_tools()
         + Server::drawer_file_tools()
+        + Server::drawer_file_text_tools()
         + Server::drawer_trash_tools()
         + Server::drawer_value_find_tools()
         + Server::drawer_value_change_tools()

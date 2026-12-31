@@ -192,6 +192,50 @@ async fn comments_are_added_to_a_database_that_has_a_later_migration() {
 }
 
 #[tokio::test]
+async fn texts_of_files_are_added_to_a_database_that_has_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("test.db");
+    let options = SqliteConnectOptions::new().filename(&path);
+    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
+    let old = old.unwrap();
+    sqlx::migrate!().run_to(14, &old).await.unwrap();
+    let data = "INSERT INTO users (id, email, name, role, created_at)
+            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
+        INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
+                             last_actor_id, last_actor_label, created_at, updated_at)
+            VALUES ('drawer', 'ana', 'Books', 'private', '{}', 1, 'user', 'ana', 'Ana', 0, 0);
+        INSERT INTO drawer_items (id, drawer_id, title, search_key, version, last_actor_type,
+                                  last_actor_id, last_actor_label, created_at, updated_at)
+            SELECT value, 'drawer', 'Ion', 'ion', 1, 'user', 'ana', 'Ana', 0, 0
+            FROM json_each('[\"first\", \"second\"]');
+        INSERT INTO drawer_files (id, item_id, name, size_bytes, created_at, stored_at)
+            SELECT 'file of ' || id, id, 'Ion.pdf', 7, 0, 0 FROM drawer_items";
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    old.close().await;
+
+    let new = db::open(&path).await.unwrap();
+    let files = "SELECT group_concat(id || ' ' || name || ' ' || size_bytes, ', ' ORDER BY id)
+        FROM drawer_files WHERE item_id IS NOT NULL";
+    let kept = "file of first Ion.pdf 7, file of second Ion.pdf 7";
+    assert_eq!(pragma(&new, files).await, kept);
+
+    let run = async |sql: &'static str| sqlx::query(sql).execute(&new).await.unwrap();
+    run("INSERT INTO drawer_file_texts
+             (file_id, item_id, content_md, search_key, char_count, size_bytes, actor_type, actor_id,
+              actor_label, updated_at)
+         SELECT id, item_id, 'Text', 'text', 4, 4, 'mcp', 'ana', 'Assistant', 0 FROM drawer_files")
+    .await;
+    let left = "SELECT coalesce(group_concat(file_id), '') FROM drawer_file_texts";
+    // The file of a deleted item stays until it is deleted from the bucket, but not its text.
+    run("DELETE FROM drawer_items WHERE id = 'first'").await;
+    assert_eq!(pragma(&new, left).await, "file of second");
+    let count = "SELECT COUNT(*) || '' FROM drawer_files";
+    assert_eq!(pragma(&new, count).await, "2");
+    run("DELETE FROM drawer_files WHERE id = 'file of second'").await;
+    assert_eq!(pragma(&new, left).await, "");
+}
+
+#[tokio::test]
 async fn connections_use_the_expected_settings() {
     let app = TestApp::without_users(&[]).await;
     assert_eq!(pragma(&app.state.db, "PRAGMA journal_mode").await, "wal");

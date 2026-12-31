@@ -4,6 +4,7 @@
 pub mod charts;
 pub mod comments;
 pub mod drawers;
+pub mod file_texts;
 pub mod files;
 pub mod items;
 pub mod members;
@@ -25,4 +26,22 @@ macro_rules! visible {
     };
 }
 
+/// Items with all the words in the JSON array `?2`, which must be from `fold_search`. Each can be in the item
+/// itself or in the text of one of its files.
+macro_rules! has_words {
+    () => {
+        "NOT EXISTS (
+             SELECT 1 FROM json_each(?2) AS word
+             WHERE instr(drawer_items.search_key, word.value) = 0
+               AND NOT EXISTS (
+                   SELECT 1 FROM drawer_file_texts
+                   JOIN drawer_files ON drawer_files.id = drawer_file_texts.file_id
+                   WHERE drawer_file_texts.item_id = drawer_items.id
+                     AND drawer_files.item_id = drawer_items.id
+                     AND drawer_files.stored_at IS NOT NULL
+                     AND instr(drawer_file_texts.search_key, word.value) > 0))"
+    };
+}
+
+use has_words;
 use visible;

@@ -99,7 +99,7 @@ pub struct ItemUpdate {
 
 #[derive(Debug, Default)]
 pub struct ItemFilter {
-    /// Words that the item must have, all of them, in any order.
+    /// Words that the item must have, all of them, in any order, in itself or in the texts of its files.
     pub query: String,
     /// Only the items due before this day.
     pub due_before: Option<String>,
@@ -188,6 +188,17 @@ pub struct DrawerFile {
     pub size_bytes: i64,
     /// Only for images that can be shown.
     pub image_type: Option<ImageType>,
+    /// How many characters its text has, if it has one.
+    pub text_chars: Option<i64>,
+}
+
+/// What is written in a file, as Markdown.
+#[derive(Debug, sqlx::FromRow)]
+pub struct FileText {
+    pub content_md: String,
+    #[sqlx(flatten)]
+    pub written_by: RecordedActor,
+    pub updated_at: i64,
 }
 
 #[derive(Debug)]
