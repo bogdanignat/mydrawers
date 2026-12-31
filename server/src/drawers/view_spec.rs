@@ -6,13 +6,19 @@ use std::collections::{BTreeMap, HashSet};
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 
-use super::{Error, Result, accent::Accent, invalid, model::Fields};
+use super::{
+    Error, Result,
+    accent::Accent,
+    chart_spec::{self, ChartSpec},
+    invalid,
+    model::Fields,
+};
 use crate::actor::line;
 
 const MAX_FIELDS: usize = 12;
 const MAX_COLUMNS: usize = 6;
 const MAX_CHOICES: usize = 10;
-/// In `newest_by`, the date that every item has.
+/// In `newest_by` and in the `by` of a chart, the date that every item has.
 const DUE_ON: &str = "due_on";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +41,8 @@ pub struct ViewSpec {
     pub newest_by: Option<String>,
     /// What the date of an item means, such as `Expires`.
     pub due_label: Option<String>,
+    #[serde(default)]
+    pub charts: Vec<ChartSpec>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,11 +104,8 @@ impl ViewSpec {
         if self.columns.len() > MAX_COLUMNS || columns.len() < self.columns.len() {
             return Err(invalid("There can be at most 6 columns, all different."));
         }
-        let is_date_field = |key: &String| {
-            let mut fields = fields.iter();
-            key == DUE_ON || fields.any(|field| field.key == *key && field.kind == FieldKind::Date)
-        };
-        if !self.newest_by.as_ref().is_none_or(is_date_field) {
+        let newest_by = self.newest_by.as_ref();
+        if !newest_by.is_none_or(|key| is_date_field(key, &fields)) {
             return Err(invalid(
                 "`newest_by` must be `due_on` or the key of a field of the kind `date`.",
             ));
@@ -110,9 +115,11 @@ impl ViewSpec {
                 invalid("The due label must have between 1 and 30 characters, on one line.")
             })
         });
+        let charts = chart_spec::validated(self.charts, &fields)?;
         Ok(Self {
             fields,
             due_label: due_label.transpose()?,
+            charts,
             ..self
         })
     }
@@ -197,6 +204,12 @@ impl FieldSpec {
         };
         Err(invalid(problem))
     }
+}
+
+/// Whether every item can have a date under this key.
+pub(super) fn is_date_field(key: &str, fields: &[FieldSpec]) -> bool {
+    let mut fields = fields.iter();
+    key == DUE_ON || fields.any(|field| field.key == key && field.kind == FieldKind::Date)
 }
 
 /// Also for the series of values.

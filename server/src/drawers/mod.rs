@@ -4,6 +4,7 @@
 
 pub mod accent;
 pub mod access;
+pub mod chart_spec;
 pub mod comments;
 pub mod files;
 pub mod image_type;
