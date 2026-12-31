@@ -13,10 +13,12 @@ macro_rules! select_visible {
     () => {
         concat!(
             "SELECT drawer_files.id, drawer_files.item_id, drawer_files.name,
-                    drawer_files.size_bytes, drawer_files.image_type
+                    drawer_files.size_bytes, drawer_files.image_type,
+                    drawer_file_texts.char_count AS text_chars
              FROM drawer_files
              JOIN drawer_items ON drawer_items.id = drawer_files.item_id
              JOIN drawers ON drawers.id = drawer_items.drawer_id
+             LEFT JOIN drawer_file_texts ON drawer_file_texts.file_id = drawer_files.id
              WHERE drawer_files.stored_at IS NOT NULL AND drawer_items.trashed_at IS NULL AND ",
             visible!()
         )

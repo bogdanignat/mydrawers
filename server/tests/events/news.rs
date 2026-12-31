@@ -10,14 +10,15 @@ use mydrawers::{
     db::now,
     repo::event_subscriptions,
     tasks::{
-        inbox, lists,
+        inbox::{self, Kind, open},
+        lists,
         model::{ListKind, Reminder, TaskUpdate, Visibility},
         people, service,
     },
 };
 use rmcp::serde_json::json;
 
-use crate::helpers::{Setup, body, status};
+use crate::helpers::{Setup, URL, body, kinds, secret, status};
 
 #[tokio::test]
 async fn what_came_before_the_subscription_is_not_sent() {
@@ -29,7 +30,14 @@ async fn what_came_before_the_subscription_is_not_sent() {
     let after = setup.share("After").await;
     let sent = setup.rounds(now()).await;
     assert_eq!(sent.len(), 1);
-    let inbox = inbox::read(setup.family.db(), &setup.family.member, None, now()).await;
+    let inbox = inbox::read(
+        setup.family.db(),
+        &setup.family.member,
+        None,
+        &Kind::ALL,
+        now(),
+    )
+    .await;
     let newest = &inbox.unwrap().items[0];
     assert_eq!(newest.list_id, after.id);
     assert_eq!(body(&sent[0])["data"]["item_id"], newest.id);
@@ -83,7 +91,9 @@ async fn a_subscription_starts_when_its_address_is_verified() {
             let (answering, passing) = (answering.clone(), passing.clone());
             Box::pin(async move {
                 if read_meanwhile {
-                    let read = inbox::read(&db, &member, None, ten).await.unwrap();
+                    let read = inbox::read(&db, &member, None, &Kind::ALL, ten)
+                        .await
+                        .unwrap();
                     assert_eq!(read.items.len(), 1);
                 }
                 passing.fetch_max(verified_at, Ordering::Relaxed);
@@ -112,10 +122,69 @@ async fn an_item_is_new_for_a_subscription_only_once() {
     setup.share("Shopping").await;
     let db = setup.family.db();
     let subscription = event_subscriptions::list(db).await.unwrap().remove(0);
-    let unsent = async || inbox::unsent(db, &subscription, now()).await.unwrap().len();
+    let unsent = async || {
+        let mut connection = db.acquire().await.unwrap();
+        let items = open::unsent(&mut connection, &subscription, &Kind::ALL, now()).await;
+        items.unwrap().len()
+    };
     assert_eq!(unsent().await, 1);
     setup.receiver.answer_events(status(503));
     setup.rounds(now()).await;
     // Although it was not received.
     assert_eq!(unsent().await, 0);
+}
+
+/// Whatever the app asked for, it is told only about what it may read in the enabled modules.
+#[tokio::test]
+async fn an_app_is_told_only_about_the_modules_that_it_reads() {
+    const ALL: &str = "notes,tasks,drawers";
+    const BOTH: &str = "tasks:read drawers:read";
+    for (scopes, modules, told, collected) in [
+        ("tasks:read", ALL, &["list_shared"][..], 1),
+        ("drawers:read", ALL, &["drawer_due"], 1),
+        (BOTH, ALL, &["drawer_due", "list_shared"], 1),
+        (BOTH, "tasks", &["list_shared"], 0),
+        (BOTH, "drawers", &["drawer_due"], 1),
+    ] {
+        let case = format!("{scopes} on {modules}");
+        let setup = Setup::with(scopes, modules).await;
+        setup.subscribe().await;
+        setup.share("Shopping").await;
+        setup.remind_of_item().await;
+        assert_eq!(kinds(&setup.rounds(now()).await), told, "{case}");
+        let items = "SELECT COUNT(*) FROM inbox_items JOIN users ON users.id = user_id
+            WHERE kind = 'drawer_due' AND name = 'Ion'";
+        assert_eq!(setup.family.app.number(items).await, collected, "{case}");
+        // The others are not even waiting.
+        let deliveries = "SELECT COUNT(*) FROM event_deliveries";
+        let deliveries = setup.family.app.number(deliveries).await;
+        assert_eq!(deliveries, told.len() as i64, "{case}");
+    }
+}
+
+#[tokio::test]
+async fn an_app_of_drawers_is_told_without_the_module_of_tasks() {
+    let setup = Setup::with("drawers:write", "drawers").await;
+    let ion = setup.client(&setup.ion);
+    let listed = ion.request("events/list", json!({})).await;
+    let kinds = "/result/events/0/inputSchema/properties/kinds/items/enum";
+    assert_eq!(listed.pointer(kinds), Some(&json!(["drawer_due"])));
+    let request = json!({
+        "name": "inbox.item_created", "arguments": { "kinds": ["drawer_due"] },
+        "delivery": { "mode": "webhook", "url": URL, "secret": secret(1) },
+    });
+    let subscribed = ion.request("events/subscribe", request.clone()).await;
+    assert!(subscribed["result"]["id"].is_string(), "{subscribed}");
+
+    setup.remind_of_item().await;
+    let sent = setup.rounds(now()).await;
+    assert_eq!(sent.len(), 1);
+    let id = &body(&sent[0])["data"]["item_id"];
+    let inbox = ion.ok("inbox_read", json!({ "id": id })).await;
+    assert_eq!(inbox["items"][0]["title"], "Car insurance");
+    let ids = json!({ "ids": [id] });
+    assert_eq!(ion.ok("inbox_acknowledge", ids.clone()).await, ids);
+    let ended = ion.request("events/unsubscribe", request).await;
+    assert_eq!(ended["result"], json!({}), "{ended}");
+    assert_eq!(setup.subscriptions().await, 0);
 }

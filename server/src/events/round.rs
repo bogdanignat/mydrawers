@@ -3,22 +3,24 @@
 use sqlx::SqlitePool;
 use tokio::task::JoinSet;
 
-use super::{delivery, filter::Filter};
+use super::{access, delivery, filter::Filter};
 use crate::{
+    config::Module,
     db::begin_write,
     outbound::webhook::Post,
     repo::{event_deliveries, event_subscriptions},
-    tasks::inbox,
+    tasks::inbox::{self, open},
 };
 
 /// Each for another receiver, so that a slow one keeps the others waiting for one request at most.
 const AT_ONCE: u32 = 5;
 
 /// `true` if something was due, so that there can be more. All state is in the database: whatever
-/// one round does not finish is left for the next one.
+/// one round does not finish is left for the next one. Only what belongs to these modules is sent.
 pub async fn run(
     db: &SqlitePool,
     post: &Post,
+    modules: &[Module],
     clock: impl Fn() -> i64 + Clone + Send + 'static,
 ) -> anyhow::Result<bool> {
     if !event_subscriptions::any(db).await? {
@@ -30,14 +32,15 @@ pub async fn run(
     if !event_subscriptions::any(db).await? {
         return Ok(false);
     }
-    inbox::collect(db, None, now).await?;
-    add_new(db, now).await?;
+    inbox::collect(db, None, modules, now).await?;
+    add_new(db, modules, now).await?;
 
     let mut attempts = JoinSet::new();
     for due in event_deliveries::due(db, now, AT_ONCE).await? {
         attempts.spawn(delivery::attempt(
             db.clone(),
             post.clone(),
+            modules.to_vec(),
             due,
             clock.clone(),
         ));
@@ -52,16 +55,20 @@ pub async fn run(
     Ok(progress)
 }
 
-async fn add_new(db: &SqlitePool, now: i64) -> anyhow::Result<()> {
+async fn add_new(db: &SqlitePool, modules: &[Module], now: i64) -> anyhow::Result<()> {
     let mut tx = begin_write(db).await?;
     for subscription in event_subscriptions::list(&mut *tx).await? {
         let Some(filter) = Filter::parse(&serde_json::from_str(&subscription.arguments)?) else {
             continue;
         };
-        for item in inbox::unsent(&mut *tx, &subscription, now).await? {
-            if filter.accepts(item.kind) {
-                event_deliveries::insert(&mut *tx, &subscription.id, &item.id, now).await?;
-            }
+        let (user_id, grant_id) = (&subscription.user_id, &subscription.grant_id);
+        let mut allowed = access::allowed_kinds(&mut *tx, user_id, grant_id, modules, now).await?;
+        allowed.retain(|kind| filter.accepts(*kind));
+        if allowed.is_empty() {
+            continue;
+        }
+        for item in open::unsent(&mut tx, &subscription, &allowed, now).await? {
+            event_deliveries::insert(&mut *tx, &subscription.id, &item.id, now).await?;
         }
     }
     Ok(tx.commit().await?)

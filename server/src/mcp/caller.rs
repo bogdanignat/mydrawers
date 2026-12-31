@@ -15,6 +15,7 @@ use crate::{
     notes::model::{Actor, ActorKind},
     repo::users::Role,
     secret::Secret,
+    tasks::inbox::Kind,
 };
 
 #[derive(Clone)]
@@ -52,22 +53,32 @@ impl Caller {
         self.scopes.allows(module, access)
     }
 
+    /// The items of the inbox that he may read or, with `Access::Write`, confirm.
+    pub fn inbox_kinds(&self, access: Access) -> Vec<Kind> {
+        let kinds = Kind::ALL.into_iter();
+        kinds
+            .filter(|kind| self.may(kind.module(), access))
+            .collect()
+    }
+
     /// The whole server has the private data of all users in it, more than any scope gives access to.
     fn may_use_server(&self) -> bool {
         self.actor.user.role == Role::Admin && self.writes_everything
     }
 
-    /// A tool of a module needs the right to write in it unless it is marked as read-only.
+    /// A tool of a module or of the inbox needs the right to write in it unless it is marked as
+    /// read-only.
     pub fn may_use(&self, access: ToolAccess, tool: &Tool) -> bool {
-        let module = match access {
-            ToolAccess::Module(module) => module,
-            ToolAccess::AnyMember => return !self.scopes.is_empty(),
-            ToolAccess::ServerAdmin => return self.may_use_server(),
-        };
         let annotations = tool.annotations.as_ref();
-        match annotations.and_then(|annotations| annotations.read_only_hint) {
-            Some(true) => self.may(module, Access::Read),
-            _ => self.may(module, Access::Write),
+        let needed = match annotations.and_then(|annotations| annotations.read_only_hint) {
+            Some(true) => Access::Read,
+            _ => Access::Write,
+        };
+        match access {
+            ToolAccess::Module(module) => self.may(module, needed),
+            ToolAccess::Inbox => !self.inbox_kinds(needed).is_empty(),
+            ToolAccess::AnyMember => !self.scopes.is_empty(),
+            ToolAccess::ServerAdmin => self.may_use_server(),
         }
     }
 
@@ -160,6 +171,30 @@ mod tests {
             let caller = caller(Role::Admin, scopes, enabled);
             let may_use = caller.may_use(ToolAccess::Module(Module::Notes), &tool);
             assert_eq!(may_use, allowed, "{scopes}");
+        }
+    }
+
+    #[test]
+    fn tool_of_the_inbox_needs_tasks_or_drawers() {
+        let write = Tool::new("x", "x", JsonObject::new());
+        let read = write
+            .clone()
+            .with_annotations(ToolAnnotations::new().read_only(true));
+        for (scopes, enabled, reads, writes) in [
+            ("tasks:read", &Module::ALL[..], true, false),
+            ("drawers:read", &Module::ALL, true, false),
+            ("tasks:read drawers:write", &Module::ALL, true, true),
+            ("drawers:write", &[Module::Drawers], true, true),
+            ("drawers:write", &[Module::Tasks], false, false),
+            ("notes:write", &Module::ALL, false, false),
+        ] {
+            let caller = caller(Role::Member, scopes, enabled);
+            let may_use = |tool| caller.may_use(ToolAccess::Inbox, tool);
+            assert_eq!(
+                (may_use(&read), may_use(&write)),
+                (reads, writes),
+                "{scopes}"
+            );
         }
     }
 

@@ -79,7 +79,7 @@ async fn each_token_reaches_only_what_it_allows() {
     assert_eq!(sorted(reader.tool_names().await), visible);
     for (tool, arguments) in &calls {
         let message = reader.refused(tool, arguments.clone()).await;
-        assert!(message.contains("can only read tasks"), "{message}");
+        assert!(message.contains("can only read"), "{message}");
     }
     let stranger = Client::new(&family.app, &family.owner, "notes:write").await;
     let names = stranger.tool_names().await;

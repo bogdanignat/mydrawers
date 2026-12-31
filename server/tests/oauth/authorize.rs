@@ -99,8 +99,8 @@ async fn page_shows_who_asks_for_what() {
         .show(&[callback, ("scope", "drawers:write")])
         .await;
     let page = text(writing).await;
-    let exception =
-        "Only comments and the values that items have over time can also be deleted forever.";
+    let exception = "Only comments, the texts of files and the values that items have over time \
+        can also be deleted forever.";
     assert!(page.contains(exception), "{page}");
 }
 

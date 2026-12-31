@@ -2,7 +2,7 @@ use serde_json::json;
 use sqlx::SqliteExecutor;
 use uuid::Uuid;
 
-use super::visible;
+use super::{has_words, visible};
 use crate::{
     actor::fold_search,
     db::now,
@@ -10,16 +10,35 @@ use crate::{
 };
 
 /// The columns of `Item`.
-macro_rules! select {
+macro_rules! columns {
     () => {
-        "SELECT drawer_items.id, drawer_items.drawer_id, drawer_items.title, drawer_items.notes,
-                drawer_items.fields, drawer_items.due_on, drawer_items.version,
+        "drawer_items.id, drawer_items.drawer_id, drawer_items.title, drawer_items.notes,
+                drawer_items.fields, drawer_items.due_on, drawer_items.remind_days_before,
+                drawer_items.remind_since, drawer_items.version,
                 drawer_items.last_actor_type AS actor_type, drawer_items.last_actor_id AS actor_id,
                 drawer_items.last_actor_label AS actor_label, drawer_items.created_at,
-                drawer_items.updated_at
-         FROM drawer_items"
+                drawer_items.updated_at"
     };
 }
+
+macro_rules! select {
+    () => {
+        concat!("SELECT ", columns!(), " FROM drawer_items")
+    };
+}
+
+/// Items with a stored file whose text was not saved.
+macro_rules! lacks_file_text {
+    () => {
+        "EXISTS (
+             SELECT 1 FROM drawer_files
+             WHERE drawer_files.item_id = drawer_items.id AND drawer_files.stored_at IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM drawer_file_texts
+                               WHERE drawer_file_texts.file_id = drawer_files.id))"
+    };
+}
+
+pub(super) use {columns, lacks_file_text};
 
 pub async fn find(
     db: impl SqliteExecutor<'_>,
@@ -39,25 +58,25 @@ pub async fn find(
 }
 
 /// Those in a drawer that the user can see, which the caller has checked, without those in the trash, with
-/// all the words, which must be from `fold_search`, and due before this day, if given. Those with the newest
-/// date in the field `newest_by`, or in `due_on`, first, then the last changed. A field can have values from
-/// before it became a date.
+/// all the words, which must be from `fold_search`, and, if `missing_file_text`, only those that lack the
+/// text of a file. Those with the newest date in the field `newest_by`, or in `due_on`, first, then the last
+/// changed. A field can have values from before it became a date.
 pub async fn matching(
     db: impl SqliteExecutor<'_>,
     drawer_id: &str,
     words: &[String],
-    due_before: Option<&str>,
+    missing_file_text: bool,
     newest_by: Option<&str>,
     limit: u32,
     offset: i64,
 ) -> sqlx::Result<Vec<Item>> {
     sqlx::query_as(concat!(
         select!(),
-        " WHERE drawer_id = ?1 AND trashed_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM json_each(?2) AS word
-                          WHERE instr(drawer_items.search_key, word.value) = 0)
-          AND (?3 IS NULL OR due_on < ?3)
-          ORDER BY CASE ?4 WHEN 'due_on' THEN due_on
+        " WHERE drawer_id = ?1 AND trashed_at IS NULL AND ",
+        has_words!(),
+        " AND (NOT ?3 OR ",
+        lacks_file_text!(),
+        ") ORDER BY CASE ?4 WHEN 'due_on' THEN due_on
                    ELSE (SELECT value FROM json_each(drawer_items.fields)
                          WHERE key = ?4 AND date(value) = value) END DESC NULLS LAST,
                    updated_at DESC, drawer_items.id DESC
@@ -65,7 +84,7 @@ pub async fn matching(
     ))
     .bind(drawer_id)
     .bind(json!(words).to_string())
-    .bind(due_before)
+    .bind(missing_file_text)
     .bind(newest_by)
     .bind(limit)
     .bind(offset)
@@ -79,13 +98,15 @@ pub async fn insert(
     actor: &Actor,
     drawer_id: &str,
     content: &Content,
+    remind_since: Option<i64>,
 ) -> sqlx::Result<String> {
     let id = Uuid::now_v7().to_string();
     sqlx::query(
         "INSERT INTO drawer_items
              (id, drawer_id, title, notes, fields, due_on, search_key, version, last_actor_type,
-              last_actor_id, last_actor_label, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?11)",
+              last_actor_id, last_actor_label, created_at, updated_at, remind_days_before,
+              remind_since)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?11, ?12, ?13)",
     )
     .bind(&id)
     .bind(drawer_id)
@@ -98,6 +119,8 @@ pub async fn insert(
     .bind(&actor.user.id)
     .bind(&actor.label)
     .bind(now())
+    .bind(content.remind_days_before)
+    .bind(remind_since)
     .execute(db)
     .await?;
     Ok(id)
@@ -109,17 +132,20 @@ pub async fn update(
     actor: &Actor,
     id: &str,
     content: &Content,
+    remind_since: Option<i64>,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE drawer_items SET title = ?, notes = ?, fields = ?, due_on = ?, search_key = ?,
-             version = version + 1, updated_at = ?, last_actor_type = ?, last_actor_id = ?,
-             last_actor_label = ?
+        "UPDATE drawer_items SET title = ?, notes = ?, fields = ?, due_on = ?,
+             remind_days_before = ?, remind_since = ?, search_key = ?, version = version + 1,
+             updated_at = ?, last_actor_type = ?, last_actor_id = ?, last_actor_label = ?
          WHERE id = ?",
     )
     .bind(&content.title)
     .bind(&content.notes)
     .bind(json!(content.fields).to_string())
     .bind(&content.due_on)
+    .bind(content.remind_days_before)
+    .bind(remind_since)
     .bind(search_key(content))
     .bind(now())
     .bind(actor.kind)
@@ -159,9 +185,9 @@ pub async fn delete(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Deletes an item that this user has just added, only if nobody has changed it, added files to it or
-/// commented on it, and neither it nor its drawer is in the trash. His own file that was not stored does
-/// not count.
+/// Deletes an item that this user has just added, only if nobody has changed it, added files to it,
+/// commented on it or linked it, and neither it nor its drawer is in the trash. His own file that was not
+/// stored does not count.
 pub async fn delete_untouched(
     db: impl SqliteExecutor<'_>,
     user_id: &str,
@@ -176,7 +202,8 @@ pub async fn delete_untouched(
                        WHERE drawers.id = drawer_items.drawer_id AND drawers.trashed_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM drawer_files
                            WHERE item_id = ?1 AND (stored_at IS NOT NULL OR uploaded_by IS NOT ?2))
-           AND NOT EXISTS (SELECT 1 FROM drawer_comments WHERE item_id = ?1)",
+           AND NOT EXISTS (SELECT 1 FROM drawer_comments WHERE item_id = ?1)
+           AND NOT EXISTS (SELECT 1 FROM drawer_item_links WHERE item_a = ?1 OR item_b = ?1)",
     )
     .bind(id)
     .bind(user_id)

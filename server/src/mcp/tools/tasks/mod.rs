@@ -26,5 +26,4 @@ pub fn tools() -> ToolRouter<Server> {
         + Server::task_change_tools()
         + Server::task_status_tools()
         + Server::occurrence_tools()
-        + Server::inbox_tools()
 }

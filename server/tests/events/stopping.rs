@@ -8,11 +8,15 @@ use mydrawers::{
     db::now,
     events::{Error, subscriptions, target::Target},
     oauth::grants,
-    tasks::{inbox, lists, model::Visibility},
+    tasks::{
+        inbox::{self, Kind},
+        lists,
+        model::Visibility,
+    },
 };
 use rmcp::serde_json::{Map, json};
 
-use crate::helpers::{Setup, URL, status};
+use crate::helpers::{Setup, URL, kinds, status};
 
 #[derive(Debug, Clone, Copy)]
 enum End {
@@ -67,9 +71,14 @@ async fn end(setup: &Setup, how: End, list_id: &str) {
             family.app.execute(hide).await;
         }
         End::Acknowledge => {
-            let items = inbox::read(db, member, None, now()).await.unwrap().items;
+            let items = inbox::read(db, member, None, &Kind::ALL, now())
+                .await
+                .unwrap()
+                .items;
             let ids: Vec<_> = items.into_iter().map(|item| item.id).collect();
-            let done = inbox::acknowledge(db, member, &ids).await.unwrap();
+            let done = inbox::acknowledge(db, member, &ids, &Kind::ALL)
+                .await
+                .unwrap();
             assert_eq!(done.len(), 1);
         }
         End::Expire => {
@@ -135,5 +144,43 @@ async fn an_app_without_access_ends_no_subscription() {
         let refused = subscriptions::unsubscribe(db, &app, &target, now).await;
         assert!(matches!(refused, Err(Error::Forbidden)), "{how:?}");
         assert_eq!(setup.subscriptions().await, 1, "{how:?}");
+    }
+}
+
+/// The app reads tasks and drawers, and has not yet received what is new in either.
+#[tokio::test]
+async fn dates_in_drawers_are_not_sent_after_the_right_is_gone() {
+    let hide = "UPDATE drawers SET visibility = 'private'";
+    let trash = "UPDATE drawer_items SET trashed_at = 1";
+    let narrow = "UPDATE oauth_grants SET scopes = 'tasks:read'";
+    let other = "UPDATE oauth_grants SET scopes = 'drawers:read'";
+    let all = "notes,tasks,drawers";
+    for (change, modules, left) in [
+        (None, all, &["drawer_due", "list_shared"][..]),
+        (Some(hide), all, &["list_shared"]),
+        (Some(trash), all, &["list_shared"]),
+        (Some(narrow), all, &["list_shared"]),
+        (Some(other), all, &["drawer_due"]),
+        (None, "notes,tasks", &["list_shared"]),
+        (None, "notes,drawers", &["drawer_due"]),
+    ] {
+        // Before the first attempt, and while it waits to be sent again.
+        for attempted in [false, true] {
+            let case = format!("{change:?} {modules} {attempted}");
+            let mut setup = Setup::with("tasks:read drawers:read", all).await;
+            setup.subscribe().await;
+            setup.share("Shopping").await;
+            setup.remind_of_item().await;
+            if attempted {
+                setup.receiver.answer_events(status(503));
+                assert_eq!(setup.rounds(now()).await.len(), 2, "{case}");
+                setup.receiver.answer_events(status(200));
+            }
+            if let Some(change) = change {
+                setup.family.app.execute(change).await;
+            }
+            setup.set_modules(modules);
+            assert_eq!(kinds(&setup.rounds(now() + 60).await), left, "{case}");
+        }
     }
 }

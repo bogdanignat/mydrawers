@@ -23,7 +23,7 @@ use crate::{
 /// The ids of the reminders of a user, an hour before the task.
 async fn reminders(family: &Family, actor: &Actor) -> Vec<String> {
     let moment = DateTime::parse_from_rfc3339("2099-01-05T17:00:00Z").unwrap();
-    let inbox = inbox::read(family.db(), actor, None, moment.timestamp()).await;
+    let inbox = inbox::read(family.db(), actor, None, &Kind::ALL, moment.timestamp()).await;
     let items = inbox.unwrap().items.into_iter();
     let reminders = items.filter(|item| item.kind == Kind::Reminder);
     reminders.map(|item| item.id).collect()
@@ -76,7 +76,7 @@ async fn the_assignee_is_told_again_when_the_task_comes_back() {
         .unwrap();
     let id = [add(&family, ana, &list, assigned(titled("Milk"), ion)).await];
     let told = async || {
-        let inbox = inbox::read(db, ion, None, now()).await.unwrap();
+        let inbox = inbox::read(db, ion, None, &Kind::ALL, now()).await.unwrap();
         let items = inbox.items.iter();
         items.filter(|item| item.kind == Kind::TaskAssigned).count()
     };

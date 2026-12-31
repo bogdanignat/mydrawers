@@ -1,5 +1,6 @@
 //! What the users have to be told.
 
+use serde_json::json;
 use sqlx::SqliteExecutor;
 use uuid::Uuid;
 
@@ -75,11 +76,18 @@ macro_rules! open {
     };
 }
 
-/// The newest first. With `id`, at most that one.
+/// For `json_each`.
+fn names(kinds: &[Kind]) -> String {
+    let names: Vec<_> = kinds.iter().map(|kind| kind.as_str()).collect();
+    json!(names).to_string()
+}
+
+/// Only of these kinds, the newest first. With `id`, at most that one.
 pub async fn unacknowledged(
     db: impl SqliteExecutor<'_>,
     user_id: &str,
     id: Option<&str>,
+    kinds: &[Kind],
     now: i64,
     limit: u32,
 ) -> sqlx::Result<Vec<Row>> {
@@ -93,12 +101,14 @@ pub async fn unacknowledged(
                 tasks.reminder_minutes, tasks.reminder_time",
         open!(),
         " AND (?3 IS NULL OR inbox_items.id = ?3)
+              AND inbox_items.kind IN (SELECT value FROM json_each(?5))
           ORDER BY inbox_items.visible_at DESC, inbox_items.id DESC LIMIT ?4"
     ))
     .bind(user_id)
     .bind(now)
     .bind(id)
     .bind(limit)
+    .bind(names(kinds))
     .fetch_all(db)
     .await
 }
@@ -111,10 +121,12 @@ pub struct Notice {
     pub visible_at: i64,
 }
 
-/// The unconfirmed items that came after the subscription and have no delivery for it yet.
+/// The unconfirmed items of these kinds that came after the subscription and have no delivery for it
+/// yet.
 pub async fn unsent(
     db: impl SqliteExecutor<'_>,
     subscription: &Subscription,
+    kinds: &[Kind],
     now: i64,
 ) -> sqlx::Result<Vec<Notice>> {
     sqlx::query_as(concat!(
@@ -123,6 +135,7 @@ pub async fn unsent(
         " AND inbox_items.id > ?3 AND inbox_items.visible_at >= ?4
               AND NOT EXISTS (SELECT 1 FROM event_deliveries
                               WHERE subscription_id = ?5 AND item_id = inbox_items.id)
+              AND inbox_items.kind IN (SELECT value FROM json_each(?6))
           ORDER BY inbox_items.id"
     ))
     .bind(&subscription.user_id)
@@ -130,6 +143,7 @@ pub async fn unsent(
     .bind(&subscription.after_item)
     .bind(subscription.created_at)
     .bind(&subscription.id)
+    .bind(names(kinds))
     .fetch_all(db)
     .await
 }
@@ -138,35 +152,40 @@ pub async fn unsent(
 pub async fn find_open(
     db: impl SqliteExecutor<'_>,
     user_id: &str,
+    kinds: &[Kind],
     now: i64,
     id: &str,
 ) -> sqlx::Result<Option<Notice>> {
     sqlx::query_as(concat!(
         "SELECT inbox_items.id, inbox_items.kind, inbox_items.visible_at",
         open!(),
-        " AND inbox_items.id = ?3"
+        " AND inbox_items.id = ?3
+              AND inbox_items.kind IN (SELECT value FROM json_each(?4))"
     ))
     .bind(user_id)
     .bind(now)
     .bind(id)
+    .bind(names(kinds))
     .fetch_optional(db)
     .await
 }
 
-/// `false` if the user has no such item.
+/// `false` if the user has no such item of these kinds.
 pub async fn acknowledge(
     db: impl SqliteExecutor<'_>,
     user_id: &str,
     id: &str,
+    kinds: &[Kind],
     now: i64,
 ) -> sqlx::Result<bool> {
     let changed = sqlx::query(
         "UPDATE inbox_items SET acknowledged_at = coalesce(acknowledged_at, ?)
-         WHERE id = ? AND user_id = ?",
+         WHERE id = ? AND user_id = ? AND kind IN (SELECT value FROM json_each(?))",
     )
     .bind(now)
     .bind(id)
     .bind(user_id)
+    .bind(names(kinds))
     .execute(db)
     .await?;
     Ok(changed.rows_affected() == 1)

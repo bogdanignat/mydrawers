@@ -19,7 +19,7 @@ const MAX_FIELDS: usize = 12;
 const MAX_COLUMNS: usize = 6;
 const MAX_CHOICES: usize = 10;
 /// In `newest_by` and in the `by` of a chart, the date that every item has.
-const DUE_ON: &str = "due_on";
+pub(super) const DUE_ON: &str = "due_on";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +63,12 @@ pub struct FieldSpec {
     /// Only for `FieldKind::Choice`.
     #[serde(default)]
     pub choices: Vec<String>,
+    /// Of all the values. As `unit_from`, only for `FieldKind::Number`, and never both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// The key of the text or choice field that has the unit of each value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_from: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +99,16 @@ impl ViewSpec {
         let keys: HashSet<_> = fields.iter().map(|field| &field.key).collect();
         if keys.len() < fields.len() {
             return Err(invalid("Two fields cannot have the same key."));
+        }
+        let has_units = |key: &String| {
+            let mut fields = fields.iter().filter(|field| field.key == *key);
+            fields.any(|field| matches!(field.kind, FieldKind::Text | FieldKind::Choice))
+        };
+        let mut units_from = fields.iter().filter_map(|field| field.unit_from.as_ref());
+        if !units_from.all(has_units) {
+            return Err(invalid(
+                "`unit_from` must be the key of a field of the kind `text` or `choice`.",
+            ));
         }
         let mut shown = self.subtitle.iter().chain(&self.badge).chain(&self.columns);
         if !shown.all(|key| keys.contains(key)) {
@@ -129,15 +145,20 @@ impl ViewSpec {
     pub(super) fn apply(&self, old: &Fields, changes: &BTreeMap<String, String>) -> Result<Fields> {
         let mut new = old.clone();
         for (key, value) in changes {
-            let field = self.fields.iter().find(|field| field.key == *key);
-            if value.trim().is_empty() && (field.is_some() || old.0.contains_key(key)) {
+            let field = self.field(key);
+            if value.trim().is_empty() && (field.is_ok() || old.0.contains_key(key)) {
                 new.0.remove(key);
                 continue;
             }
-            let field = field.ok_or_else(|| self.unknown_field())?;
+            let field = field?;
             new.0.insert(key.clone(), field.value(value)?);
         }
         Ok(new)
+    }
+
+    pub(super) fn field(&self, key: &str) -> Result<&FieldSpec> {
+        let field = self.fields.iter().find(|field| field.key == key);
+        field.ok_or_else(|| self.unknown_field())
     }
 
     fn unknown_field(&self) -> Error {
@@ -176,9 +197,25 @@ impl FieldSpec {
         let choices = choices.ok_or_else(|| {
             invalid("The choices must be different, each of 1 to 40 characters, on one line.")
         })?;
+        if self.kind != FieldKind::Number && (self.unit.is_some() || self.unit_from.is_some()) {
+            return Err(invalid(
+                "Only a field of the kind `number` can have `unit` or `unit_from`.",
+            ));
+        }
+        if self.unit.is_some() && self.unit_from.is_some() {
+            return Err(invalid(
+                "A field can have either `unit` or `unit_from`, not both.",
+            ));
+        }
+        let unit = self.unit.map(|unit| {
+            line(&unit, 20).ok_or_else(|| {
+                invalid("The unit of a field must have between 1 and 20 characters, on one line.")
+            })
+        });
         Ok(Self {
             label,
             choices,
+            unit: unit.transpose()?,
             ..self
         })
     }

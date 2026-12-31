@@ -25,9 +25,11 @@ use crate::{
     new_drawer, spec, state, titled,
 };
 
-const READ_TOOLS: [&str; 10] = [
+const READ_TOOLS: [&str; 12] = [
     "drawer_charts_read",
     "drawer_comments_list",
+    "drawer_files_text_read",
+    "drawer_items_history",
     "drawer_items_list",
     "drawer_items_read",
     "drawer_people_list",
@@ -37,14 +39,19 @@ const READ_TOOLS: [&str; 10] = [
     "drawers_read",
     "drawers_trash_list",
 ];
-const WRITE_TOOLS: [&str; 14] = [
+const WRITE_TOOLS: [&str; 19] = [
     "drawer_comments_add",
     "drawer_comments_delete",
     "drawer_files_add",
+    "drawer_files_text_write",
     "drawer_files_upload_link",
+    "drawer_items_batch_update",
     "drawer_items_create",
+    "drawer_items_link",
     "drawer_items_restore",
+    "drawer_items_revert",
     "drawer_items_trash",
+    "drawer_items_unlink",
     "drawer_items_update",
     "drawer_values_delete",
     "drawer_values_save",
@@ -83,13 +90,41 @@ async fn each_token_reaches_only_the_tools_it_allows() {
 }
 
 #[tokio::test]
+async fn the_inbox_needs_tasks_or_drawers() {
+    let family = Family::new().await;
+    let both = &["inbox_acknowledge", "inbox_read"][..];
+    for (scopes, allowed) in [
+        ("drawers:read", &["inbox_read"][..]),
+        ("drawers:write", both),
+        ("tasks:read", &["inbox_read"]),
+        ("tasks:write", both),
+        ("tasks:write drawers:write", both),
+        ("notes:write", &[]),
+    ] {
+        let client = Client::new(&family.app, &family.owner, scopes).await;
+        let mut seen = client.tool_names().await;
+        seen.retain(|name| name.starts_with("inbox"));
+        seen.sort();
+        assert_eq!(seen, allowed, "{scopes}");
+        for tool in both.iter().filter(|tool| !allowed.contains(tool)) {
+            let reason = match allowed.is_empty() {
+                true => "no access to tasks or drawers",
+                false => "can only read the inbox",
+            };
+            refused(&client, tool, &json!({ "ids": ["x"] }), reason).await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_tools_are_missing_without_the_module() {
     let app = TestApp::with(&[("MYDRAWERS_MODULES", "notes")]).await;
     let token = token(&app.state.db, &app.user_id, "notes:read drawers:write").await;
     let client = Client::with_token(&app, &token);
     let names = client.tool_names().await;
     assert_eq!(names.len(), 4 + MEMORY_TOOLS.len());
-    assert!(!names.iter().any(|name| name.starts_with("drawer")));
+    let missing = |name: &String| name.starts_with("drawer") || name.starts_with("inbox");
+    assert!(!names.iter().any(missing));
     let unknown = client.request("tools/call", json!({ "name": "drawers_list" }));
     assert_eq!(unknown.await["error"]["code"], -32602);
 }
@@ -106,8 +141,8 @@ async fn every_tool_says_what_it_does() {
         }
         let hints = &tool["annotations"];
         assert_eq!(hints["readOnlyHint"], READ_TOOLS.contains(&name), "{name}");
-        // Saving values replaces the old ones.
-        let destructive = ["_update", "_trash", "_delete", "_save"];
+        // Saving values or the text of a file replaces the old ones.
+        let destructive = ["_update", "_trash", "_delete", "_save", "_write", "_revert"];
         let destructive = destructive.iter().any(|end| name.ends_with(end));
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
     }
@@ -128,6 +163,10 @@ async fn a_view_spec_has_all_that_its_schema_requires() {
         }
     };
     let mut with_charts = books();
+    with_charts["fields"][1]["unit"] = json!("pages");
+    let price =
+        json!({ "key": "price", "label": "Price", "kind": "number", "unit_from": "author" });
+    with_charts["fields"].as_array_mut().unwrap().push(price);
     with_charts["charts"] = json!([
         { "series": "km" },
         { "field": "pages", "by": "due_on", "from": "2025-01-01", "to": "2025-12-31" },
@@ -137,6 +176,13 @@ async fn a_view_spec_has_all_that_its_schema_requires() {
         let arguments = json!({ "drawer_id": drawer.id });
         let read = client.ok("drawers_read", arguments).await;
         has_all(&read["view_spec"], schema);
+        let field_schema = &schema["properties"]["fields"]["items"];
+        for field in read["view_spec"]["fields"].as_array().unwrap() {
+            has_all(field, field_schema);
+            for key in field.as_object().unwrap().keys() {
+                assert!(field_schema["properties"].get(key).is_some(), "{key}");
+            }
+        }
         let charts = read["view_spec"]["charts"].as_array().unwrap();
         assert_eq!(charts.len(), count);
         let chart_schema = &schema["properties"]["charts"]["items"];
@@ -211,12 +257,13 @@ async fn a_drawer_of_books_goes_through_the_tools() {
         "version": 2, "web_url": book_url, "files": [],
     });
     assert_eq!(client.ok("drawer_items_update", change).await, expected);
-    // Only this one also has the comments.
+    // Only this one also has the comments and the links.
     let mut read = expected.clone();
     read["comment_count"] = json!(0);
     read["comments"] = json!([]);
+    read["links"] = json!([]);
     assert_eq!(client.ok("drawer_items_read", item.clone()).await, read);
-    let due = json!({ "drawer_id": id, "due_before": "2027-03-02" });
+    let due = json!({ "drawer_id": id, "date_to": "2027-03-01" });
     let due = client.ok("drawer_items_list", due).await;
     assert_eq!(due["items"][0]["web_url"], book_url);
     assert_eq!(due["items"].as_array().unwrap().len(), 1);
@@ -292,6 +339,7 @@ async fn an_item_is_read_with_its_files_but_not_their_content() {
         let url = format!("http://localhost:8080/files/{id}");
         json!({
             "id": id, "name": name, "size_bytes": size, "is_image": is_image, "download_url": url,
+            "has_text": false,
         })
     };
     let expected = [

@@ -80,7 +80,8 @@ async fn values_of(
     let Some(field) = fields.find(|field| field.key == *key) else {
         return Ok(Vec::new());
     };
-    let unit = spec.unit.as_deref().unwrap_or_default();
+    let unit = spec.unit.as_ref().or(field.unit.as_ref());
+    let unit = unit.map_or("", String::as_str);
     let rows = charts::dated_fields(tx, &drawer.id, key, by, from, to).await?;
     let values = rows.into_iter().filter_map(|row| {
         Some(Value {

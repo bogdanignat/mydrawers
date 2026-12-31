@@ -18,13 +18,13 @@ use crate::{
 };
 
 async fn read(family: &Family, actor: &Actor) -> Vec<Item> {
-    let inbox = inbox::read(family.db(), actor, None, now()).await;
+    let inbox = inbox::read(family.db(), actor, None, &Kind::ALL, now()).await;
     inbox.unwrap().items
 }
 
 async fn acknowledge(family: &Family, actor: &Actor, item: &Item) {
     let ids = [item.id.clone()];
-    let done = inbox::acknowledge(family.db(), actor, &ids).await;
+    let done = inbox::acknowledge(family.db(), actor, &ids, &Kind::ALL).await;
     done.unwrap();
 }
 
@@ -128,7 +128,9 @@ async fn the_newest_are_shown_when_there_are_too_many() {
             .unwrap();
     }
     // Together with the shared list there are 101.
-    let inbox = inbox::read(db, member, None, now()).await.unwrap();
+    let inbox = inbox::read(db, member, None, &Kind::ALL, now())
+        .await
+        .unwrap();
     assert_eq!((inbox.items.len(), inbox.truncated), (100, true));
     assert_eq!(inbox.items[0].task.as_ref().unwrap().title, "1 49");
     assert!(
@@ -138,7 +140,9 @@ async fn the_newest_are_shown_when_there_are_too_many() {
             .all(|item| item.kind == Kind::TaskAssigned)
     );
     acknowledge(&family, member, &inbox.items[0]).await;
-    let inbox = inbox::read(db, member, None, now()).await.unwrap();
+    let inbox = inbox::read(db, member, None, &Kind::ALL, now())
+        .await
+        .unwrap();
     assert_eq!((inbox.items.len(), inbox.truncated), (100, false));
     assert_eq!(inbox.items[99].kind, Kind::ListShared);
 }

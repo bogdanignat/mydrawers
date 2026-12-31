@@ -2,6 +2,7 @@
 
 use chrono::DateTime;
 use mydrawers::{
+    config::Module,
     db::now,
     tasks::{
         inbox::{self, Item, Kind},
@@ -31,7 +32,7 @@ fn unix(moment: &str) -> i64 {
 
 /// The reminders of a user at a moment.
 async fn read(family: &Family, actor: &Actor, moment: &str) -> Vec<Item> {
-    let inbox = inbox::read(family.db(), actor, None, unix(moment))
+    let inbox = inbox::read(family.db(), actor, None, &Kind::ALL, unix(moment))
         .await
         .unwrap();
     assert!(inbox.items.iter().all(|item| item.kind == Kind::Reminder));
@@ -80,7 +81,7 @@ async fn in_bucharest() -> Family {
 
 async fn acknowledge(family: &Family, actor: &Actor, items: &[Item]) {
     let ids: Vec<_> = items.iter().map(|item| item.id.clone()).collect();
-    let done = inbox::acknowledge(family.db(), actor, &ids).await;
+    let done = inbox::acknowledge(family.db(), actor, &ids, &Kind::ALL).await;
     done.unwrap();
 }
 
@@ -125,7 +126,9 @@ async fn after_a_stop_only_the_last_24_hours_are_announced() {
     assert_eq!(read(&family, owner, EVENING).await.len(), 1);
     // For all users, as when they are delivered.
     let later = unix("2099-01-08T16:00:00Z");
-    inbox::collect(family.db(), None, later).await.unwrap();
+    inbox::collect(family.db(), None, &Module::ALL, later)
+        .await
+        .unwrap();
     let days: Vec<String> = sqlx::query_scalar("SELECT occurs_on FROM inbox_items ORDER BY id")
         .fetch_all(family.db())
         .await
@@ -148,9 +151,11 @@ async fn what_had_started_when_it_was_saved_is_not_announced() {
     };
     let gym = add(&family, owner, &list, gym).await;
     let saved = now();
-    let today = inbox::read(db, owner, None, saved).await.unwrap();
+    let today = inbox::read(db, owner, None, &Kind::ALL, saved)
+        .await
+        .unwrap();
     assert!(today.items.is_empty());
-    let tomorrow = inbox::read(db, owner, None, saved + DAY_SECONDS)
+    let tomorrow = inbox::read(db, owner, None, &Kind::ALL, saved + DAY_SECONDS)
         .await
         .unwrap();
     assert_eq!(tomorrow.items.len(), 1);
@@ -164,7 +169,9 @@ async fn what_had_started_when_it_was_saved_is_not_announced() {
     status::change(db, owner, &[gym], Change::Trash)
         .await
         .unwrap();
-    let today = inbox::read(db, owner, None, now()).await.unwrap();
+    let today = inbox::read(db, owner, None, &Kind::ALL, now())
+        .await
+        .unwrap();
     assert!(today.items.is_empty());
 }
 
@@ -272,7 +279,7 @@ async fn only_active_users_who_see_the_task_are_reminded() {
     let disable = "UPDATE users SET disabled_at = 1 WHERE role = 'admin'";
     family.app.execute(disable).await;
 
-    let collected = inbox::collect(family.db(), None, unix(EVENING)).await;
+    let collected = inbox::collect(family.db(), None, &Module::ALL, unix(EVENING)).await;
     collected.unwrap();
     let reminded: Vec<(String, String)> = sqlx::query_as(
         "SELECT users.name, tasks.title FROM inbox_items JOIN users ON users.id = user_id

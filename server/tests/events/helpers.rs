@@ -2,9 +2,12 @@ use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
 use base64::{Engine, prelude::BASE64_STANDARD};
+use chrono::{Days, Utc};
 use hmac::{Hmac, KeyInit, Mac};
 use mydrawers::{
+    config::Module,
     db::now,
+    drawers::model::ItemUpdate,
     events::{
         Result, round,
         subscriptions::{self, Granted},
@@ -21,10 +24,15 @@ use mydrawers::{
         model::{Actor, List, ListKind, TaskUpdate, Visibility},
     },
 };
-use rmcp::serde_json::{Value, from_slice, json};
+use rmcp::serde_json::{Value, from_slice, from_value, json};
 use sha2::Sha256;
 
-use crate::common::{family::Family, mcp::Client};
+use crate::common::{
+    config,
+    drawers::{add, new_drawer, titled},
+    family::Family,
+    mcp::Client,
+};
 
 pub const URL: &str = "https://receiver.example/hook/private-path";
 const CENTURY: i64 = 100 * 365 * 24 * 60 * 60;
@@ -102,6 +110,11 @@ pub struct Setup {
 
 impl Setup {
     pub async fn new() -> Self {
+        Self::with("tasks:write", "notes,tasks,drawers").await
+    }
+
+    /// With the scopes of the member's app, on a server with these modules.
+    pub async fn with(scopes: &str, modules: &str) -> Self {
         let mut family = Family::new().await;
         let receiver = Receiver::default();
         let receiving = receiver.clone();
@@ -112,12 +125,14 @@ impl Setup {
         let client = "INSERT INTO oauth_clients (client_id, kind, name, redirect_uris, created_at)
             VALUES ('app', 'dcr', 'App', '[]', 0)";
         family.app.execute(client).await;
-        let ion = connect(&family, &family.member, "tasks:write").await;
-        Self {
+        let ion = connect(&family, &family.member, scopes).await;
+        let mut setup = Self {
             family,
             receiver,
             ion,
-        }
+        };
+        setup.set_modules(modules);
+        setup
     }
 
     pub fn client(&self, app: &App) -> Client<'_> {
@@ -133,11 +148,21 @@ impl Setup {
         self.subscribe_with(move || now, arguments, key).await
     }
 
+    pub fn modules(&self) -> &[Module] {
+        &self.family.app.state.config.modules
+    }
+
+    /// As if the server had been started again with these.
+    pub fn set_modules(&mut self, modules: &str) {
+        self.family.app.state.config = Arc::new(config(&[("MYDRAWERS_MODULES", modules)]));
+    }
+
     pub fn member_app(&self) -> subscriptions::App<'_> {
         subscriptions::App {
             user_id: &self.family.member.user.id,
             grant_id: &self.ion.grant_id,
             client_id: "app",
+            modules: self.modules(),
         }
     }
 
@@ -161,7 +186,7 @@ impl Setup {
     /// Rounds until nothing is due, like the server. Returns the events that were sent.
     pub async fn rounds(&self, now: i64) -> Vec<Message> {
         let state = &self.family.app.state;
-        while round::run(&state.db, &state.post_webhook, move || now)
+        while round::run(&state.db, &state.post_webhook, self.modules(), move || now)
             .await
             .unwrap()
         {}
@@ -181,6 +206,21 @@ impl Setup {
         )
         .await;
         shared.unwrap()
+    }
+
+    /// The date of an item in a drawer that everyone sees. The member is reminded of it at once.
+    pub async fn remind_of_item(&self) {
+        let (family, owner) = (&self.family, &self.family.owner);
+        let spec = from_value(json!({ "layout": "list" })).unwrap();
+        let shared = mydrawers::drawers::model::Visibility::Shared;
+        let drawer = new_drawer(family, owner, shared, spec).await;
+        let due_on = Utc::now().date_naive() + Days::new(10);
+        let due = ItemUpdate {
+            due_on: Some(due_on.to_string()),
+            remind_days_before: Some(Some(30)),
+            ..titled("Car insurance")
+        };
+        add(family, owner, &drawer.id, due).await;
     }
 
     pub async fn subscriptions(&self) -> i64 {
@@ -238,4 +278,15 @@ pub fn assert_signed(message: &Message, keys: &[u8]) {
     });
     let signatures: Vec<_> = signatures.collect();
     assert_eq!(header(message, "webhook-signature"), signatures.join(" "));
+}
+
+/// What the messages are about, sorted.
+pub fn kinds(messages: &[Message]) -> Vec<String> {
+    let kinds = messages.iter().map(|message| {
+        let kind = &body(message)["data"]["kind"];
+        kind.as_str().unwrap().to_owned()
+    });
+    let mut kinds: Vec<_> = kinds.collect();
+    kinds.sort();
+    kinds
 }

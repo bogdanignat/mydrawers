@@ -4,7 +4,8 @@ use mydrawers::{
     db::now,
     repo::{members, users::Role},
     tasks::{
-        inbox, lists,
+        inbox::{self, Kind},
+        lists,
         model::{
             Actor, ListKind, State, TaskUpdate,
             Visibility::{Private, Shared},
@@ -59,7 +60,7 @@ async fn a_disabled_user_writes_nothing() {
         ..dated("Pills", "2027-01-04", None)
     };
     let series = add(&family, member, &list, series).await;
-    let item = inbox::read(db, member, None, now())
+    let item = inbox::read(db, member, None, &Kind::ALL, now())
         .await
         .unwrap()
         .items
@@ -103,9 +104,9 @@ async fn a_disabled_user_writes_nothing() {
     assert_eq!(outcome(marked), "forbidden");
     let zone = people::set_timezone(db, member, "Europe/Bucharest").await;
     assert_eq!(outcome(zone), "forbidden");
-    let confirmed = inbox::acknowledge(db, member, &[item.id]).await;
+    let confirmed = inbox::acknowledge(db, member, &[item.id], &Kind::ALL).await;
     assert_eq!(outcome(confirmed), "forbidden");
-    let read = inbox::read(db, member, None, now()).await;
+    let read = inbox::read(db, member, None, &Kind::ALL, now()).await;
     assert_eq!(outcome(read), "forbidden");
     assert_eq!((state(&family).await, rest(&family, member).await), before);
 }

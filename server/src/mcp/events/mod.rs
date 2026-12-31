@@ -12,7 +12,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use sqlx::SqlitePool;
 
-use super::{caller::Caller, internal_error};
+use super::{caller::Caller, internal_error, tools::ToolAccess};
 use crate::{
     auth::scopes::Access,
     config::Module,
@@ -85,6 +85,7 @@ struct Address {
 pub async fn answer(
     db: &SqlitePool,
     post: &Post,
+    modules: &[Module],
     caller: &Caller,
     method: Method,
     params: Option<Value>,
@@ -94,20 +95,26 @@ pub async fn answer(
             let page = params.map(|params| parse::<PaginatedRequestParams>(Some(params)));
             let page = page.transpose()?;
             reject_cursor(page.as_ref())?;
-            let events = match caller.may(Module::Tasks, Access::Read) {
-                true => vec![catalog::item_created()],
-                false => Vec::new(),
+            let kinds = caller.inbox_kinds(Access::Read);
+            let events = match kinds.is_empty() {
+                true => Vec::new(),
+                false => vec![catalog::item_created(&kinds)],
             };
             Ok(json!({ "events": events }))
         }
         Method::Subscribe => {
-            let app = app(caller)?;
+            let app = app(caller, modules)?;
             let asked: Subscribe = parse(params)?;
             let target = Target {
                 event: &asked.name,
                 arguments: &asked.arguments.unwrap_or_default(),
                 url: &asked.delivery.url,
             };
+            if !target.names_only(&caller.inbox_kinds(Access::Read)) {
+                let message = "This access token cannot read items of all these kinds. events/list has \
+                    those that it can.";
+                return Err(ErrorData::new(FORBIDDEN, message, None));
+            }
             let mode = asked.delivery.mode.as_deref().unwrap_or("webhook");
             if asked.name == ITEM_CREATED && mode != "webhook" {
                 let data = json!({ "feature": "deliveryMode" });
@@ -125,7 +132,7 @@ pub async fn answer(
             }))
         }
         Method::Unsubscribe => {
-            let app = app(caller)?;
+            let app = app(caller, modules)?;
             let asked: Unsubscribe = parse(params)?;
             let target = Target {
                 event: &asked.name,
@@ -139,9 +146,9 @@ pub async fn answer(
 }
 
 /// Only a connected app has a user who can disconnect it, and with it the webhook.
-fn app(caller: &Caller) -> Result<App<'_>, ErrorData> {
-    if !caller.may(Module::Tasks, Access::Read) {
-        let message = caller.refusal(Module::Tasks);
+fn app<'a>(caller: &'a Caller, modules: &'a [Module]) -> Result<App<'a>, ErrorData> {
+    if caller.inbox_kinds(Access::Read).is_empty() {
+        let message = ToolAccess::Inbox.refusal(caller);
         return Err(ErrorData::new(FORBIDDEN, message, None));
     }
     let Some(app) = &caller.app else {
@@ -153,6 +160,7 @@ fn app(caller: &Caller) -> Result<App<'_>, ErrorData> {
         user_id: &caller.actor.user.id,
         grant_id: &app.grant_id,
         client_id: &app.client_id,
+        modules,
     })
 }
 

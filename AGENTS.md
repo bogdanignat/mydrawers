@@ -25,8 +25,9 @@ One Rust binary, one SQLite file, one container.
   `drawers::files`. `docs/files.md`: setup, limits and backup.
 - `server/src/memory/`: short, durable facts about the family. Only through MCP, without web pages; not a module, so
   it is always on. `docs/memory.md`: how it works, for users, with a skill to copy.
-- `server/src/tasks/inbox/`: what each user has to be told. Changes of lists and tasks write to it in their
-  own transaction (`events.rs`); reminders are added when it is read (`collect`, safe to repeat).
+- `server/src/tasks/inbox/`: what each user has to be told, on if `tasks` or `drawers` is enabled. Changes of lists and
+  tasks write to it in their own transaction (`events.rs`); reminders, also those of items in drawers
+  (`drawers/reminders.rs`), are added when it is read (`collect`, safe to repeat).
 - `server/src/events/`: MCP Events. Tells connected apps about new inbox items through webhooks: subscriptions,
   signing, and a loop (`worker.rs`, started in `serve.rs`) over one tested `round.rs`. All state is in SQLite.
 - `server/src/outbound/`: the rules for requests to addresses that strangers have chosen.
@@ -87,9 +88,10 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
 - MCP (`server/src/mcp/`) only translates between clients and the services. Tokens become an
   identity only in `auth::bearer::identify`, scopes are checked only in `Caller`: `may` for resources and events,
   `may_use` for tools, by the `ToolAccess` declared in `mcp::tools::by_module`. `Module(m)` needs `read` on the
-  module if the tool has `read_only_hint = true`, otherwise `write`. `AnyMember` (`memory`) needs any active token
-  with access to at least one enabled module, even if only to read. `ServerAdmin` works on the whole server: only an
-  admin may use it, with `write` on all enabled modules. The only exceptions are for what an app does without its
+  module if the tool has `read_only_hint = true`, otherwise `write`. `Inbox` needs the same on at least one of `tasks`
+  and `drawers`, and gives only the kinds of the modules where the token has it (`Caller::inbox_kinds`). `AnyMember`
+  (`memory`) needs any active token with access to at least one enabled module, even if only to read. `ServerAdmin`
+  works on the whole server: only an admin may use it, with `write` on all enabled modules. The only exceptions are for what an app does without its
   token, so its rights are read again each time: `events::access` before each webhook, and `auth::credential`
   for the files that it sends to `/uploads`.
 - What events send has only ids, kinds and times, never titles or names, and the log never has the secret or

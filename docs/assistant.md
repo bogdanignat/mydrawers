@@ -12,13 +12,14 @@ ChatGPT run in the cloud, so your server needs a public `https` address.
 
 When the app connects, you choose for notes, for tasks and for drawers: no access, read only, or read and write.
 
-- **Read only** for tasks is enough to be told what is new and what you have to do today.
-- **Read and write** for tasks is needed to add and complete tasks, and to confirm what you were told. Without it,
-  the app cannot confirm anything, so it tells you the same things again at the next check.
+- **Read only** for tasks is enough to be told what is new in your lists and what you have to do today. For the dates
+  of your drawers, the app needs at least **Read only** for drawers.
+- **Read and write** for tasks is needed to add and complete tasks, and to confirm what you were told about them.
+  Without it, the app tells you the same things again at the next check. The same is true for drawers and their dates.
 - **Read and write** for drawers is needed to make drawers and to add things to them. It also allows moving them to the
   trash, but not deleting them forever: only you can do that, in the web app. The exceptions are the
-  [values over time](drawers.md#values-over-time), such as the odometer of a car, and the
-  [comments](drawers.md#comments), which the app can delete forever.
+  [values over time](drawers.md#values-over-time), such as the odometer of a car, the
+  [comments](drawers.md#comments) and the [texts of files](drawers.md#texts-of-files), which the app can delete forever.
 
 To change this later, disconnect the app and connect it again. Do the same with an app that you connected before your
 server had drawers: it does not get access to them by itself.
@@ -46,7 +47,7 @@ Use your own words. Some examples:
 - **The boxes in the storage room:** "Make a shared drawer for the boxes in the storage room, with the shelf and what is
   in each one." Later: "Which box has the Christmas lights?"
 - **Warranties:** "Make a table with our warranties: the shop, the price and when each one expires." Later: "Which
-  warranties expire before June?"
+  warranties expire before June?" or "Remind us 30 days before each one expires."
 
 [Your own drawers](drawers.md) explains the layouts and who sees what. Pictures, books and PDFs are added by you, in the
 web app, or by an app that [can send files itself](files.md#files-from-an-ai-app), if your server has a
@@ -58,8 +59,9 @@ checklists, such as shopping; a checklist with everything checked off moves to *
 
 ## 5. Be told what is new
 
-Reminders, lists that others share and tasks that they assign to you wait in your **inbox**. mydrawers itself
-sends nothing to your phone; your AI app does, after it reads the inbox.
+Reminders, lists that others share, tasks that they assign to you and the
+[dates of items in drawers](drawers.md#reminders) that have a reminder wait in your **inbox**. mydrawers itself sends
+nothing to your phone; your AI app does, after it reads the inbox.
 
 ### Claude: a scheduled check
 
@@ -87,8 +89,8 @@ In a cloud chat on the web, with the plugin selected, ask:
 ## What leaves your server
 
 When ChatGPT asks to be told, mydrawers sends a short signed message to the address that ChatGPT gave. It has only
-the id of the item, its kind (a reminder, a shared list or an assigned task) and its time. Titles and names are not
-in it.
+the id of the item, its kind (a reminder, a shared list, an assigned task or a date in a drawer) and its time. Titles
+and names are not in it.
 
 To tell you more, the app reads the item from your server, with the access that you gave it. What an app reads
 goes to the company that runs it, as with everything else in a chat.
@@ -103,5 +105,5 @@ goes to the company that runs it, as with everything else in a chat.
 
 - When your AI app runs a check, and whether it notifies you, is decided by that app, not by mydrawers.
 - While your server is stopped, nothing is sent and nothing can be read. After a new start it continues, but
-  reminders older than a day are no longer announced.
+  reminders of tasks older than a day, and those of drawers older than 14 days, are no longer announced.
 - Do not rely on it for anything where a late or missed reminder is dangerous, such as important medicine.

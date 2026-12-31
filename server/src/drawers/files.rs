@@ -1,19 +1,20 @@
 //! The files of items. What is known about them is in the database, their content in the storage.
 
 pub mod links;
+pub mod text;
 mod upload;
 mod via;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use anyhow::{Context, ensure};
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 use tokio::{sync::Semaphore, time::timeout};
 
 use super::{
     Error, FileError, Result, access,
     model::{Actor, DrawerFile},
-    repository::files,
+    repository::{file_texts, files},
 };
 use crate::{
     actor::begin_write,
@@ -90,7 +91,21 @@ pub async fn list_for_items(
     Ok(by_item)
 }
 
-/// For good. Without a storage, its content is deleted when there is one again.
+/// The file, if the actor may see it and it is on this item of this drawer.
+async fn find_in(
+    tx: &mut SqliteConnection,
+    actor: &Actor,
+    drawer_id: &str,
+    item_id: &str,
+    id: &str,
+) -> Result<DrawerFile> {
+    access::find_item_in(&mut *tx, actor, drawer_id, item_id).await?;
+    let file = files::find(tx, &actor.user.id, id).await?;
+    let file = file.filter(|file| file.item_id == item_id);
+    file.ok_or(Error::NotFound("file"))
+}
+
+/// For good, with its text. Without a storage, its content is deleted when there is one again.
 pub async fn delete(
     db: &SqlitePool,
     storage: Option<&Storage>,
@@ -100,12 +115,10 @@ pub async fn delete(
     id: &str,
 ) -> Result<()> {
     let (mut tx, actor) = begin_write(db, actor).await?;
-    access::find_item_in(&mut *tx, &actor, drawer_id, item_id).await?;
-    let file = files::find(&mut *tx, &actor.user.id, id).await?;
-    if file.is_none_or(|file| file.item_id != item_id) {
-        return Err(Error::NotFound("file"));
-    }
+    find_in(&mut tx, &actor, drawer_id, item_id, id).await?;
     files::detach(&mut *tx, id).await?;
+    // Not left for `sweep`, which may never come.
+    file_texts::delete(&mut *tx, id).await?;
     tx.commit().await?;
     if let Some(storage) = storage {
         // If this fails, `sweep` does it later.

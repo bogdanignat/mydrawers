@@ -11,7 +11,7 @@ use tokio::{
 use crate::{
     AppState, app,
     auth::bootstrap,
-    config::{Config, Module},
+    config::Config,
     db,
     drawers::files,
     events::worker,
@@ -19,6 +19,7 @@ use crate::{
     outbound::{download, webhook},
     repo::oauth_states,
     storage::Storage,
+    tasks::inbox,
 };
 
 /// How long open requests and webhooks may take to finish after a stop signal.
@@ -49,8 +50,10 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         upload_slots: files::slots_for_apps(),
         storage,
     };
-    let has_events = state.config.modules.contains(&Module::Tasks);
-    let events = worker::run(db.clone(), state.post_webhook.clone(), stopping.clone());
+    let modules = state.config.modules.clone();
+    let has_events = inbox::is_used_by(&modules);
+    let post = state.post_webhook.clone();
+    let events = worker::run(db.clone(), post, modules, stopping.clone());
     let mut events = has_events.then(|| tokio::spawn(events));
     // Not before listening, because the storage may be slow to answer.
     let sweep = {

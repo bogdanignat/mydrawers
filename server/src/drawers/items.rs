@@ -7,15 +7,20 @@ use sqlx::{SqliteConnection, SqlitePool};
 use super::{
     Result, access, at, invalid,
     model::{Actor, Content, Item, ItemFilter, ItemPage, ItemUpdate, ViewSpec},
+    reminders::MAX_DAYS_BEFORE,
     repository::items,
+    revisions,
     view_spec::is_date,
 };
-use crate::actor::{begin_write, fold_search, line};
+use crate::{
+    actor::{begin_write, fold_search, line},
+    db::now,
+};
 
 const MAX_ITEMS_PER_DRAWER: i64 = 1000;
 const MAX_BATCH_CREATE: usize = 50;
 const MAX_NOTES_CHARS: usize = 10_000;
-const DEFAULT_PAGE: u32 = 30;
+pub(super) const DEFAULT_PAGE: u32 = 30;
 pub(super) const MAX_PAGE: u32 = 100;
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_QUERY_WORDS: usize = 20;
@@ -36,7 +41,8 @@ pub async fn create(
     for (index, new) in new.iter().enumerate() {
         let content = apply(&drawer.view_spec, &Content::default(), new);
         let content = content.map_err(|error| at("items", index, error))?;
-        let id = items::insert(&mut *tx, &actor, drawer_id, &content).await?;
+        let since = remind_since(None, &content);
+        let id = items::insert(&mut *tx, &actor, drawer_id, &content, since).await?;
         created.push(access::find_item(&mut *tx, &actor, &id).await?);
     }
     check_limit(&mut tx, drawer_id).await?;
@@ -56,10 +62,6 @@ pub async fn list(
     filter: &ItemFilter,
 ) -> Result<ItemPage> {
     let words = words(&filter.query)?;
-    let due_before = filter.due_before.as_deref();
-    if due_before.is_some_and(|day| !is_date(day)) {
-        return Err(invalid(BAD_DATE));
-    }
     let limit = filter.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
     // One transaction, so the drawer cannot become private between the two queries.
     let mut tx = db.begin().await?;
@@ -70,7 +72,7 @@ pub async fn list(
         &mut *tx,
         drawer_id,
         &words,
-        due_before,
+        filter.missing_file_text,
         newest_by,
         limit + 1,
         i64::from(filter.offset).min(MAX_ITEMS_PER_DRAWER),
@@ -100,19 +102,32 @@ pub async fn update(
     access::check_version("item", item.version, expected_version)?;
     let drawer = access::find_drawer(&mut *tx, &actor, &item.drawer_id).await?;
     let content = apply(&drawer.view_spec, &item.content, &update)?;
-    if content == item.content {
-        return Ok(item);
-    }
-    items::update(&mut *tx, &actor, id, &content).await?;
-    let updated = access::find_item(&mut *tx, &actor, id).await?;
+    let updated = replace(&mut tx, &actor, item, &content).await?;
     tx.commit().await?;
     Ok(updated)
+}
+
+/// Writes `content` as the next version of `item` and keeps the old one. If they are the same, nothing
+/// changes.
+pub(super) async fn replace(
+    tx: &mut SqliteConnection,
+    actor: &Actor,
+    item: Item,
+    content: &Content,
+) -> Result<Item> {
+    if *content == item.content {
+        return Ok(item);
+    }
+    let since = remind_since(Some(&item), content);
+    revisions::save(tx, actor, &item).await?;
+    items::update(&mut *tx, actor, &item.id, content, since).await?;
+    access::find_item(tx, actor, &item.id).await
 }
 
 const BAD_DATE: &str = "A date must be a real day, as YYYY-MM-DD.";
 
 /// `old` with the changes, validated.
-fn apply(view_spec: &ViewSpec, old: &Content, update: &ItemUpdate) -> Result<Content> {
+pub(super) fn apply(view_spec: &ViewSpec, old: &Content, update: &ItemUpdate) -> Result<Content> {
     // Also when it is missing: a new item cannot be without one.
     let title = update.title.as_ref().unwrap_or(&old.title);
     let title = line(title, 200)
@@ -127,12 +142,36 @@ fn apply(view_spec: &ViewSpec, old: &Content, update: &ItemUpdate) -> Result<Con
         Some(day) if is_date(day) => Some(day.clone()),
         Some(_) => return Err(invalid(BAD_DATE)),
     };
+    let remind_days_before = match update.remind_days_before {
+        // It goes with the date.
+        None => old.remind_days_before.filter(|_| due_on.is_some()),
+        Some(None) => None,
+        Some(Some(days)) if !(0..=MAX_DAYS_BEFORE).contains(&days) => {
+            return Err(invalid(
+                "A reminder can come between 0 and 365 days before the date.",
+            ));
+        }
+        Some(Some(_)) if due_on.is_none() => {
+            return Err(invalid("A reminder needs a due_on date."));
+        }
+        Some(days) => days,
+    };
     Ok(Content {
         title,
         notes: notes.clone(),
         fields: view_spec.apply(&old.fields, &update.fields)?,
         due_on,
+        remind_days_before,
     })
+}
+
+/// From when the reminder of `new` counts: since it or its date was last changed.
+fn remind_since(old: Option<&Item>, new: &Content) -> Option<i64> {
+    new.remind_days_before?;
+    let same = old.filter(|old| {
+        old.content.due_on == new.due_on && old.content.remind_days_before == new.remind_days_before
+    });
+    same.map_or_else(|| Some(now()), |old| old.remind_since)
 }
 
 /// As they are in the search keys.

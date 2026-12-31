@@ -222,7 +222,7 @@ async fn a_drawer_can_show_the_newest_dates_first() {
 }
 
 #[tokio::test]
-async fn items_are_found_by_words_and_by_date() {
+async fn items_are_found_by_words() {
     let family = Family::new().await;
     let (db, owner) = (family.db(), &family.owner);
     let id = drawer(&family, owner, Shared).await.id;
@@ -256,19 +256,7 @@ async fn items_are_found_by_words_and_by_date() {
     }
     let all = found(&family, owner, &id, &query("")).await;
     assert_eq!(all.len(), 2);
-    for (day, count) in [("2027-03-01", 0), ("2027-03-02", 1)] {
-        let filter = ItemFilter {
-            due_before: Some(day.to_owned()),
-            ..ItemFilter::default()
-        };
-        let titles = found(&family, owner, &id, &filter).await;
-        assert_eq!(titles.len(), count, "{day}");
-    }
-    let bad_day = ItemFilter {
-        due_before: Some("2027-3-2".to_owned()),
-        ..ItemFilter::default()
-    };
-    for bad in [bad_day, query(&"a ".repeat(21)), query(&"ș".repeat(201))] {
+    for bad in [query(&"a ".repeat(21)), query(&"ș".repeat(201))] {
         let refused = items::list(db, owner, &id, &bad).await;
         assert_eq!(outcome(refused), "invalid", "{bad:?}");
     }
