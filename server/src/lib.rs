@@ -106,12 +106,18 @@ fn browser_routes(state: AppState) -> Router<AppState> {
         ),
         false => (Router::new(), Router::new(), Router::new()),
     };
+    let modules = &state.config.modules;
+    let search = match modules.contains(&Module::Notes) || modules.contains(&Module::Drawers) {
+        true => Router::new().route("/search", get(pages::search::show)),
+        false => Router::new(),
+    };
     Router::new()
         .route("/", get(pages::dashboard))
         .merge(google)
         .merge(notes)
         .merge(lists)
         .merge(drawers)
+        .merge(search)
         .route("/account", get(pages::account::show))
         .route("/account/name", post(pages::account::rename))
         .route("/account/password", post(pages::account::change_password))

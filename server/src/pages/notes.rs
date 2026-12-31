@@ -9,7 +9,6 @@ pub mod links;
 mod list;
 mod note_form;
 mod read;
-mod search;
 mod trash;
 
 use axum::{
@@ -50,7 +49,6 @@ pub fn editor_routes(state: AppState) -> Router<AppState> {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(links::NOTES, get(list::show))
-        .route("/search", get(search::show))
         .route("/notes/{id}", get(read::show))
         .route("/notes/{id}/download", get(files::download))
         .route("/notes/{id}/share", post(read::share))

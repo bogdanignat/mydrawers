@@ -19,6 +19,7 @@ mod lists_mark;
 mod markup;
 mod members;
 mod reading;
+mod search;
 mod settings;
 mod site;
 mod slow_forms;
