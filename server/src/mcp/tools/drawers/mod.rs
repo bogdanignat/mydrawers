@@ -10,6 +10,7 @@ mod drawers;
 mod files;
 mod files_add;
 mod files_text;
+mod history;
 mod items_change;
 mod items_find;
 mod items_list;
@@ -42,6 +43,7 @@ pub fn tools() -> ToolRouter<Server> {
         + Server::drawer_item_list_tools()
         + Server::drawer_item_find_tools()
         + Server::drawer_item_change_tools()
+        + Server::drawer_item_history_tools()
         + Server::drawer_comment_tools()
         + Server::drawer_file_add_tools()
         + Server::drawer_file_tools()

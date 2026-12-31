@@ -111,6 +111,9 @@ fn drawers_advice(error: &drawers::Error) -> String {
         NotFound("series") => " Use drawer_series_list to find the right key.",
         NotFound("value") => " Use drawer_values_query with the item_id to find its values.",
         NotFound("comment") => " Use drawer_comments_list to find the comments of the item.",
+        NotFound("revision") => {
+            " Use drawer_items_history without a version to list the versions of the item."
+        }
         NotFound(_) => {
             " Use drawer_items_list to find the right id, or drawers_trash_list if the user may have \
              moved it to the trash."

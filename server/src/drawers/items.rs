@@ -9,6 +9,7 @@ use super::{
     model::{Actor, Content, Item, ItemFilter, ItemPage, ItemUpdate, ViewSpec},
     reminders::MAX_DAYS_BEFORE,
     repository::items,
+    revisions,
     view_spec::is_date,
 };
 use crate::{
@@ -105,6 +106,7 @@ pub async fn update(
         return Ok(item);
     }
     let since = remind_since(Some(&item), &content);
+    revisions::save(&mut tx, &actor, &item).await?;
     items::update(&mut *tx, &actor, id, &content, since).await?;
     let updated = access::find_item(&mut *tx, &actor, id).await?;
     tx.commit().await?;

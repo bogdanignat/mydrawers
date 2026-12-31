@@ -13,7 +13,7 @@ macro_rules! select_visible {
     () => {
         concat!(
             "SELECT drawers.id, drawers.owner_id, users.name AS owner_name, drawers.name,
-                    drawers.visibility, drawers.view_spec, drawers.version,
+                    drawers.visibility, drawers.view_spec, drawers.history_from, drawers.version,
                     (SELECT COUNT(*) FROM drawer_items
                      WHERE drawer_items.drawer_id = drawers.id
                        AND drawer_items.trashed_at IS NULL) AS item_count,
@@ -85,13 +85,15 @@ pub async fn update(
     drawer: &Drawer,
 ) -> sqlx::Result<i64> {
     sqlx::query_scalar(
-        "UPDATE drawers SET name = ?, visibility = ?, view_spec = ?, version = version + 1,
-             updated_at = ?, last_actor_type = ?, last_actor_id = ?, last_actor_label = ?
+        "UPDATE drawers SET name = ?, visibility = ?, view_spec = ?, history_from = ?,
+             version = version + 1, updated_at = ?, last_actor_type = ?, last_actor_id = ?,
+             last_actor_label = ?
          WHERE id = ? RETURNING version",
     )
     .bind(&drawer.name)
     .bind(drawer.visibility)
     .bind(json!(drawer.view_spec).to_string())
+    .bind(drawer.history_from)
     .bind(now())
     .bind(actor.kind)
     .bind(&actor.user.id)

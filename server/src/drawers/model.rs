@@ -21,6 +21,8 @@ pub struct Drawer {
     #[sqlx(try_from = "String")]
     pub view_spec: ViewSpec,
     pub item_count: i64,
+    /// The others see only what was replaced in its items after this time.
+    pub history_from: i64,
     pub version: i64,
     #[sqlx(flatten)]
     pub last_actor: RecordedActor,
@@ -88,6 +90,29 @@ pub struct Item {
     pub last_actor: RecordedActor,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// What an item had before a change, without its content.
+#[derive(Debug, sqlx::FromRow)]
+pub struct ItemRevisionInfo {
+    /// The last version of the item that had this content.
+    pub version: i64,
+    pub title: String,
+    /// Who replaced this content, at `created_at`.
+    #[sqlx(flatten)]
+    pub replaced_by: RecordedActor,
+    pub created_at: i64,
+}
+
+/// Like `ItemRevisionInfo`, with the content.
+#[derive(Debug, sqlx::FromRow)]
+pub struct ItemRevision {
+    pub version: i64,
+    #[sqlx(flatten)]
+    pub content: Content,
+    #[sqlx(flatten)]
+    pub replaced_by: RecordedActor,
+    pub created_at: i64,
 }
 
 /// Also describes a new item. What is missing stays as it is.

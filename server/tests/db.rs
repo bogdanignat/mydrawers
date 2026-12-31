@@ -351,6 +351,67 @@ async fn the_inbox_and_its_deliveries_survive_the_dates_of_drawers() {
 }
 
 #[tokio::test]
+async fn the_items_of_drawers_survive_their_history() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("test.db");
+    let options = SqliteConnectOptions::new().filename(&path);
+    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
+    let old = old.unwrap();
+    sqlx::migrate!().run_to(16, &old).await.unwrap();
+    let data = r#"INSERT INTO users (id, email, name, role, created_at)
+            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
+        INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
+                             last_actor_id, last_actor_label, created_at, updated_at)
+            VALUES ('private', 'ana', 'Cars', 'private', '{}', 3, 'user', 'ana', 'Ana', 1, 2),
+                   ('shared', 'ana', 'Books', 'shared', '{}', 1, 'mcp', 'ana', 'Assistant', 3, 4);
+        INSERT INTO drawer_items (id, drawer_id, title, notes, fields, due_on, remind_days_before,
+                                  remind_since, search_key, version, last_actor_type, last_actor_id,
+                                  last_actor_label, created_at, updated_at)
+            VALUES ('car', 'private', 'Car', 'Red', '{"km":"10"}', '2027-03-01', 30, 5, 'car red 10',
+                    4, 'user', 'ana', 'Ana', 5, 6),
+                   ('book', 'shared', 'Ion', '', '{}', NULL, NULL, NULL, 'ion', 1, 'user', 'ana',
+                    'Ana', 7, 8)"#;
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    let drawers = "SELECT group_concat(concat_ws('|', id, owner_id, name, visibility, view_spec,
+            version, last_actor_type, last_actor_label, created_at, updated_at), ' ' ORDER BY id)
+        FROM drawers";
+    let items = "SELECT group_concat(concat_ws('|', id, drawer_id, title, notes, fields, due_on,
+            remind_days_before, remind_since, search_key, version, created_at, updated_at), ' '
+            ORDER BY id)
+        FROM drawer_items";
+    let before = (pragma(&old, drawers).await, pragma(&old, items).await);
+    old.close().await;
+
+    let new = db::open(&path).await.unwrap();
+    let after = (pragma(&new, drawers).await, pragma(&new, items).await);
+    assert_eq!(after, before);
+    let history_from = "SELECT group_concat(history_from, ' ') FROM drawers";
+    assert_eq!(pragma(&new, history_from).await, "0 0");
+
+    for (item, version, actor, valid) in [
+        ("car", 1, "user", true),
+        ("car", 2, "mcp", true),
+        ("book", 1, "user", true),
+        // Each version was replaced only once.
+        ("car", 1, "user", false),
+        ("car", 3, "system", false),
+        ("missing", 1, "user", false),
+    ] {
+        let insert =
+            "INSERT INTO drawer_item_revisions (id, item_id, version, title, notes, fields,
+                actor_type, actor_id, actor_label, created_at)
+            VALUES (hex(randomblob(8)), ?, ?, 'Old', '', '{}', ?, 'ana', 'Ana', 0)";
+        let query = sqlx::query(insert).bind(item).bind(version).bind(actor);
+        let inserted = query.execute(&new).await;
+        assert_eq!(inserted.is_ok(), valid, "{item} {version} {actor}");
+    }
+    let delete = sqlx::query("DELETE FROM drawer_items WHERE id = 'car'");
+    delete.execute(&new).await.unwrap();
+    let left = "SELECT group_concat(item_id, ' ') FROM drawer_item_revisions";
+    assert_eq!(pragma(&new, left).await, "book");
+}
+
+#[tokio::test]
 async fn connections_use_the_expected_settings() {
     let app = TestApp::without_users(&[]).await;
     assert_eq!(pragma(&app.state.db, "PRAGMA journal_mode").await, "wal");

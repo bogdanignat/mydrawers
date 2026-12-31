@@ -7,9 +7,12 @@ use super::{
     access::{self, Operation},
     invalid, members,
     model::{Actor, Drawer, DrawerUpdate, Members, ViewSpec, Visibility},
-    repository::{drawers, members as member_rows},
+    repository::{drawers, members as member_rows, revisions},
 };
-use crate::actor::{begin_write, line};
+use crate::{
+    actor::{begin_write, line},
+    db::now,
+};
 
 const MAX_DRAWERS_PER_OWNER: i64 = 50;
 
@@ -78,8 +81,16 @@ pub async fn update(
     access::check_version("drawer", old.version, expected_version)?;
     let same_look = new.name == old.name && new.view_spec == old.view_spec;
     let same_members = new.members == old.members;
-    if same_look && same_members && new.visibility == old.visibility {
+    let same_access = same_members && new.visibility == old.visibility;
+    if same_look && same_access {
         return Ok(old.version);
+    }
+    if !same_access {
+        // Even if the clock was set back, never earlier than before or than what was already replaced.
+        let latest = revisions::latest_in_drawer(&mut *tx, id)
+            .await?
+            .unwrap_or(0);
+        new.history_from = old.history_from.max(now()).max(latest);
     }
     let version = drawers::update(&mut *tx, &actor, &new).await?;
     if !same_members {

@@ -9,6 +9,7 @@ pub mod files;
 pub mod items;
 pub mod members;
 pub mod reminders;
+pub mod revisions;
 pub mod search;
 pub mod series;
 pub mod trash;
