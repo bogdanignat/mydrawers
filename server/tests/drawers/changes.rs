@@ -241,7 +241,12 @@ async fn items_are_found_by_words_and_by_date() {
     add(&family, owner, &other, titled("Pădurea")).await;
 
     // The third one has the comma below as a separate character.
-    for words in ["REBREANU pădurea", "0%", "s\u{326}tefan hardcover"] {
+    for words in [
+        "REBREANU pădurea",
+        "0%",
+        "s\u{326}tefan hardcover",
+        "padurea stefan",
+    ] {
         let titles = found(&family, &family.member, &id, &query(words)).await;
         assert_eq!(titles, ["Pădurea spânzuraților"], "{words}");
     }
@@ -249,8 +254,11 @@ async fn items_are_found_by_words_and_by_date() {
         let titles = found(&family, owner, &id, &query(words)).await;
         assert!(titles.is_empty(), "{words}");
     }
-    let all = found(&family, owner, &id, &query("")).await;
-    assert_eq!(all.len(), 2);
+    // A word of only combining marks is ignored, so the second one is like an empty query.
+    for words in ["", "\u{326}"] {
+        let all = found(&family, owner, &id, &query(words)).await;
+        assert_eq!(all.len(), 2, "{words:?}");
+    }
     for (day, count) in [("2027-03-01", 0), ("2027-03-02", 1)] {
         let filter = ItemFilter {
             due_before: Some(day.to_owned()),
