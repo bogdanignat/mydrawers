@@ -5,9 +5,9 @@ There are two ways to make a consistent copy while the app is running. Each copy
 A copy contains **everything in the database**: the private notes of all users, email addresses, hashes of passwords
 and tokens. It is not encrypted. Keep it where only you can read it.
 
-**The files in drawers are not in it**, only their names and sizes. Their content is in RustFS or in another S3 bucket,
-which neither these copies nor Litestream include. [Files in drawers](files.md#backup) shows how to copy it, all at once
-or file by file with `admin file`.
+**The files in drawers are not in it**, only their names, sizes and any Markdown texts written for them. The bytes of
+the files are in RustFS or in another S3 bucket, which neither these copies nor Litestream include.
+[Files in drawers](files.md#backup) shows how to copy them, all at once or file by file with `admin file`.
 
 ## Before an update
 

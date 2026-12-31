@@ -7,13 +7,15 @@ Without a storage for them, drawers work the same, only without uploads and down
 
 - The **content** of a file is in an S3-compatible bucket: RustFS next to the app, Cloudflare R2 or another service.
   Its name, its size and the item it belongs to are in the database.
+- The **[text](drawers.md#texts-of-files)** that an AI app saves for a file, as Markdown, is in the SQLite database and
+  in its backups, not in the bucket. It is deleted together with the file.
 - In the web app, files are added with **Add files** in a drawer, where each file becomes an item, or with **Upload** on
   the page of an item. They are downloaded only there. A PDF also has **View**, which opens it in a new tab.
 - ChatGPT can add [a file that you attach in the chat](#files-attached-in-chatgpt) to an item. An AI app that can run
   commands or send HTTP requests can [send a file itself](#files-from-an-ai-app). The others give you the page where you
   can upload it.
-- An AI app sees only the name and the size of a file, and a link that works in a browser where you are signed in. It
-  cannot read what is in the file, or delete one.
+- An AI app sees the name and the size of a file, its saved text, and a link that works in a browser where you are
+  signed in. It cannot get the file itself from the server, or delete one.
 - The files of an item or a drawer in the [trash](drawers.md#trash) cannot be seen or downloaded, but stay in the bucket
   until its owner deletes it forever.
 - Whoever sees a drawer can also download, add and delete its files.
@@ -123,8 +125,8 @@ read them.
 ## Backup
 
 **The copies of the database do not contain the files.** This is true for `admin backup`, for `backup_create` and for
-Litestream. Copy both, [the database](backup.md) first: a file that is added in between is then only left over, not
-missing.
+Litestream. They have only the saved texts of the files. Copy both, [the database](backup.md) first: a file that is
+added in between is then only left over, not missing.
 
 For RustFS, stop it while you copy the volume. The app continues to work, without the files:
 

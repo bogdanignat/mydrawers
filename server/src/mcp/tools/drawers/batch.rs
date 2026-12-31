@@ -164,9 +164,9 @@ impl Server {
     }
 
     /// Bring back an old version of up to 50 items of a drawer, all or none: the title, notes, fields,
-    /// date and reminder, exactly as they were, even if the drawer has other fields now. Files, comments
-    /// and values over time stay as they are. What the items have now is kept as an old version, so this
-    /// can be undone in the same way.
+    /// date and reminder, exactly as they were, even if the drawer has other fields now. Files, comments,
+    /// links and values over time stay as they are. What the items have now is kept as an old version, so
+    /// this can be undone in the same way.
     #[tool(
         title = "Bring back old versions of items",
         annotations(

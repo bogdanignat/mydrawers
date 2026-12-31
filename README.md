@@ -70,18 +70,24 @@ What the AI can do:
 | `notes_create`, `notes_update`, `notes_append`, `folders_create` | Write. |
 | `notes_trash` | Move a note to the trash. No tool can delete a note forever. |
 | `agenda_read` | What you have to do today, or on other days, in your time zone. |
-| `inbox_read` | What you have to be told: reminders, lists that others shared, tasks assigned to you. |
+| `inbox_read` | What you have to be told: reminders, lists that others shared, tasks assigned to you, dates of items in drawers that are near. |
 | `inbox_acknowledge` | Confirm that you were told, for all your AI apps. |
 | `lists_list`, `tasks_list`, `members_list`, `profile_read` | Read to-do lists and checklists, and who can be assigned. |
 | `lists_create`, `lists_update`, `tasks_create`, `tasks_update`, `tasks_complete`, `profile_update` | Write to-do lists, checklists and tasks, also a weekly schedule of tasks that repeat, with reminders, and set your time zone. |
 | `occurrences_update` | Mark one day of a repeating task as done or skipped. |
 | `lists_share` | Share a list with **all** members, or make it private again. |
 | `tasks_trash`, `tasks_restore` | Delete tasks and bring them back. |
-| `drawers_list`, `drawers_read`, `drawer_items_list`, `drawer_items_read` | Find and read drawers and their items, with the names of the files and the newest comments. |
-| `drawers_create`, `drawers_update`, `drawer_items_create`, `drawer_items_update` | Make and change drawers and their items, and share a drawer with **all** members or only with the ones you choose. |
+| `drawers_list`, `drawers_read` | Find and read drawers. |
+| `drawer_items_list` | Search the items of one drawer or of all, also in the texts of their files, and filter them by dates and fields, with exact totals. |
+| `drawer_items_read` | Read an item, with the names of its files, its newest comments and the items linked to it. |
+| `drawers_create`, `drawers_update`, `drawer_items_create`, `drawer_items_update` | Make and change drawers and their items, with a reminder before the date of an item, and share a drawer with **all** members or only with the ones you choose. |
+| `drawer_items_batch_update` | Change up to 50 items of a drawer at once. |
+| `drawer_items_history`, `drawer_items_revert` | See the old versions of an item, and bring back those of up to 50 items at once. |
+| `drawer_items_link`, `drawer_items_unlink` | Link two items that belong together, also from different drawers, or remove the link. |
 | `drawer_people_list` | See with whom a drawer can be shared. |
 | `drawer_files_add` | Add a file [attached in a chat with ChatGPT](docs/files.md#files-attached-in-chatgpt) to an item. |
 | `drawer_files_upload_link` | Get a link with which the app can add [a file](docs/files.md#files-from-an-ai-app) to an item. |
+| `drawer_files_text_write`, `drawer_files_text_read` | Save what is written in a file, [as Markdown](docs/drawers.md#texts-of-files), and read it later. |
 | `drawers_trash`, `drawer_items_trash` | Move a drawer, or up to 100 of its items at once, to the trash. No tool can delete one forever. |
 | `drawers_trash_list`, `drawers_restore`, `drawer_items_restore` | See what is in the trash of your own drawers and bring it back. |
 | `drawer_series_list`, `drawer_values_query` | Read the numbers that items have over time, such as the odometer of a car, for example for a chart. |

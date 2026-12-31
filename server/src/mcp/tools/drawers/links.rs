@@ -66,7 +66,8 @@ struct Unlinked {
 impl Server {
     /// Link two items that belong together, from the same drawer or from different ones, such as a car
     /// and the invoice of its service. The link has no direction: drawer_items_read shows it on both
-    /// items, but only to those who see both drawers. An item can have at most 50 links.
+    /// items, but only to those who see both drawers. An item can have at most 50 links, counting also
+    /// those to items in the trash or in drawers that the user cannot see.
     #[tool(
         title = "Link two items",
         annotations(
