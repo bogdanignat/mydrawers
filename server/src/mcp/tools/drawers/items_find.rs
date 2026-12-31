@@ -22,8 +22,8 @@ const NEWEST_COMMENTS: u32 = 10;
 #[serde(deny_unknown_fields)]
 struct ListItems {
     drawer_id: String,
-    /// Words that must all appear in the title, notes or field values, at most 20. Accents matter,
-    /// case does not.
+    /// Words that must all appear in the title, notes or field values, at most 20. Neither
+    /// accents nor case matter.
     #[schemars(length(max = 200))]
     query: Option<String>,
     /// Only the items with a date before this day, as YYYY-MM-DD.

@@ -1,7 +1,7 @@
 //! What the modules share: who makes a change, who else may see it, and how names are checked.
 
 use sqlx::{Sqlite, SqlitePool, Transaction};
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::{
     db,
@@ -77,10 +77,47 @@ pub fn fold(text: &str) -> String {
     text.to_lowercase().nfc().collect()
 }
 
+/// The form in which text is searched: like `fold`, but `ș` also equals `s`. Not for names, which can
+/// differ only by such marks.
+pub fn fold_search(text: &str) -> String {
+    let letters = text.to_lowercase();
+    letters
+        .nfd()
+        .filter(|one| !is_combining_mark(*one))
+        .collect()
+}
+
 /// The trimmed text, if it has between 1 and `max_chars` characters on one line.
 pub fn line(raw: &str, max_chars: usize) -> Option<String> {
     let text = raw.trim();
     let valid =
         !text.is_empty() && text.chars().count() <= max_chars && !text.contains(char::is_control);
     valid.then(|| text.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_ignores_case_and_diacritics() {
+        for (text, folded) in [
+            ("ĂăÂâÎîȘșŞşȚțŢţ", "aaaaiisssstttt"),
+            ("Éüñ", "eun"),
+            ("s\u{326}i S\u{327}I", "si si"),
+            ("Plain text, 100%\n", "plain text, 100%\n"),
+            ("\u{326}", ""),
+        ] {
+            assert_eq!(fold_search(text), folded, "{text:?}");
+            // So the key of a row can be made from its old key.
+            assert_eq!(fold_search(&fold(text)), folded, "{text:?}");
+            assert_eq!(fold_search(folded), folded, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn names_keep_their_diacritics() {
+        assert_eq!(fold("S\u{326}I"), "și");
+        assert_ne!(fold("și"), fold("si"));
+    }
 }

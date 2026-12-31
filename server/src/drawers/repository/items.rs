@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::visible;
 use crate::{
-    actor::fold,
+    actor::fold_search,
     db::now,
     drawers::model::{Actor, Content, Item},
 };
@@ -39,9 +39,9 @@ pub async fn find(
 }
 
 /// Those in a drawer that the user can see, which the caller has checked, without those in the trash, with
-/// all the words, which must be folded, and due before this day, if given. Those with the newest date in the
-/// field `newest_by`, or in `due_on`, first, then the last changed. A field can have values from before it
-/// became a date.
+/// all the words, which must be from `fold_search`, and due before this day, if given. Those with the newest
+/// date in the field `newest_by`, or in `due_on`, first, then the last changed. A field can have values from
+/// before it became a date.
 pub async fn matching(
     db: impl SqliteExecutor<'_>,
     drawer_id: &str,
@@ -216,5 +216,5 @@ fn search_key(content: &Content) -> String {
         text.push(' ');
         text.push_str(value);
     }
-    fold(&text)
+    fold_search(&text)
 }

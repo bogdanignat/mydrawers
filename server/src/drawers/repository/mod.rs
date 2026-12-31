@@ -6,6 +6,7 @@ pub mod drawers;
 pub mod files;
 pub mod items;
 pub mod members;
+pub mod search;
 pub mod series;
 pub mod trash;
 pub mod upload_links;
