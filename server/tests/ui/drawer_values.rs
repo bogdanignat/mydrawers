@@ -323,6 +323,79 @@ async fn the_values_of_one_item_are_shown_alone() {
 }
 
 #[tokio::test]
+async fn a_few_items_have_colors_and_a_legend() {
+    let site = Site::new().await;
+    let (drawer, car) = books(&site, Shared, "list").await;
+    let path = format!("/drawers/{}/values", drawer.id);
+    let history = |last, high| {
+        let last = NewValue {
+            high,
+            ..km("2026-01-06", last)
+        };
+        vec![km("2026-01-05", 1.0), last]
+    };
+    save(
+        &site,
+        &drawer.id,
+        &car.id,
+        "Odometer",
+        history(2.0, Some(1.5)),
+    )
+    .await;
+    let page = site.page(&path, &site.member).await;
+    assert!(!page.contains("text-chart-") && !page.contains("Colors of the items"));
+
+    for count in 2..=7 {
+        let van = format!("Van {count}");
+        let new = titled(if count == 2 { HOSTILE } else { &van });
+        let item = add(&site.family, &site.family.owner, &drawer.id, new).await;
+        save(&site, &drawer.id, &item.id, "Odometer", history(3.0, None)).await;
+        let page = site.page(&path, &site.member).await;
+        assert_clean("colors", &page);
+        // Red is stronger than the color of the item.
+        assert_eq!(page.matches("<g class=\"text-danger\"").count(), 1);
+        assert_eq!(page.matches("<polyline").count(), count);
+        if count == 7 {
+            assert!(!page.contains("text-chart-") && !page.contains("Colors of the items"));
+            continue;
+        }
+        assert_eq!(
+            page.matches("<g class=\"text-chart-").count(),
+            count * 2 - 1
+        );
+        let (_, legend) = page
+            .split_once("aria-label=\"Colors of the items\"")
+            .unwrap();
+        let (legend, _) = legend.split_once("</ul>").unwrap();
+        assert_eq!(legend.matches("bg-current text-chart-").count(), count);
+        let points = page.split("data-time=").skip(1);
+        let points: Vec<_> = points.map(|one| one.split("</title>").next()).collect();
+        for color in 1..=count {
+            // The title next to a color is that of the points on the line with the same color.
+            let dot = format!("text-chart-{color}\"></span>");
+            let (_, title) = legend.split_once(&dot).unwrap();
+            let title = title.split(['<', '>']).nth(2).unwrap();
+            let line = format!("<polyline class=\"text-chart-{color}\"");
+            assert_eq!(page.matches(&line).count(), 1, "{count}: {color}");
+            let (_, line) = page.split_once(&line).unwrap();
+            let (_, line) = line.split_once("data-line=\"").unwrap();
+            let (line, _) = line.split_once('"').unwrap();
+            let indexes: Vec<usize> = line
+                .split_whitespace()
+                .map(|i| i.parse().unwrap())
+                .collect();
+            assert_eq!(indexes.len(), 2, "{count}: {color}");
+            for index in indexes {
+                let about = points[index].unwrap();
+                assert!(about.ends_with(&format!("\n{title}")), "{title}: {about}");
+            }
+        }
+        assert!(legend.contains(&format!(">{}<", car.content.title)));
+        assert!(legend.contains(">&#34;&#39;&#62;&#60;script&#62;alert(1)"));
+    }
+}
+
+#[tokio::test]
 async fn values_outside_their_limits_are_marked() {
     let site = Site::new().await;
     let (drawer, item) = books(&site, Shared, "list").await;

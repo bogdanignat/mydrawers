@@ -3,6 +3,7 @@
 @source "../templates";
 @source inline("depth-{0..7}");
 @source inline("bg-drawer-{sage,ochre,slate,amber,emerald,sky,rose,violet}");
+@source inline("text-chart-{1..6}");
 
 /* Every color of the UI: the light value, then the dark one. */
 @theme {
@@ -29,6 +30,13 @@
   --color-drawer-sky: light-dark(#afd8ec, #234a5e);
   --color-drawer-rose: light-dark(#eec1c4, #5c3339);
   --color-drawer-violet: light-dark(#d1c6e9, #463b60);
+  /* The items on a chart. None is close to `danger`, which marks the values outside their limits. */
+  --color-chart-1: var(--color-accent);
+  --color-chart-2: light-dark(#a8740f, #e0b84f);
+  --color-chart-3: light-dark(#2f6fc0, #6ea8ec);
+  --color-chart-4: light-dark(#7c4fc4, #b79cf2);
+  --color-chart-5: light-dark(#1297a1, #099faa);
+  --color-chart-6: light-dark(#578d07, #68a112);
   /* On a color chosen by the user, which is the same in both themes. */
   --color-on-light: #23211e;
   --color-on-dark: #f8f6f2;
