@@ -185,9 +185,9 @@ pub async fn delete(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Deletes an item that this user has just added, only if nobody has changed it, added files to it or
-/// commented on it, and neither it nor its drawer is in the trash. His own file that was not stored does
-/// not count.
+/// Deletes an item that this user has just added, only if nobody has changed it, added files to it,
+/// commented on it or linked it, and neither it nor its drawer is in the trash. His own file that was not
+/// stored does not count.
 pub async fn delete_untouched(
     db: impl SqliteExecutor<'_>,
     user_id: &str,
@@ -202,7 +202,8 @@ pub async fn delete_untouched(
                        WHERE drawers.id = drawer_items.drawer_id AND drawers.trashed_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM drawer_files
                            WHERE item_id = ?1 AND (stored_at IS NOT NULL OR uploaded_by IS NOT ?2))
-           AND NOT EXISTS (SELECT 1 FROM drawer_comments WHERE item_id = ?1)",
+           AND NOT EXISTS (SELECT 1 FROM drawer_comments WHERE item_id = ?1)
+           AND NOT EXISTS (SELECT 1 FROM drawer_item_links WHERE item_a = ?1 OR item_b = ?1)",
     )
     .bind(id)
     .bind(user_id)

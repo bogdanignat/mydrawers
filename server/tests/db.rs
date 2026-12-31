@@ -412,6 +412,60 @@ async fn the_items_of_drawers_survive_their_history() {
 }
 
 #[tokio::test]
+async fn links_are_added_to_a_database_that_has_items() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("test.db");
+    let options = SqliteConnectOptions::new().filename(&path);
+    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
+    let old = old.unwrap();
+    sqlx::migrate!().run_to(17, &old).await.unwrap();
+    let data = "INSERT INTO users (id, email, name, role, created_at)
+            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
+        INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
+                             last_actor_id, last_actor_label, created_at, updated_at)
+            VALUES ('drawer', 'ana', 'Cars', 'private', '{}', 1, 'user', 'ana', 'Ana', 0, 0);
+        INSERT INTO drawer_items (id, drawer_id, title, search_key, version, last_actor_type,
+                                  last_actor_id, last_actor_label, created_at, updated_at)
+            SELECT value, 'drawer', 'Car', 'car', 1, 'user', 'ana', 'Ana', 0, 0
+            FROM json_each('[\"a\", \"b\", \"c\"]')";
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    old.close().await;
+
+    let new = db::open(&path).await.unwrap();
+    let kept = "SELECT group_concat(id || title, ' ' ORDER BY id) FROM drawer_items";
+    assert_eq!(pragma(&new, kept).await, "aCar bCar cCar");
+    for (first, second, kind, valid) in [
+        ("a", "b", "user", true),
+        ("b", "c", "mcp", true),
+        // Twice, in the wrong order, to itself, to nothing, by nobody known.
+        ("a", "b", "user", false),
+        ("b", "a", "user", false),
+        ("a", "a", "user", false),
+        ("a", "missing", "user", false),
+        ("a", "c", "other", false),
+    ] {
+        let insert = "INSERT INTO drawer_item_links
+                (item_a, item_b, actor_type, actor_id, actor_label, created_at)
+            VALUES (?, ?, ?, 'ana', 'Ana', 0)";
+        let query = sqlx::query(insert).bind(first).bind(second).bind(kind);
+        let inserted = query.execute(&new).await;
+        assert_eq!(inserted.is_ok(), valid, "{first} {second} {kind}");
+    }
+
+    // A link goes with either of its items.
+    let left = "SELECT coalesce(group_concat(item_a || item_b, ' ' ORDER BY item_a), '')
+        FROM drawer_item_links";
+    assert_eq!(pragma(&new, left).await, "ab bc");
+    for (delete, expected) in [
+        ("DELETE FROM drawer_items WHERE id = 'a'", "bc"),
+        ("DELETE FROM drawer_items WHERE id = 'c'", ""),
+    ] {
+        sqlx::query(delete).execute(&new).await.unwrap();
+        assert_eq!(pragma(&new, left).await, expected);
+    }
+}
+
+#[tokio::test]
 async fn connections_use_the_expected_settings() {
     let app = TestApp::without_users(&[]).await;
     assert_eq!(pragma(&app.state.db, "PRAGMA journal_mode").await, "wal");

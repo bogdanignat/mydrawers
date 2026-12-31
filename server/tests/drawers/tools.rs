@@ -39,15 +39,17 @@ const READ_TOOLS: [&str; 12] = [
     "drawers_read",
     "drawers_trash_list",
 ];
-const WRITE_TOOLS: [&str; 15] = [
+const WRITE_TOOLS: [&str; 17] = [
     "drawer_comments_add",
     "drawer_comments_delete",
     "drawer_files_add",
     "drawer_files_text_write",
     "drawer_files_upload_link",
     "drawer_items_create",
+    "drawer_items_link",
     "drawer_items_restore",
     "drawer_items_trash",
+    "drawer_items_unlink",
     "drawer_items_update",
     "drawer_values_delete",
     "drawer_values_save",
@@ -253,10 +255,11 @@ async fn a_drawer_of_books_goes_through_the_tools() {
         "version": 2, "web_url": book_url, "files": [],
     });
     assert_eq!(client.ok("drawer_items_update", change).await, expected);
-    // Only this one also has the comments.
+    // Only this one also has the comments and the links.
     let mut read = expected.clone();
     read["comment_count"] = json!(0);
     read["comments"] = json!([]);
+    read["links"] = json!([]);
     assert_eq!(client.ok("drawer_items_read", item.clone()).await, read);
     let due = json!({ "drawer_id": id, "date_to": "2027-03-01" });
     let due = client.ok("drawer_items_list", due).await;

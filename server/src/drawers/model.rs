@@ -199,6 +199,15 @@ pub struct CommentPage {
     pub next: Option<Cursor>,
 }
 
+/// The other end of a link, as an item shows it.
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct LinkedItem {
+    pub drawer_id: String,
+    pub drawer_name: String,
+    pub item_id: String,
+    pub title: String,
+}
+
 #[derive(Debug, sqlx::FromRow)]
 pub struct TrashedDrawer {
     pub id: String,

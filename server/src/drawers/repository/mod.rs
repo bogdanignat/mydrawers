@@ -1,5 +1,5 @@
-//! All SQL about drawers, their items, files, values and comments. In every query that reads them for a
-//! user, `?1` is that user.
+//! All SQL about drawers, their items, files, values, comments and links. In every query that reads them for
+//! a user, `?1` is that user.
 
 pub mod charts;
 pub mod comments;
@@ -7,6 +7,7 @@ pub mod drawers;
 pub mod file_texts;
 pub mod files;
 pub mod items;
+pub mod links;
 pub mod members;
 pub mod reminders;
 pub mod revisions;
