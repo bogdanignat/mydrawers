@@ -12,7 +12,10 @@ mod files_add;
 mod files_text;
 mod items_change;
 mod items_find;
+mod items_list;
 mod people;
+#[expect(dead_code, reason = "only the schemas are used")]
+mod schema;
 mod summary;
 mod trash;
 mod values_change;
@@ -36,6 +39,7 @@ use crate::{
 pub fn tools() -> ToolRouter<Server> {
     Server::drawer_tools()
         + Server::drawer_people_tools()
+        + Server::drawer_item_list_tools()
         + Server::drawer_item_find_tools()
         + Server::drawer_item_change_tools()
         + Server::drawer_comment_tools()

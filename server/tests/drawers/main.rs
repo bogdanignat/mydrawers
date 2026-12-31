@@ -11,6 +11,7 @@ mod file_texts;
 mod files;
 mod files_add;
 mod members;
+mod query;
 mod reminders;
 mod search;
 mod tools;

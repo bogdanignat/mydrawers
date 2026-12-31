@@ -119,11 +119,36 @@ pub struct DueItem {
 pub struct ItemFilter {
     /// Words that the item must have, all of them, in any order, in itself or in the texts of its files.
     pub query: String,
-    /// Only the items due before this day.
-    pub due_before: Option<String>,
+    /// Only the items with a stored file that has no text.
+    pub missing_file_text: bool,
     pub limit: Option<u32>,
     /// How many of the first ones to skip.
     pub offset: u32,
+}
+
+/// What `query` and `search::items` look for. Everything given must match.
+#[derive(Debug, Default)]
+pub struct ItemQuery {
+    pub filter: ItemFilter,
+    /// Which date is between `date_from` and `date_to`, both included: the key of a date field, or `due_on`,
+    /// which is also the default.
+    pub date_field: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub field_filters: Vec<FieldFilter>,
+    /// The key of a number field to add up.
+    pub sum_field: Option<String>,
+    /// The key of a field, or `due_on`: a total for each of its values.
+    pub group_by: Option<String>,
+}
+
+/// Has at least one of `eq`, `min` and `max`, the last two included and not for texts and choices.
+#[derive(Debug, Default)]
+pub struct FieldFilter {
+    pub key: String,
+    pub eq: Option<String>,
+    pub min: Option<String>,
+    pub max: Option<String>,
 }
 
 #[derive(Debug, sqlx::FromRow)]

@@ -10,17 +10,35 @@ use crate::{
 };
 
 /// The columns of `Item`.
-macro_rules! select {
+macro_rules! columns {
     () => {
-        "SELECT drawer_items.id, drawer_items.drawer_id, drawer_items.title, drawer_items.notes,
+        "drawer_items.id, drawer_items.drawer_id, drawer_items.title, drawer_items.notes,
                 drawer_items.fields, drawer_items.due_on, drawer_items.remind_days_before,
                 drawer_items.remind_since, drawer_items.version,
                 drawer_items.last_actor_type AS actor_type, drawer_items.last_actor_id AS actor_id,
                 drawer_items.last_actor_label AS actor_label, drawer_items.created_at,
-                drawer_items.updated_at
-         FROM drawer_items"
+                drawer_items.updated_at"
     };
 }
+
+macro_rules! select {
+    () => {
+        concat!("SELECT ", columns!(), " FROM drawer_items")
+    };
+}
+
+/// Items with a stored file whose text was not saved.
+macro_rules! lacks_file_text {
+    () => {
+        "EXISTS (
+             SELECT 1 FROM drawer_files
+             WHERE drawer_files.item_id = drawer_items.id AND drawer_files.stored_at IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM drawer_file_texts
+                               WHERE drawer_file_texts.file_id = drawer_files.id))"
+    };
+}
+
+pub(super) use {columns, lacks_file_text};
 
 pub async fn find(
     db: impl SqliteExecutor<'_>,
@@ -40,14 +58,14 @@ pub async fn find(
 }
 
 /// Those in a drawer that the user can see, which the caller has checked, without those in the trash, with
-/// all the words, which must be from `fold_search`, and due before this day, if given. Those with the newest
-/// date in the field `newest_by`, or in `due_on`, first, then the last changed. A field can have values from
-/// before it became a date.
+/// all the words, which must be from `fold_search`, and, if `missing_file_text`, only those that lack the
+/// text of a file. Those with the newest date in the field `newest_by`, or in `due_on`, first, then the last
+/// changed. A field can have values from before it became a date.
 pub async fn matching(
     db: impl SqliteExecutor<'_>,
     drawer_id: &str,
     words: &[String],
-    due_before: Option<&str>,
+    missing_file_text: bool,
     newest_by: Option<&str>,
     limit: u32,
     offset: i64,
@@ -56,8 +74,9 @@ pub async fn matching(
         select!(),
         " WHERE drawer_id = ?1 AND trashed_at IS NULL AND ",
         has_words!(),
-        " AND (?3 IS NULL OR due_on < ?3)
-          ORDER BY CASE ?4 WHEN 'due_on' THEN due_on
+        " AND (NOT ?3 OR ",
+        lacks_file_text!(),
+        ") ORDER BY CASE ?4 WHEN 'due_on' THEN due_on
                    ELSE (SELECT value FROM json_each(drawer_items.fields)
                          WHERE key = ?4 AND date(value) = value) END DESC NULLS LAST,
                    updated_at DESC, drawer_items.id DESC
@@ -65,7 +84,7 @@ pub async fn matching(
     ))
     .bind(drawer_id)
     .bind(json!(words).to_string())
-    .bind(due_before)
+    .bind(missing_file_text)
     .bind(newest_by)
     .bind(limit)
     .bind(offset)

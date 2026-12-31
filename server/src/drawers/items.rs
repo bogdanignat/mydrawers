@@ -19,7 +19,7 @@ use crate::{
 const MAX_ITEMS_PER_DRAWER: i64 = 1000;
 const MAX_BATCH_CREATE: usize = 50;
 const MAX_NOTES_CHARS: usize = 10_000;
-const DEFAULT_PAGE: u32 = 30;
+pub(super) const DEFAULT_PAGE: u32 = 30;
 pub(super) const MAX_PAGE: u32 = 100;
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_QUERY_WORDS: usize = 20;
@@ -61,10 +61,6 @@ pub async fn list(
     filter: &ItemFilter,
 ) -> Result<ItemPage> {
     let words = words(&filter.query)?;
-    let due_before = filter.due_before.as_deref();
-    if due_before.is_some_and(|day| !is_date(day)) {
-        return Err(invalid(BAD_DATE));
-    }
     let limit = filter.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
     // One transaction, so the drawer cannot become private between the two queries.
     let mut tx = db.begin().await?;
@@ -75,7 +71,7 @@ pub async fn list(
         &mut *tx,
         drawer_id,
         &words,
-        due_before,
+        filter.missing_file_text,
         newest_by,
         limit + 1,
         i64::from(filter.offset).min(MAX_ITEMS_PER_DRAWER),

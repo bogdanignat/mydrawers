@@ -3,10 +3,11 @@
 use sqlx::SqlitePool;
 
 use super::{
-    Result,
+    Result, invalid,
     items::{MAX_PAGE, words},
-    model::Actor,
+    model::{Actor, Item, ItemQuery, ViewSpec},
     repository::search,
+    view_spec::DUE_ON,
 };
 use crate::{actor::fold_search, db::begin_write};
 
@@ -33,6 +34,52 @@ pub async fn search(
     }
     let limit = limit.clamp(1, MAX_PAGE);
     Ok(search::matching(db, &actor.user.id, &words, limit).await?)
+}
+
+/// An item with what is needed of its drawer.
+#[derive(Debug, sqlx::FromRow)]
+pub struct FoundItem {
+    pub drawer_name: String,
+    #[sqlx(try_from = "String")]
+    pub view_spec: ViewSpec,
+    #[sqlx(flatten)]
+    pub item: Item,
+}
+
+#[derive(Debug)]
+pub struct GlobalItemPage {
+    pub items: Vec<FoundItem>,
+    pub has_more: bool,
+    /// On all pages.
+    pub total_matches: i64,
+}
+
+/// The last changed first, also without words. Refuses what depends on the fields of a drawer: each has its
+/// own.
+pub async fn items(db: &SqlitePool, actor: &Actor, query: &ItemQuery) -> Result<GlobalItemPage> {
+    if !query.field_filters.is_empty()
+        || query.date_field.as_ref().is_some_and(|key| key != DUE_ON)
+        || query.sum_field.is_some()
+        || query.group_by.is_some()
+    {
+        return Err(invalid(
+            "`field_filters`, `sum_field`, `group_by` and a `date_field` other than `due_on` need a \
+             `drawer_id`: each drawer has its own fields.",
+        ));
+    }
+    let words = words(&query.filter.query)?;
+    query.days()?;
+    let limit = query.page_size()?;
+    // One transaction, so the count is of the same items.
+    let mut tx = db.begin().await?;
+    let user_id = &actor.user.id;
+    let total_matches = search::count(&mut *tx, user_id, &words, query).await?;
+    let items = search::page(&mut *tx, user_id, &words, query, limit).await?;
+    Ok(GlobalItemPage {
+        has_more: i64::from(query.filter.offset) + (items.len() as i64) < total_matches,
+        items,
+        total_matches,
+    })
 }
 
 /// Brings the search keys from before `fold_search` to its form. Safe to repeat: it writes only those that

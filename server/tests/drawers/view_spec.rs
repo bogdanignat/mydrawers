@@ -33,6 +33,14 @@ fn choices(choices: Value) -> Value {
     with_field(json!({ "key": "x", "label": "x", "kind": "choice", "choices": choices }))
 }
 
+/// `books` with a field that has these units.
+fn units(kind: &str, unit: Value, unit_from: Value) -> Value {
+    with_field(json!({
+        "key": "price", "label": "Price", "kind": kind, "choices": [], "unit": unit,
+        "unit_from": unit_from,
+    }))
+}
+
 fn charts(charts: Value) -> Value {
     with("charts", charts)
 }
@@ -116,6 +124,18 @@ async fn invalid_specs_are_refused() {
             (0..11).map(|one| one.to_string()).collect::<Vec<_>>()
         )),
         with_field(json!({ "key": "x", "label": "x", "kind": "text", "choices": ["a"] })),
+        units("text", json!("EUR"), Value::Null),
+        units("date", json!("EUR"), Value::Null),
+        units("text", Value::Null, json!("author")),
+        units("number", json!("EUR"), json!("author")),
+        units("number", json!(" "), Value::Null),
+        units("number", json!("a\tb"), Value::Null),
+        units("number", json!("x".repeat(21)), Value::Null),
+        units("number", Value::Null, json!("missing")),
+        units("number", Value::Null, json!("price")),
+        units("number", Value::Null, json!("pages")),
+        units("number", Value::Null, json!("bought")),
+        units("number", Value::Null, json!("due_on")),
         charts(json!([{ "series": "a" }, { "series": "b" }, { "series": "c" }, { "series": "d" }])),
         charts(json!([{}])),
         charts(json!([{ "series": "a", "field": "pages", "by": "due_on" }])),
@@ -165,6 +185,32 @@ async fn invalid_specs_are_refused() {
     for good in [largest, key(&"a".repeat(30)), choices(json!(["a", "b"]))] {
         let created = service::create(db, owner, "Books", Private, spec(good.clone())).await;
         assert_eq!(created.unwrap().view_spec, spec(good));
+    }
+}
+
+#[tokio::test]
+async fn a_number_field_can_have_a_unit_or_a_field_with_units() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    for (unit, unit_from, key, saved) in [
+        (json!(" EUR "), Value::Null, "unit", "EUR"),
+        (Value::Null, json!("author"), "unit_from", "author"),
+        (Value::Null, json!("status"), "unit_from", "status"),
+    ] {
+        let new = spec(units("number", unit, unit_from));
+        let created = service::create(db, owner, "Books", Private, new).await;
+        let read = service::read(db, owner, &created.unwrap().id).await;
+        let fields = json!(read.unwrap().view_spec.fields);
+        // The other fields are written as before.
+        let mut expected = books()["fields"].clone();
+        for field in expected.as_array_mut().unwrap() {
+            field["choices"] = field.get("choices").cloned().unwrap_or(json!([]));
+        }
+        let mut price =
+            json!({ "key": "price", "label": "Price", "kind": "number", "choices": [] });
+        price[key] = json!(saved);
+        expected.as_array_mut().unwrap().push(price);
+        assert_eq!(fields, expected);
     }
 }
 

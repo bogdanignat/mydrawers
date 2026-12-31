@@ -223,6 +223,32 @@ async fn result_has_a_summary_and_the_figures_only_for_the_page() {
 }
 
 #[tokio::test]
+async fn a_chart_without_a_unit_has_the_one_of_its_field() {
+    let family = Family::new().await;
+    let field = json!({ "key": "cost", "label": "Cost", "kind": "number", "unit": "EUR" });
+    let spec = json!({
+        "layout": "list",
+        "fields": [field, { "key": "day", "label": "Day", "kind": "date" }],
+        "charts": [
+            { "field": "cost", "by": "due_on" },
+            { "field": "cost", "by": "day", "unit": "euro" },
+        ],
+    });
+    let drawer = new_drawer(&family, &family.owner, Private, from_value(spec).unwrap()).await;
+    let new = ItemUpdate {
+        title: Some("Oil".to_owned()),
+        due_on: Some("2026-01-05".to_owned()),
+        ..fields(&[("cost", "80"), ("day", "2026-01-05")])
+    };
+    add(&family, &family.owner, &drawer.id, new).await;
+    let client = Client::new(&family.app, &family.owner, "drawers:read").await;
+    let summary = client.ok(TOOL, json!({ "drawer_id": drawer.id })).await;
+    let units = summary["charts"].as_array().unwrap().iter();
+    let units: Vec<_> = units.map(|chart| &chart["unit"]).collect();
+    assert_eq!(units, ["EUR", "euro"]);
+}
+
+#[tokio::test]
 async fn charts_have_only_the_values_between_their_days() {
     let family = Family::new().await;
     let client = Client::new(&family.app, &family.owner, "drawers:read").await;

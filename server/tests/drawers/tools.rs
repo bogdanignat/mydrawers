@@ -130,6 +130,10 @@ async fn a_view_spec_has_all_that_its_schema_requires() {
         }
     };
     let mut with_charts = books();
+    with_charts["fields"][1]["unit"] = json!("pages");
+    let price =
+        json!({ "key": "price", "label": "Price", "kind": "number", "unit_from": "author" });
+    with_charts["fields"].as_array_mut().unwrap().push(price);
     with_charts["charts"] = json!([
         { "series": "km" },
         { "field": "pages", "by": "due_on", "from": "2025-01-01", "to": "2025-12-31" },
@@ -139,6 +143,13 @@ async fn a_view_spec_has_all_that_its_schema_requires() {
         let arguments = json!({ "drawer_id": drawer.id });
         let read = client.ok("drawers_read", arguments).await;
         has_all(&read["view_spec"], schema);
+        let field_schema = &schema["properties"]["fields"]["items"];
+        for field in read["view_spec"]["fields"].as_array().unwrap() {
+            has_all(field, field_schema);
+            for key in field.as_object().unwrap().keys() {
+                assert!(field_schema["properties"].get(key).is_some(), "{key}");
+            }
+        }
         let charts = read["view_spec"]["charts"].as_array().unwrap();
         assert_eq!(charts.len(), count);
         let chart_schema = &schema["properties"]["charts"]["items"];
@@ -218,7 +229,7 @@ async fn a_drawer_of_books_goes_through_the_tools() {
     read["comment_count"] = json!(0);
     read["comments"] = json!([]);
     assert_eq!(client.ok("drawer_items_read", item.clone()).await, read);
-    let due = json!({ "drawer_id": id, "due_before": "2027-03-02" });
+    let due = json!({ "drawer_id": id, "date_to": "2027-03-01" });
     let due = client.ok("drawer_items_list", due).await;
     assert_eq!(due["items"][0]["web_url"], book_url);
     assert_eq!(due["items"].as_array().unwrap().len(), 1);
