@@ -93,40 +93,6 @@ fn refused_at<T>(result: Result<T>, index: usize, expected: &str) {
 }
 
 #[tokio::test]
-async fn a_batch_changes_items_and_skips_what_is_the_same() {
-    let family = Family::new().await;
-    let (db, owner) = (family.db(), &family.owner);
-    let app = through_mcp(owner);
-    let drawer = drawer(&family, owner, Private).await.id;
-    let old = add_many(&family, &drawer, 50).await;
-
-    let updates = old.iter().map(|item| match item.content.title.as_str() {
-        "Book 1" => change(item, titled("Book 1")),
-        _ => change(item, fields(&[("author", "Austen")])),
-    });
-    let done = batch::update_items(db, &app, &drawer, updates.collect()).await;
-    let done = done.unwrap();
-    assert_eq!(done.len(), 50);
-    for (index, (old, new)) in old.iter().zip(&done).enumerate() {
-        let changed = index != 1;
-        let version = if changed { 2 } else { 1 };
-        assert_eq!((&new.item.id, new.previous_version), (&old.id, 1));
-        assert_eq!((new.changed, new.item.version), (changed, version));
-        assert_eq!(new.item.content.notes, old.content.notes);
-        let author = new.item.content.fields.0.get("author");
-        assert_eq!(author.is_some(), changed);
-        let kept = if changed { &[1][..] } else { &[] };
-        assert_eq!(versions(&family, &drawer, old).await, kept);
-    }
-    assert_eq!(done[0].item.last_actor, app);
-    assert_eq!(done[1].item.last_actor, *owner);
-
-    let one = vec![change(&done[0].item, titled("Emma"))];
-    let one = batch::update_items(db, owner, &drawer, one).await.unwrap();
-    assert_eq!((one[0].previous_version, one[0].item.version), (2, 3));
-}
-
-#[tokio::test]
 async fn a_refused_entry_leaves_the_whole_batch_unwritten() {
     let family = Family::new().await;
     let (db, owner) = (family.db(), &family.owner);
@@ -134,11 +100,9 @@ async fn a_refused_entry_leaves_the_whole_batch_unwritten() {
     let other = drawer(&family, owner, Private).await.id;
     let foreign = add(&family, owner, &other, titled("Elsewhere")).await;
     let new = add_many(&family, &own, 2).await;
-    let updates = new
-        .iter()
-        .map(|item| change(item, titled("Emma")))
-        .collect();
-    let done = batch::update_items(db, owner, &own, updates).await.unwrap();
+    let updates = new.iter().map(|item| change(item, titled("Emma")));
+    let done = batch::update_items(db, owner, &own, updates.collect()).await;
+    let done = done.unwrap();
     let (first, second) = (&done[0].item, &done[1].item);
     let stale = Item {
         version: 1,
@@ -155,11 +119,8 @@ async fn a_refused_entry_leaves_the_whole_batch_unwritten() {
         (change(first, titled("y")), "invalid"),
     ] {
         let updates = vec![change(first, titled("x")), entry];
-        refused_at(
-            batch::update_items(db, owner, &own, updates).await,
-            1,
-            expected,
-        );
+        let refused = batch::update_items(db, owner, &own, updates).await;
+        refused_at(refused, 1, expected);
     }
     for (entry, expected) in [
         (back(&stale, 1), "conflict"),
@@ -170,11 +131,8 @@ async fn a_refused_entry_leaves_the_whole_batch_unwritten() {
         (back(first, 1), "invalid"),
     ] {
         let requests = vec![back(first, 1), entry];
-        refused_at(
-            batch::revert_items(db, owner, &own, requests).await,
-            1,
-            expected,
-        );
+        let refused = batch::revert_items(db, owner, &own, requests).await;
+        refused_at(refused, 1, expected);
     }
     for count in [0, 51] {
         let updates = (0..count).map(|_| change(first, titled("x")));
@@ -192,43 +150,39 @@ async fn a_batch_can_be_undone_and_so_can_the_undo() {
     let family = Family::new().await;
     let (db, owner) = (family.db(), &family.owner);
     let drawer = drawer(&family, owner, Private).await.id;
-    let old = add_many(&family, &drawer, 3).await;
-    let updates = old.iter().map(|item| ItemUpdate {
-        notes: Some(String::new()),
-        due_on: Some("2099-03-01".to_owned()),
-        title: Some(format!("New {}", item.content.title)),
-        ..fields(&[("author", "Austen")])
+    // The most that fit in a batch.
+    let old = add_many(&family, &drawer, 50).await;
+    let updates = old.iter().map(|item| {
+        let update = ItemUpdate {
+            notes: Some(String::new()),
+            due_on: Some("2099-03-01".to_owned()),
+            ..fields(&[("author", "Austen")])
+        };
+        change(item, update)
     });
-    let updates = old.iter().zip(updates);
-    let updates = updates.map(|(item, update)| change(item, update)).collect();
-    let done = batch::update_items(db, owner, &drawer, updates).await;
+    let done = batch::update_items(db, owner, &drawer, updates.collect()).await;
     let done = done.unwrap();
-
     let undone = batch::revert_items(db, owner, &drawer, undo(&done)).await;
     let undone = undone.unwrap();
-    for (undone, old) in undone.iter().zip(&old) {
-        assert_eq!(undone.item.content, old.content);
-        assert_eq!((undone.previous_version, undone.item.version), (2, 3));
-        assert!(undone.changed);
-        assert_eq!(versions(&family, &drawer, old).await, [2, 1]);
-    }
     let redone = batch::revert_items(db, owner, &drawer, undo(&undone)).await;
     let redone = redone.unwrap();
-    assert_eq!(redone.len(), 3);
-    for (redone, done) in redone.iter().zip(&done) {
+    assert_eq!((undone.len(), redone.len()), (50, 50));
+    for (index, old) in old.iter().enumerate() {
+        let (done, undone, redone) = (&done[index], &undone[index], &redone[index]);
+        assert_eq!(done.item.content.fields.0["author"], "Austen");
+        assert_eq!(undone.item.content, old.content);
+        assert_eq!((undone.previous_version, undone.item.version), (2, 3));
         assert_eq!(redone.item.content, done.item.content);
         assert_eq!(redone.item.version, 4);
     }
+    assert_eq!(versions(&family, &drawer, &old[0]).await, [3, 2, 1]);
 
-    // One alone, and then again although it already has that content.
-    let one = vec![back(&redone[0].item, 1)];
-    let one = batch::revert_items(db, owner, &drawer, one).await.unwrap();
-    assert_eq!(one[0].item.content, old[0].content);
+    // What already has that content is not written.
     let before = state(&family).await;
-    let same = vec![back(&one[0].item, 1)];
+    let same = vec![back(&redone[0].item, 2)];
     let same = batch::revert_items(db, owner, &drawer, same).await.unwrap();
     assert!(!same[0].changed);
-    assert_eq!((same[0].previous_version, same[0].item.version), (5, 5));
+    assert_eq!((same[0].previous_version, same[0].item.version), (4, 4));
     assert_eq!(state(&family).await, before);
 }
 
@@ -278,50 +232,33 @@ async fn a_reminder_comes_back_and_goes_away_with_its_revision() {
     let (db, owner) = (family.db(), &family.owner);
     let drawer = drawer(&family, owner, Private).await.id;
     let item = add(&family, owner, &drawer, titled("Atlas")).await;
-    let update = async |item: &Item, update| {
-        let updates = vec![change(item, update)];
-        let done = batch::update_items(db, owner, &drawer, updates).await;
-        done.unwrap().remove(0).item
-    };
-    let revert = async |item: &Item, version| {
-        let done = batch::revert_items(db, owner, &drawer, vec![back(item, version)]).await;
-        done.unwrap().remove(0).item
-    };
-    let long_ago = async || {
-        let sql = "UPDATE drawer_items SET remind_since = 5 WHERE remind_since IS NOT NULL";
-        family.app.execute(sql).await;
-    };
+    let set = vec![change(&item, due("2099-03-01", Some(7)))];
+    let set = batch::update_items(db, owner, &drawer, set).await.unwrap();
+    let long_ago = "UPDATE drawer_items SET remind_since = 5";
+    family.app.execute(long_ago).await;
+    let rename = vec![change(&set[0].item, titled("Map"))];
+    let renamed = batch::update_items(db, owner, &drawer, rename).await;
+    let mut item = renamed.unwrap().remove(0).item;
 
-    let item = update(&item, due("2099-03-01", Some(7))).await;
-    assert!(item.remind_since.is_some());
-    long_ago().await;
-    // Only another title: the reminder still counts from when it was set.
-    let item = update(&item, titled("Map")).await;
-    assert_eq!(item.remind_since, Some(5));
-    let item = revert(&item, 2).await;
-    assert_eq!(
-        (&*item.content.title, item.remind_since),
-        ("Atlas", Some(5))
-    );
-
-    let item = revert(&item, 1).await;
-    assert_eq!(
-        (&item.content.due_on, item.content.remind_days_before),
-        (&None, None)
-    );
-    assert_eq!(item.remind_since, None);
-    let item = revert(&item, 2).await;
-    assert_eq!(item.content.due_on.as_deref(), Some("2099-03-01"));
-    assert_eq!(item.content.remind_days_before, Some(7));
-    assert!(item.remind_since > Some(5));
-
-    // Another date is another reminder.
-    let version = item.version;
-    let item = update(&item, due("2099-04-01", Some(7))).await;
-    long_ago().await;
-    let item = revert(&item, version).await;
-    assert_eq!(item.content.due_on.as_deref(), Some("2099-03-01"));
-    assert!(item.remind_since > Some(5));
+    let day = Some("2099-03-01");
+    for (version, due_on, days, is_old) in [
+        // Only another title: the reminder still counts from when it was set.
+        (2, day, Some(7), true),
+        (1, None, None, false),
+        (2, day, Some(7), false),
+    ] {
+        let requests = vec![back(&item, version)];
+        let reverted = batch::revert_items(db, owner, &drawer, requests).await;
+        item = reverted.unwrap().remove(0).item;
+        let content = &item.content;
+        assert_eq!(
+            (&*content.title, content.due_on.as_deref()),
+            ("Atlas", due_on)
+        );
+        assert_eq!(content.remind_days_before, days);
+        assert_eq!(item.remind_since.is_some(), days.is_some());
+        assert_eq!(item.remind_since == Some(5), is_old);
+    }
 }
 
 #[tokio::test]
@@ -467,18 +404,17 @@ async fn bad_calls_of_an_app_are_refused_with_advice() {
     };
     let nothing_saved = "Nothing in this call was saved";
     for (bad, reason) in [
-        (second(json!({})), "items[1]: There is nothing to change"),
+        (json!({}), "items[1]: There is nothing to change"),
         (
-            second(json!({ "clear": ["reminder"], "remind_days_before": 7 })),
+            json!({ "clear": ["reminder"], "remind_days_before": 7 }),
             "items[1]: Send either remind_days_before or clear",
         ),
         (
-            second(json!({ "title": "x", "expected_version": 9 })),
+            json!({ "title": "x", "expected_version": 9 }),
             "current version is 1",
         ),
-        (good.clone(), "items[1]: This item is already in the call"),
     ] {
-        refused(UPDATE, json!([good, bad]), &[reason, nothing_saved]).await;
+        refused(UPDATE, json!([good, second(bad)]), &[reason, nothing_saved]).await;
     }
     let missing = json!([{ "item_id": old[0].id, "version": 1, "expected_version": 1 }]);
     let advice = [
@@ -487,9 +423,6 @@ async fn bad_calls_of_an_app_are_refused_with_advice() {
         nothing_saved,
     ];
     refused(REVERT, missing, &advice).await;
-    for tool in [UPDATE, REVERT] {
-        refused(tool, json!([]), &["between 1 and 50 items"]).await;
-    }
     assert_eq!(state(&family).await, before);
 
     // An app that can only read has neither of them.

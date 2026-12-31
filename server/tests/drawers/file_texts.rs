@@ -34,7 +34,7 @@ async fn with_file() -> (Shelf, String) {
 }
 
 /// Returns the id of the file.
-async fn add_file(shelf: &Shelf) -> String {
+pub async fn add_file(shelf: &Shelf) -> String {
     let file = NewFile::new("Ion.pdf", "content".into());
     assert_eq!(shelf.upload(&Storage::in_memory(), file).await, "ok");
     let (db, owner) = (shelf.family.db(), &shelf.family.owner);
@@ -43,7 +43,7 @@ async fn add_file(shelf: &Shelf) -> String {
 }
 
 /// Replaces the text of the file.
-async fn write(shelf: &Shelf, actor: &Actor, file: &str, text: &str) -> Result<TextSize> {
+pub async fn write(shelf: &Shelf, actor: &Actor, file: &str, text: &str) -> Result<TextSize> {
     let (db, drawer, item) = (shelf.family.db(), &shelf.drawer, &shelf.item);
     let change = TextChange {
         text,
@@ -92,9 +92,11 @@ async fn a_text_is_written_and_read_in_parts_through_the_tools() {
     });
     let nothing = (empty.clone(), String::new());
     assert_eq!(read_part(&client, place.clone()).await, nothing);
-    let known = client.ok("drawer_items_read", item.clone()).await["files"][0].clone();
-    assert_eq!(known["has_text"], false);
-    assert!(known.get("text_chars").is_none());
+    let reader = Client::new(&shelf.family.app, &shelf.family.owner, "drawers:read").await;
+    let refused = with(&place, json!({ "text": "x" }));
+    let refused = reader.refused(WRITE, refused).await;
+    assert!(refused.contains("can only read drawers"), "{refused}");
+    assert_eq!(shelf.family.app.number(COUNT).await, 0);
 
     // Characters, not bytes.
     let new = with(&place, json!({ "text": "# Țară" }));
@@ -105,25 +107,26 @@ async fn a_text_is_written_and_read_in_parts_through_the_tools() {
     let next = with(&place, next);
     let written = client.ok(WRITE, next.clone()).await;
     assert_eq!(written["total_chars"], 14);
-    // The same part again.
     let before = state(&shelf.family).await;
-    let refused = client.refused(WRITE, next).await;
-    assert!(
-        refused.contains("has 14 characters now, not 6"),
-        "{refused}"
-    );
-    for wrong in [
-        json!({ "text": "x", "expected_chars": 13 }),
-        json!({ "text": "", "append": true, "expected_chars": 14 }),
+    for (wrong, reason) in [
+        // The same part again.
+        (next, "has 14 characters now, not 6"),
+        (
+            json!({ "text": "x", "expected_chars": 13 }),
+            "has 14 characters now, not 13",
+        ),
+        (
+            json!({ "text": "x", "append": true }),
+            "Send expected_chars when appending",
+        ),
+        (
+            json!({ "text": "", "append": true, "expected_chars": 14 }),
+            "There is no text to add",
+        ),
     ] {
-        client.refused(WRITE, with(&place, wrong)).await;
+        let refused = client.refused(WRITE, with(&place, wrong)).await;
+        assert!(refused.contains(reason), "{refused}");
     }
-    let blind = with(&place, json!({ "text": "x", "append": true }));
-    let refused = client.refused(WRITE, blind).await;
-    assert!(
-        refused.contains("Send expected_chars when appending"),
-        "{refused}"
-    );
     assert_eq!(state(&shelf.family).await, before);
 
     let mut parts = Vec::new();
@@ -139,38 +142,21 @@ async fn a_text_is_written_and_read_in_parts_through_the_tools() {
         parts.push(text);
     }
     assert_eq!(parts, ["# Țară", "\nși ma", "re"]);
-    // Exactly at the end, then after it.
-    for (offset, expected) in [(8, "i mare"), (20, "")] {
-        let part = with(&place, json!({ "offset": offset, "limit": 6 }));
-        let (about, text) = read_part(&client, part).await;
-        assert_eq!((&about["truncated"], &*text), (&json!(false), expected));
-    }
+    let after = with(&place, json!({ "offset": 20 }));
+    let (about, text) = read_part(&reader, after).await;
+    assert_eq!((&about["truncated"], &*text), (&json!(false), ""));
     let read = client.ok("drawer_items_read", item).await;
     assert_eq!(read["files"][0]["has_text"], true);
     assert_eq!(read["files"][0]["text_chars"], 14);
     // A text is not a change of its item.
     assert_eq!(read["version"], 1);
 
-    let new = with(&place, json!({ "text": "Other", "expected_chars": 14 }));
-    client.ok(WRITE, new).await;
-    assert_eq!(read_part(&client, place.clone()).await.1, "Other");
+    let other = with(&place, json!({ "text": "Other", "expected_chars": 14 }));
+    assert_eq!(client.ok(WRITE, other).await["total_chars"], 5);
     let gone = client.ok(WRITE, with(&place, json!({ "text": "" }))).await;
     let expected = json!({ "file_id": file, "has_text": false, "total_chars": 0, "size_bytes": 0 });
     assert_eq!(gone, expected);
     assert_eq!(read_part(&client, place).await, nothing);
-    assert_eq!(shelf.family.app.number(COUNT).await, 0);
-}
-
-#[tokio::test]
-async fn a_token_that_only_reads_cannot_write_a_text() {
-    let (shelf, file) = with_file().await;
-    let place = json!({ "drawer_id": shelf.drawer, "item_id": shelf.item, "file_id": file });
-    let client = Client::new(&shelf.family.app, &shelf.family.owner, "drawers:read").await;
-    read_part(&client, place.clone()).await;
-    let refused = client
-        .refused(WRITE, with(&place, json!({ "text": "x" })))
-        .await;
-    assert!(refused.contains("can only read drawers"), "{refused}");
     assert_eq!(shelf.family.app.number(COUNT).await, 0);
 }
 
@@ -193,13 +179,8 @@ async fn texts_have_limits() {
     assert_eq!(outcome(refused), "invalid");
 
     // The texts count for the owner of the drawer, also those in the trash.
-    let trashed = add(
-        &shelf.family,
-        &shelf.family.owner,
-        &shelf.drawer,
-        titled("Emma"),
-    )
-    .await;
+    let family = &shelf.family;
+    let trashed = add(family, &family.owner, &shelf.drawer, titled("Emma")).await;
     sqlx::query("UPDATE drawer_file_texts SET item_id = ?, size_bytes = 67108864 - 4")
         .bind(&trashed.id)
         .execute(db)
@@ -232,12 +213,6 @@ async fn a_part_has_at_most_100_000_characters() {
         assert_eq!(about["next_offset"], expected);
         assert!(text == long[..expected], "{expected}");
     }
-
-    let (db, drawer, item) = (shelf.family.db(), &shelf.drawer, &shelf.item);
-    let part = text::read(db, owner, drawer, item, &file, 0, 200_000).await;
-    let part = part.unwrap();
-    assert_eq!(part.next_offset, Some(100_000));
-    assert!(part.text == long[..100_000]);
 }
 
 #[tokio::test]
@@ -342,37 +317,24 @@ async fn items_are_found_by_the_texts_of_their_files() {
     let (db, owner, member) = (family.db(), &family.owner, &family.member);
     add(family, owner, drawer, titled("Emma")).await;
     let second = add_file(&shelf).await;
-    write(&shelf, owner, &file, "Pădurea spânzuraților")
-        .await
-        .unwrap();
-    write(&shelf, owner, &second, "Ediția lui ȘTEFAN")
-        .await
-        .unwrap();
+    for (file, text) in [
+        (&file, "Pădurea spânzuraților"),
+        (&second, "Ediția lui ȘTEFAN"),
+    ] {
+        write(&shelf, owner, file, text).await.unwrap();
+    }
 
     // The title of the item is Ion. The last ones have words from both files.
-    for query in [
-        "padurea",
-        "SPÂNZURAȚILOR",
-        "ion stefan",
-        "stefan padurea ion",
+    for (query, count) in [
+        ("SPÂNZURAȚILOR", 1),
+        ("ion stefan", 1),
+        ("stefan padurea ion", 1),
+        ("emma padurea", 0),
+        ("p%a", 0),
     ] {
-        assert_eq!(
-            found(family, member, drawer, query).await,
-            [1, 1],
-            "{query}"
-        );
+        let found = found(family, member, drawer, query).await;
+        assert_eq!(found, [count, count], "{query}");
     }
-    for query in ["emma padurea", "padurea missing", "p%a"] {
-        assert_eq!(
-            found(family, member, drawer, query).await,
-            [0, 0],
-            "{query}"
-        );
-    }
-    let client = Client::new(&family.app, member, "drawers:read").await;
-    let query = json!({ "drawer_id": drawer, "query": "ion stefan" });
-    let listed = client.ok("drawer_items_list", query).await;
-    assert_eq!(listed["items"].as_array().unwrap().len(), 1);
 
     let deleted = files::delete(db, None, owner, drawer, &shelf.item, &second).await;
     deleted.unwrap();

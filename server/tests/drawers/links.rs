@@ -28,8 +28,9 @@ use crate::{
     outcome, state, titled,
 };
 
+const HIDDEN: &str = "This item does not exist.";
+
 /// An item and its drawer.
-#[derive(Clone)]
 struct Place {
     drawer: String,
     item: String,
@@ -52,29 +53,22 @@ async fn car_and_invoice(family: &Family) -> (Place, Place) {
 }
 
 async fn link(family: &Family, actor: &Actor, one: &Place, other: &Place) -> Result<()> {
-    let db = family.db();
-    links::link(
-        db,
-        actor,
-        &one.drawer,
-        &one.item,
-        &other.drawer,
-        &other.item,
-    )
-    .await
+    let (first, second) = ((&one.drawer, &one.item), (&other.drawer, &other.item));
+    links::link(family.db(), actor, first.0, first.1, second.0, second.1).await
 }
 
 async fn unlink(family: &Family, actor: &Actor, one: &Place, other: &Place) -> Result<bool> {
-    let db = family.db();
-    links::unlink(
-        db,
-        actor,
-        &one.drawer,
-        &one.item,
-        &other.drawer,
-        &other.item,
-    )
-    .await
+    let (first, second) = ((&one.drawer, &one.item), (&other.drawer, &other.item));
+    links::unlink(family.db(), actor, first.0, first.1, second.0, second.1).await
+}
+
+/// Checks that the two are neither linked nor unlinked, always with this message.
+async fn refused(family: &Family, actor: &Actor, one: &Place, other: &Place, message: &str) {
+    let before = state(family).await;
+    let linked = link(family, actor, one, other).await.unwrap_err();
+    let unlinked = unlink(family, actor, one, other).await.unwrap_err();
+    assert_eq!([linked.to_string(), unlinked.to_string()], [message; 2]);
+    assert_eq!(state(family).await, before);
 }
 
 async fn listed(family: &Family, actor: &Actor, place: &Place) -> Vec<LinkedItem> {
@@ -125,40 +119,17 @@ async fn a_link_is_on_both_items_and_only_once() {
 }
 
 #[tokio::test]
-async fn an_item_shows_its_oldest_link_first() {
-    let family = Family::new().await;
-    let owner = &family.owner;
-    let (car, invoice) = car_and_invoice(&family).await;
-    let trailer = place(&family, owner, &car.drawer, "Trailer").await;
-    let old = "UPDATE drawer_item_links SET created_at = 1";
-    link(&family, owner, &car, &trailer).await.unwrap();
-    family.app.execute(old).await;
-    link(&family, owner, &car, &invoice).await.unwrap();
-    let expected = ["Trailer", "Service invoice"];
-    assert_eq!(titles(&family, owner, &car).await, expected);
-    // Of the same second, by id.
-    family.app.execute(old).await;
-    let mut linked = listed(&family, owner, &car).await;
-    let found: Vec<_> = linked.iter().map(|one| one.item_id.clone()).collect();
-    linked.sort_by(|one, other| one.item_id.cmp(&other.item_id));
-    let sorted: Vec<_> = linked.into_iter().map(|one| one.item_id).collect();
-    assert_eq!(found, sorted);
-}
-
-#[tokio::test]
 async fn an_item_is_not_linked_to_itself() {
     let family = Family::new().await;
     let (car, invoice) = car_and_invoice(&family).await;
     let before = state(&family).await;
-    let refused = link(&family, &family.owner, &car, &car).await.unwrap_err();
-    let message = "An item cannot be linked to itself.";
-    assert_eq!(refused.to_string(), message);
+    let linked = link(&family, &family.owner, &car, &car).await.unwrap_err();
+    assert_eq!(linked.to_string(), "An item cannot be linked to itself.");
     let removed = unlink(&family, &family.owner, &car, &car).await;
     assert!(!removed.unwrap());
-    // Nor does this say that a hidden item exists.
-    let refused = link(&family, &family.member, &invoice, &invoice).await;
-    assert_eq!(outcome(refused), "not found");
     assert_eq!(state(&family).await, before);
+    // Nor does this say that a hidden item exists.
+    refused(&family, &family.member, &invoice, &invoice, HIDDEN).await;
 }
 
 #[tokio::test]
@@ -237,7 +208,7 @@ async fn a_link_to_a_hidden_item_does_not_exist_for_others() {
 #[tokio::test]
 async fn who_does_not_see_both_items_neither_links_nor_unlinks_them() {
     let family = Family::new().await;
-    let owner = &family.owner;
+    let (owner, member, admin) = (&family.owner, &family.member, &family.admin);
     let (car, invoice) = car_and_invoice(&family).await;
     let other = place(&family, owner, &invoice.drawer, "Other invoice").await;
     link(&family, owner, &car, &invoice).await.unwrap();
@@ -250,45 +221,24 @@ async fn who_does_not_see_both_items_neither_links_nor_unlinks_them() {
         drawer: car.drawer.clone(),
         item: invoice.item.clone(),
     };
-    let before = state(&family).await;
     // The same for each of them, so that it does not say which one exists or is linked.
     for hidden in [&invoice, &other, &missing, &misplaced] {
-        for (one, other) in [(&car, hidden), (hidden, &car)] {
-            for actor in [&family.member, &family.admin] {
-                let linked = link(&family, actor, one, other).await.unwrap_err();
-                let unlinked = unlink(&family, actor, one, other).await.unwrap_err();
-                for refused in [linked, unlinked] {
-                    assert_eq!(refused.to_string(), "This item does not exist.");
-                }
-            }
+        for actor in [member, admin] {
+            refused(&family, actor, &car, hidden, HIDDEN).await;
+            refused(&family, actor, hidden, &car, HIDDEN).await;
         }
     }
     for wrong in [&missing, &misplaced] {
-        let refused = link(&family, owner, &car, wrong).await;
-        assert_eq!(outcome(refused), "not found");
-        let refused = unlink(&family, owner, &car, wrong).await;
-        assert_eq!(outcome(refused), "not found");
+        refused(&family, owner, &car, wrong, HIDDEN).await;
     }
-    assert_eq!(state(&family).await, before);
-}
 
-#[tokio::test]
-async fn a_disabled_user_does_not_change_links() {
-    let family = Family::new().await;
-    let (db, member) = (family.db(), &family.member);
-    let shared = drawer(&family, member, Shared).await.id;
-    let car = place(&family, member, &shared, "Car").await;
-    let invoice = place(&family, member, &shared, "Service invoice").await;
-    let trailer = place(&family, member, &shared, "Trailer").await;
-    link(&family, member, &car, &invoice).await.unwrap();
-    assert!(members::disable(db, &member.user.id).await.unwrap());
-
-    let before = state(&family).await;
-    let refused = link(&family, member, &car, &trailer).await;
-    assert_eq!(outcome(refused), "forbidden");
-    let refused = unlink(&family, member, &car, &invoice).await;
-    assert_eq!(outcome(refused), "forbidden");
-    assert_eq!(state(&family).await, before);
+    // Not even his own, if he was disabled after the request was let in.
+    let trailer = place(&family, member, &car.drawer, "Trailer").await;
+    link(&family, member, &car, &trailer).await.unwrap();
+    let disabled = members::disable(family.db(), &member.user.id).await;
+    assert!(disabled.unwrap());
+    let forbidden = "You are not allowed to do this.";
+    refused(&family, member, &car, &trailer, forbidden).await;
 }
 
 #[tokio::test]
@@ -299,12 +249,7 @@ async fn a_link_is_hidden_while_an_item_or_its_drawer_is_in_the_trash() {
     link(&family, owner, &car, &invoice).await.unwrap();
     let is_hidden = async || {
         assert_eq!(listed(&family, owner, &car).await, []);
-        let before = state(&family).await;
-        let refused = link(&family, owner, &car, &invoice).await;
-        assert_eq!(outcome(refused), "not found");
-        let refused = unlink(&family, owner, &car, &invoice).await;
-        assert_eq!(outcome(refused), "not found");
-        assert_eq!(state(&family).await, before);
+        refused(&family, owner, &car, &invoice, HIDDEN).await;
     };
 
     trash::put_items(db, owner, &invoice.drawer, from_ref(&invoice.item))

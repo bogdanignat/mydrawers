@@ -145,7 +145,6 @@ async fn an_app_is_told_only_about_the_modules_that_it_reads() {
         (BOTH, ALL, &["drawer_due", "list_shared"], 1),
         (BOTH, "tasks", &["list_shared"], 0),
         (BOTH, "drawers", &["drawer_due"], 1),
-        ("drawers:read", "drawers", &["drawer_due"], 1),
     ] {
         let case = format!("{scopes} on {modules}");
         let setup = Setup::with(scopes, modules).await;

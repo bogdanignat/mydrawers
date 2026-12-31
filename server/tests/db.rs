@@ -1,6 +1,9 @@
 mod common;
 
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use common::{TestApp, log::Log};
 use mydrawers::{
@@ -8,6 +11,7 @@ use mydrawers::{
     repo::users::{self, Role},
 };
 use sqlx::{Connection, SqliteConnection, SqlitePool, sqlite::SqliteConnectOptions};
+use tempfile::TempDir;
 
 async fn pragma(db: &SqlitePool, sql: &'static str) -> String {
     let query = sqlx::query_scalar::<_, String>(sql);
@@ -191,20 +195,28 @@ async fn comments_are_added_to_a_database_that_has_a_later_migration() {
     assert_eq!(pragma(&new, left).await, "0");
 }
 
-#[tokio::test]
-async fn texts_of_files_are_added_to_a_database_that_has_files() {
+/// A database after this migration, with a private drawer of a user.
+async fn with_drawer(version: i64) -> (TempDir, PathBuf, SqlitePool) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("test.db");
     let options = SqliteConnectOptions::new().filename(&path);
     let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
     let old = old.unwrap();
-    sqlx::migrate!().run_to(14, &old).await.unwrap();
+    sqlx::migrate!().run_to(version, &old).await.unwrap();
     let data = "INSERT INTO users (id, email, name, role, created_at)
             VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
         INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
                              last_actor_id, last_actor_label, created_at, updated_at)
-            VALUES ('drawer', 'ana', 'Books', 'private', '{}', 1, 'user', 'ana', 'Ana', 0, 0);
-        INSERT INTO drawer_items (id, drawer_id, title, search_key, version, last_actor_type,
+            VALUES ('drawer', 'ana', 'Cars', 'private', '{}', 1, 'user', 'ana', 'Ana', 0, 0)";
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    (directory, path, old)
+}
+
+#[tokio::test]
+async fn texts_of_files_are_added_to_a_database_that_has_files() {
+    let (_directory, path, old) = with_drawer(14).await;
+    let data =
+        "INSERT INTO drawer_items (id, drawer_id, title, search_key, version, last_actor_type,
                                   last_actor_id, last_actor_label, created_at, updated_at)
             SELECT value, 'drawer', 'Ion', 'ion', 1, 'user', 'ana', 'Ana', 0, 0
             FROM json_each('[\"first\", \"second\"]');
@@ -237,24 +249,15 @@ async fn texts_of_files_are_added_to_a_database_that_has_files() {
 
 #[tokio::test]
 async fn the_inbox_and_its_deliveries_survive_the_dates_of_drawers() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("test.db");
-    let options = SqliteConnectOptions::new().filename(&path);
-    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
-    let old = old.unwrap();
-    sqlx::migrate!().run_to(15, &old).await.unwrap();
+    let (_directory, path, old) = with_drawer(15).await;
     let data = "INSERT INTO users (id, email, name, role, created_at)
-            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0),
-                   ('ion', 'ion@example.com', 'Ion', 'member', 0);
+            VALUES ('ion', 'ion@example.com', 'Ion', 'member', 0);
         INSERT INTO task_lists (id, owner_id, name, visibility, version, last_actor_type,
                                 last_actor_id, last_actor_label, created_at, updated_at)
             VALUES ('list', 'ana', 'Shopping', 'shared', 1, 'user', 'ana', 'Ana', 0, 0);
         INSERT INTO tasks (id, list_id, title, due_on, version, last_actor_type, last_actor_id,
                            last_actor_label, created_at, updated_at)
             VALUES ('task', 'list', 'Milk', '2027-01-05', 1, 'user', 'ana', 'Ana', 0, 0);
-        INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
-                             last_actor_id, last_actor_label, created_at, updated_at)
-            VALUES ('drawer', 'ana', 'Cars', 'shared', '{}', 1, 'user', 'ana', 'Ana', 0, 0);
         INSERT INTO drawer_items (id, drawer_id, title, due_on, search_key, version,
                                   last_actor_type, last_actor_id, last_actor_label, created_at,
                                   updated_at)
@@ -352,22 +355,14 @@ async fn the_inbox_and_its_deliveries_survive_the_dates_of_drawers() {
 
 #[tokio::test]
 async fn the_items_of_drawers_survive_their_history() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("test.db");
-    let options = SqliteConnectOptions::new().filename(&path);
-    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
-    let old = old.unwrap();
-    sqlx::migrate!().run_to(16, &old).await.unwrap();
-    let data = r#"INSERT INTO users (id, email, name, role, created_at)
-            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
-        INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
+    let (_directory, path, old) = with_drawer(16).await;
+    let data = r#"INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
                              last_actor_id, last_actor_label, created_at, updated_at)
-            VALUES ('private', 'ana', 'Cars', 'private', '{}', 3, 'user', 'ana', 'Ana', 1, 2),
-                   ('shared', 'ana', 'Books', 'shared', '{}', 1, 'mcp', 'ana', 'Assistant', 3, 4);
+            VALUES ('shared', 'ana', 'Books', 'shared', '{}', 1, 'mcp', 'ana', 'Assistant', 3, 4);
         INSERT INTO drawer_items (id, drawer_id, title, notes, fields, due_on, remind_days_before,
                                   remind_since, search_key, version, last_actor_type, last_actor_id,
                                   last_actor_label, created_at, updated_at)
-            VALUES ('car', 'private', 'Car', 'Red', '{"km":"10"}', '2027-03-01', 30, 5, 'car red 10',
+            VALUES ('car', 'drawer', 'Car', 'Red', '{"km":"10"}', '2027-03-01', 30, 5, 'car red 10',
                     4, 'user', 'ana', 'Ana', 5, 6),
                    ('book', 'shared', 'Ion', '', '{}', NULL, NULL, NULL, 'ion', 1, 'user', 'ana',
                     'Ana', 7, 8)"#;
@@ -413,18 +408,9 @@ async fn the_items_of_drawers_survive_their_history() {
 
 #[tokio::test]
 async fn links_are_added_to_a_database_that_has_items() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("test.db");
-    let options = SqliteConnectOptions::new().filename(&path);
-    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
-    let old = old.unwrap();
-    sqlx::migrate!().run_to(17, &old).await.unwrap();
-    let data = "INSERT INTO users (id, email, name, role, created_at)
-            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0);
-        INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
-                             last_actor_id, last_actor_label, created_at, updated_at)
-            VALUES ('drawer', 'ana', 'Cars', 'private', '{}', 1, 'user', 'ana', 'Ana', 0, 0);
-        INSERT INTO drawer_items (id, drawer_id, title, search_key, version, last_actor_type,
+    let (_directory, path, old) = with_drawer(17).await;
+    let data =
+        "INSERT INTO drawer_items (id, drawer_id, title, search_key, version, last_actor_type,
                                   last_actor_id, last_actor_label, created_at, updated_at)
             SELECT value, 'drawer', 'Car', 'car', 1, 'user', 'ana', 'Ana', 0, 0
             FROM json_each('[\"a\", \"b\", \"c\"]')";

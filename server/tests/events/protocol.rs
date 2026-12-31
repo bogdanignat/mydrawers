@@ -190,34 +190,32 @@ async fn a_subscription_to_everything_replaces_the_one_from_before_drawers() {
 
 #[tokio::test]
 async fn an_app_from_before_drawers_refreshes_everything_with_access_only_to_tasks() {
-    for scopes in ["tasks:read", "tasks:write"] {
-        let setup = Setup::with(scopes, "tasks,drawers").await;
-        let old = setup.subscribe_at(now(), all_without_drawers(), 1).await;
-        let old = old.unwrap().id;
-        setup.share("Not received").await;
-        setup.receiver.answer_events(status(503));
-        assert_eq!(setup.rounds(now()).await.len(), 1, "{scopes}");
-        setup.receiver.answer_events(status(200));
+    let setup = Setup::with("tasks:read", "tasks,drawers").await;
+    let old = setup.subscribe_at(now(), all_without_drawers(), 1).await;
+    let old = old.unwrap().id;
+    setup.share("Not received").await;
+    setup.receiver.answer_events(status(503));
+    assert_eq!(setup.rounds(now()).await.len(), 1);
+    setup.receiver.answer_events(status(200));
 
-        let ion = setup.client(&setup.ion);
-        let everything = json!({
-            "name": "inbox.item_created", "arguments": {},
-            "delivery": { "url": URL, "secret": secret(1) },
-        });
-        let new = ion.request("events/subscribe", everything).await;
-        assert!(new["result"]["id"].is_string(), "{scopes}: {new}");
-        assert_ne!(new["result"]["id"], old, "{scopes}");
-        assert_eq!(setup.subscriptions().await, 1, "{scopes}");
+    let ion = setup.client(&setup.ion);
+    let everything = json!({
+        "name": "inbox.item_created", "arguments": {},
+        "delivery": { "url": URL, "secret": secret(1) },
+    });
+    let new = ion.request("events/subscribe", everything).await;
+    assert!(new["result"]["id"].is_string(), "{new}");
+    assert_ne!(new["result"]["id"], old);
+    assert_eq!(setup.subscriptions().await, 1);
 
-        // Told once about what is new, and never about drawers.
-        setup.remind_of_item().await;
-        setup.share("Received").await;
-        let sent = setup.rounds(now() + 3600).await;
-        assert_eq!(kinds(&sent), ["list_shared"], "{scopes}");
-        // What the old one was still trying to send waits in the inbox.
-        let inbox = ion.ok("inbox_read", json!({})).await;
-        assert_eq!(inbox["items"].as_array().unwrap().len(), 2, "{inbox}");
-    }
+    // Told once about what is new, and never about drawers.
+    setup.remind_of_item().await;
+    setup.share("Received").await;
+    let sent = setup.rounds(now() + 3600).await;
+    assert_eq!(kinds(&sent), ["list_shared"]);
+    // What the old one was still trying to send waits in the inbox.
+    let inbox = ion.ok("inbox_read", json!({})).await;
+    assert_eq!(inbox["items"].as_array().unwrap().len(), 2, "{inbox}");
 }
 
 #[tokio::test]

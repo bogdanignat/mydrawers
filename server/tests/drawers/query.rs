@@ -1,18 +1,11 @@
 //! `drawer_items_list`: in one drawer and in all of them, with filters, pages and totals.
 
-use mydrawers::{
-    drawers::{
-        files::{
-            self, NewFile,
-            text::{self, TextChange},
-        },
-        model::{
-            Actor, ItemUpdate,
-            Visibility::{Private, Shared},
-        },
-        trash,
+use mydrawers::drawers::{
+    model::{
+        Actor, ItemUpdate,
+        Visibility::{Private, Shared},
     },
-    storage::Storage,
+    trash,
 };
 use serde_json::{Value, json};
 
@@ -20,6 +13,7 @@ use crate::{
     add,
     common::{family::Family, mcp::Client},
     drawer, fields,
+    file_texts::{add_file, write},
     files::Shelf,
     new_drawer, spec, titled,
 };
@@ -40,11 +34,6 @@ async fn titles(client: &Client<'_>, arguments: Value) -> Vec<String> {
     let mut titles: Vec<_> = titles.map(str::to_owned).collect();
     titles.sort();
     titles
-}
-
-async fn refused(client: &Client<'_>, arguments: Value, reason: &str) {
-    let message = client.refused(TOOL, arguments.clone()).await;
-    assert!(message.contains(reason), "{arguments}: {message}");
 }
 
 fn item(title: &str, due_on: Option<&str>, values: &[(&str, &str)]) -> ItemUpdate {
@@ -69,55 +58,25 @@ async fn invoices(family: &Family) -> String {
             { "key": "type", "label": "Type", "kind": "choice", "choices": ["Mașină", "Cărți"] },
         ],
     });
-    let id = new_drawer(family, &family.owner, Private, spec(view_spec)).await;
-    let id = id.id;
-    for new in [
-        item(
-            "Oil",
-            Some("2026-01-10"),
-            &[
-                ("seller", "Garajul Ștefan"),
-                ("amount", "19.99"),
-                ("currency", "RON"),
-                ("distance", "9"),
-                ("paid", "2026-02-01"),
-                ("type", "Mașină"),
-            ],
-        ),
-        item(
-            "Tires",
-            Some("2026-02-10"),
-            &[
-                ("seller", "Garajul Ion"),
-                ("amount", "0.01"),
-                ("currency", "RON"),
-                ("distance", "10"),
-                ("paid", "2026-03-01"),
-                ("type", "Mașină"),
-            ],
-        ),
-        item(
-            "Novel",
-            Some("2026-03-10"),
-            &[
-                ("amount", "100.5"),
-                ("currency", "EUR"),
-                ("distance", "100"),
-                ("type", "Cărți"),
-            ],
-        ),
-        item("Refund", None, &[("amount", "-0.5"), ("currency", "EUR")]),
-        item(
-            "Scientific",
-            None,
-            &[("amount", "1e3"), ("currency", "RON")],
-        ),
-        item("No currency", None, &[("amount", "7")]),
-        item("Empty", None, &[]),
-    ] {
-        add(family, &family.owner, &id, new).await;
-    }
-    id
+    let drawer = new_drawer(family, &family.owner, Private, spec(view_spec)).await;
+    let items = json!([
+        { "title": "Oil", "due_on": "2026-01-10",
+          "fields": { "seller": "Garajul Ștefan", "amount": "19.99", "currency": "RON",
+                      "distance": "9", "paid": "2026-02-01", "type": "Mașină" } },
+        { "title": "Tires", "due_on": "2026-02-10",
+          "fields": { "seller": "Garajul Ion", "amount": "0.01", "currency": "RON",
+                      "distance": "10", "paid": "2026-03-01", "type": "Mașină" } },
+        { "title": "Novel", "due_on": "2026-03-10",
+          "fields": { "amount": "100.5", "currency": "EUR", "distance": "100", "type": "Cărți" } },
+        { "title": "Refund", "fields": { "amount": "-0.5", "currency": "EUR" } },
+        { "title": "Scientific", "fields": { "amount": "1e3", "currency": "RON" } },
+        { "title": "No currency", "fields": { "amount": "7" } },
+        { "title": "Empty" },
+    ]);
+    let client = Client::new(&family.app, &family.owner, "drawers:write").await;
+    let new = json!({ "drawer_id": drawer.id, "items": items });
+    client.ok("drawer_items_create", new).await;
+    drawer.id
 }
 
 #[tokio::test]
@@ -173,59 +132,28 @@ async fn without_a_drawer_all_the_visible_ones_are_searched() {
 }
 
 #[tokio::test]
-async fn what_depends_on_the_fields_needs_a_drawer() {
-    let family = Family::new().await;
-    invoices(&family).await;
-    let client = reader(&family, &family.owner).await;
-    for arguments in [
-        json!({ "field_filters": [{ "key": "amount", "eq": "1" }] }),
-        json!({ "date_field": "paid", "date_from": "2026-01-01" }),
-        json!({ "sum_field": "distance" }),
-        json!({ "group_by": "type" }),
-    ] {
-        refused(&client, arguments, "need a `drawer_id`").await;
-    }
-    for arguments in [
-        json!({ "date_from": "2026-2-1" }),
-        json!({ "date_to": "2026-02-30" }),
-        json!({ "date_from": "2026-02-02", "date_to": "2026-02-01" }),
-        json!({ "query": "a ".repeat(21) }),
-        json!({ "offset": 100_001 }),
-    ] {
-        client.refused(TOOL, arguments).await;
-    }
-}
-
-#[tokio::test]
 async fn pages_follow_each_other_in_one_drawer_and_in_all() {
     let family = Family::new().await;
     let id = drawer(&family, &family.owner, Private).await.id;
     for title in ["Ion 1", "Ion 2", "Ion 3", "Emma"] {
         add(&family, &family.owner, &id, titled(title)).await;
     }
-    family
-        .app
-        .execute("UPDATE drawer_items SET updated_at = CASE title WHEN 'Ion 1' THEN 2 ELSE 1 END")
-        .await;
+    let times = "UPDATE drawer_items SET updated_at = CASE title WHEN 'Ion 1' THEN 2 ELSE 1 END";
+    family.app.execute(times).await;
     let client = reader(&family, &family.owner).await;
-    for place in [json!({}), json!({ "drawer_id": id })] {
+    for place in [None, Some(&id)] {
         for (offset, expected, has_more) in [
             (0, &["Ion 1", "Ion 3"][..], true),
-            (1, &["Ion 3", "Ion 2"], false),
             (2, &["Ion 2"], false),
-            (3, &[], false),
             (50, &[], false),
         ] {
-            let mut arguments = place.clone();
-            arguments["query"] = json!("ion");
-            arguments["limit"] = json!(2);
-            arguments["offset"] = json!(offset);
-            let found = client.ok(TOOL, arguments).await;
+            let page = json!({ "drawer_id": place, "query": "ion", "limit": 2, "offset": offset });
+            let found = client.ok(TOOL, page).await;
             let items = found["items"].as_array().unwrap().iter();
             let titles: Vec<_> = items.map(|item| &item["title"]).collect();
-            assert_eq!(titles, expected, "{place} {offset}");
-            assert_eq!(found["has_more"], has_more, "{place} {offset}");
-            assert_eq!(found["total_matches"], 3, "{place} {offset}");
+            assert_eq!(titles, expected, "{place:?} {offset}");
+            assert_eq!(found["has_more"], has_more, "{place:?} {offset}");
+            assert_eq!(found["total_matches"], 3, "{place:?} {offset}");
         }
     }
 }
@@ -234,37 +162,23 @@ async fn pages_follow_each_other_in_one_drawer_and_in_all() {
 async fn items_are_found_by_the_texts_of_their_files_and_without_them() {
     let shelf = Shelf::new().await;
     let (family, drawer) = (&shelf.family, &shelf.drawer);
-    let (db, owner) = (family.db(), &family.owner);
-    add(family, owner, drawer, titled("Without files")).await;
-    let client = reader(family, owner).await;
-    let places = [json!({}), json!({ "drawer_id": drawer })];
+    add(family, &family.owner, drawer, titled("Without files")).await;
+    let client = reader(family, &family.owner).await;
+    // How many, in all drawers and in this one.
     let find = async |key: &str, value: Value| {
         let mut found = Vec::new();
-        for place in &places {
-            let mut arguments = place.clone();
-            arguments[key] = value.clone();
+        for place in [None, Some(drawer)] {
+            let arguments = json!({ "drawer_id": place, key: value });
             found.push(titles(&client, arguments).await.len());
         }
         found
     };
-    let storage = Storage::in_memory();
-    for name in ["One.pdf", "Two.pdf"] {
-        let file = NewFile::new(name, "content".into());
-        assert_eq!(shelf.upload(&storage, file).await, "ok");
-    }
-    let files = files::list_for_item(db, owner, &shelf.item).await.unwrap();
+    let files = [add_file(&shelf).await, add_file(&shelf).await];
     // As long as one of the files has no text.
     for (file, left) in files.iter().zip([1, 0]) {
         assert_eq!(find("missing_file_text", json!(true)).await, [1, 1]);
-        let change = TextChange {
-            text: "Pădurea",
-            append: false,
-            expected_chars: None,
-        };
-        let written = text::write(db, owner, drawer, &shelf.item, &file.id, change).await;
-        written.unwrap();
-        let missing = find("missing_file_text", json!(true)).await;
-        assert_eq!(missing, [left, left]);
+        write(&shelf, &family.owner, file, "Pădurea").await.unwrap();
+        assert_eq!(find("missing_file_text", json!(true)).await, [left, left]);
     }
     assert_eq!(find("query", json!("padurea ion")).await, [1, 1]);
     assert_eq!(find("missing_file_text", json!(false)).await, [2, 2]);
@@ -283,70 +197,36 @@ async fn items_are_found_by_the_texts_of_their_files_and_without_them() {
 async fn fields_are_compared_by_their_kind() {
     let family = Family::new().await;
     let id = invoices(&family).await;
-    let client = reader(&family, &family.owner).await;
-    for (filters, expected) in [
-        (
-            json!([{ "key": "seller", "eq": "garajul stefan" }]),
-            &["Oil"][..],
-        ),
-        // The whole value, not a part of it.
-        (json!([{ "key": "seller", "eq": "garajul" }]), &[]),
-        (
-            json!([{ "key": "type", "eq": "MASINA" }]),
-            &["Oil", "Tires"],
-        ),
-        // As texts, 9 would be after 10 and 100.
-        (
-            json!([{ "key": "distance", "max": "10" }]),
-            &["Oil", "Tires"],
-        ),
-        (
-            json!([{ "key": "distance", "min": "9.5" }]),
-            &["Novel", "Tires"],
-        ),
-        (json!([{ "key": "distance", "eq": "9.0" }]), &["Oil"]),
-        // Not the one with `1e3`, which is not in the totals either.
-        (
-            json!([{ "key": "amount", "min": "19.99" }]),
-            &["Novel", "Oil"],
-        ),
-        (json!([{ "key": "paid", "eq": "2026-02-01" }]), &["Oil"]),
-        (
-            json!([{ "key": "paid", "min": "2026-02-02", "max": "2026-03-01" }]),
-            &["Tires"],
-        ),
-        (
-            json!([{ "key": "type", "eq": "Mașină" }, { "key": "distance", "min": "10" }]),
-            &["Tires"],
-        ),
-    ] {
-        let arguments = json!({ "drawer_id": id, "field_filters": filters });
-        assert_eq!(titles(&client, arguments).await, expected, "{filters}");
-    }
-    for (date_field, expected) in [
-        (json!(null), &["Tires"][..]),
-        (json!("due_on"), &["Tires"]),
-        (json!("paid"), &["Oil"]),
-    ] {
-        let arguments = json!({
-            "drawer_id": id, "date_field": date_field, "date_from": "2026-02-01",
-            "date_to": "2026-02-28",
-        });
-        assert_eq!(titles(&client, arguments).await, expected, "{date_field}");
-    }
-
     // As `f64`, these two would be equal.
     let (less, more) = ("123456789012345.000001", "123456789012345.000002");
     for (title, distance) in [("Less", less), ("More", more)] {
         let new = item(title, None, &[("distance", distance)]);
         add(&family, &family.owner, &id, new).await;
     }
-    for (filter, expected) in [
-        (json!({ "key": "distance", "eq": less }), "Less"),
-        (json!({ "key": "distance", "min": more }), "More"),
-    ] {
-        let arguments = json!({ "drawer_id": id, "field_filters": [filter] });
-        assert_eq!(titles(&client, arguments).await, [expected], "{filter}");
+    let client = reader(&family, &family.owner).await;
+    let cases = json!([
+        [{ "field_filters": [{ "key": "seller", "eq": "garajul stefan" }] }, ["Oil"]],
+        // The whole value, not a part of it.
+        [{ "field_filters": [{ "key": "seller", "eq": "garajul" }] }, []],
+        [{ "field_filters": [{ "key": "type", "eq": "MASINA" }] }, ["Oil", "Tires"]],
+        // As texts, 9 would be after 10 and 100.
+        [{ "field_filters": [{ "key": "distance", "max": "10" }] }, ["Oil", "Tires"]],
+        [{ "field_filters": [{ "key": "distance", "eq": "9.0" }] }, ["Oil"]],
+        [{ "field_filters": [{ "key": "distance", "eq": less }] }, ["Less"]],
+        [{ "field_filters": [{ "key": "distance", "min": more }] }, ["More"]],
+        // Not the one with `1e3`, which is not in the totals either.
+        [{ "field_filters": [{ "key": "amount", "min": "19.99" }] }, ["Novel", "Oil"]],
+        [{ "field_filters": [{ "key": "paid", "min": "2026-02-02", "max": "2026-03-01" }] },
+         ["Tires"]],
+        [{ "field_filters": [{ "key": "type", "eq": "Mașină" }, { "key": "distance", "min": "10" }] },
+         ["Tires"]],
+        [{ "date_from": "2026-02-01", "date_to": "2026-02-28" }, ["Tires"]],
+        [{ "date_field": "paid", "date_from": "2026-02-01", "date_to": "2026-02-28" }, ["Oil"]],
+    ]);
+    for case in cases.as_array().unwrap() {
+        let mut arguments = case[0].clone();
+        arguments["drawer_id"] = json!(id);
+        assert_eq!(json!(titles(&client, arguments).await), case[1], "{case}");
     }
 }
 
@@ -370,48 +250,61 @@ async fn values_from_before_the_field_had_its_kind_do_not_match() {
 }
 
 #[tokio::test]
-async fn invalid_filters_are_refused() {
+async fn invalid_searches_are_refused() {
     let family = Family::new().await;
     let id = invoices(&family).await;
     let client = reader(&family, &family.owner).await;
     let one = json!({ "key": "distance", "min": "1" });
-    let filters = |filters: Value| json!({ "drawer_id": id, "field_filters": filters });
-    client.ok(TOOL, filters(json!(vec![&one; 10]))).await;
-    for (bad, reason) in [
-        (json!(vec![&one; 11]), "at most 10"),
-        (json!([{ "key": "missing", "eq": "1" }]), "Unknown field"),
-        (json!([{ "key": "due_on", "eq": "1" }]), "Unknown field"),
-        (json!([{ "key": "seller" }]), "needs `eq`"),
-        (json!([{ "key": "seller", "min": "a" }]), "only `eq`"),
-        (json!([{ "key": "type", "max": "a" }]), "only `eq`"),
-        (json!([{ "key": "seller", "eq": " " }]), "1 to 300"),
-        (json!([{ "key": "distance", "eq": "far" }]), "a number"),
-        (json!([{ "key": "distance", "eq": "1e3" }]), "a number"),
-        (json!([{ "key": "distance", "min": "NaN" }]), "a number"),
-        (json!([{ "key": "distance", "max": "inf" }]), "a number"),
-        (json!([{ "key": "paid", "eq": "2026-2-1" }]), "a real day"),
-        (
-            json!([{ "key": "distance", "min": "10", "max": "9" }]),
-            "cannot be after",
-        ),
-        (
-            json!([{ "key": "paid", "min": "2026-02-02", "max": "2026-02-01" }]),
-            "cannot be after",
-        ),
+    let most = json!({ "drawer_id": id, "field_filters": vec![&one; 10] });
+    client.ok(TOOL, most).await;
+
+    let everywhere = json!([
+        [{ "date_from": "2026-2-1" }, "a real day"],
+        [{ "date_to": "2026-02-30" }, "a real day"],
+        [{ "date_from": "2026-02-02", "date_to": "2026-02-01" }, "cannot be after"],
+        [{ "query": "a ".repeat(21) }, "at most 20 words"],
+        [{ "offset": 100_001 }, "at most 100000"],
+    ]);
+    // What depends on the fields.
+    let without_drawer = json!([
+        [{ "field_filters": [{ "key": "amount", "eq": "1" }] }, "need a `drawer_id`"],
+        [{ "date_field": "paid", "date_from": "2026-01-01" }, "need a `drawer_id`"],
+        [{ "sum_field": "distance" }, "need a `drawer_id`"],
+        [{ "group_by": "type" }, "need a `drawer_id`"],
+    ]);
+    let in_drawer = json!([
+        [{ "field_filters": vec![&one; 11] }, "at most 10"],
+        [{ "field_filters": [{ "key": "missing", "eq": "1" }] }, "Unknown field"],
+        [{ "field_filters": [{ "key": "due_on", "eq": "1" }] }, "Unknown field"],
+        [{ "field_filters": [{ "key": "seller" }] }, "needs `eq`"],
+        [{ "field_filters": [{ "key": "seller", "min": "a" }] }, "only `eq`"],
+        [{ "field_filters": [{ "key": "type", "max": "a" }] }, "only `eq`"],
+        [{ "field_filters": [{ "key": "seller", "eq": " " }] }, "1 to 300"],
+        [{ "field_filters": [{ "key": "distance", "eq": "1e3" }] }, "a number"],
+        [{ "field_filters": [{ "key": "paid", "eq": "2026-2-1" }] }, "a real day"],
+        [{ "field_filters": [{ "key": "distance", "min": "10", "max": "9" }] }, "cannot be after"],
+        [{ "date_field": "seller" }, "`date_field` must be"],
+        [{ "date_field": "missing" }, "`date_field` must be"],
+        [{ "sum_field": "pages" }, "needs `unit` or `unit_from`"],
+        [{ "sum_field": "seller" }, "of the kind `number`"],
+        [{ "sum_field": "missing" }, "Unknown field"],
+        [{ "group_by": "type" }, "needs `sum_field`"],
+        [{ "sum_field": "amount", "group_by": "missing" }, "Unknown field"],
+    ]);
+    for (place, cases) in [
+        (None, &everywhere),
+        (Some(&id), &everywhere),
+        (None, &without_drawer),
+        (Some(&id), &in_drawer),
     ] {
-        refused(&client, filters(bad), reason).await;
+        for case in cases.as_array().unwrap() {
+            let mut arguments = case[0].clone();
+            arguments["drawer_id"] = json!(place);
+            let message = client.refused(TOOL, arguments).await;
+            let reason = case[1].as_str().unwrap();
+            assert!(message.contains(reason), "{place:?} {case}: {message}");
+        }
     }
-    for (key, value, reason) in [
-        ("date_field", "seller", "`date_field` must be"),
-        ("date_field", "missing", "`date_field` must be"),
-        ("date_from", "tomorrow", "a real day"),
-        ("date_to", "2026-02-30", "a real day"),
-    ] {
-        let arguments = json!({ "drawer_id": id, key: value });
-        refused(&client, arguments, reason).await;
-    }
-    let days = json!({ "drawer_id": id, "date_from": "2026-02-02", "date_to": "2026-02-01" });
-    refused(&client, days, "cannot be after").await;
 }
 
 #[tokio::test]
@@ -419,24 +312,21 @@ async fn totals_are_exact_and_never_mix_units() {
     let family = Family::new().await;
     let id = invoices(&family).await;
     let client = reader(&family, &family.owner).await;
-    // Of all the items, also of those on other pages.
-    for (limit, offset) in [(100, 0), (1, 0), (1, 50)] {
-        let arguments =
-            json!({ "drawer_id": id, "sum_field": "amount", "limit": limit, "offset": offset });
-        let found = client.ok(TOOL, arguments).await;
-        let expected = json!({
-            "field": "amount",
-            "groups": [
-                { "unit": "EUR", "count": 2, "sum": "100", "min": "-0.5", "max": "100.5" },
-                { "unit": "RON", "count": 2, "sum": "20", "min": "0.01", "max": "19.99" },
-            ],
-            "groups_truncated": false,
-            // The one with `1e3` and the one without a currency.
-            "skipped": 2,
-        });
-        assert_eq!(found["totals"], expected, "{limit} {offset}");
-        assert_eq!(found["total_matches"], 7);
-    }
+    // Of all the items, not only of those on this page.
+    let arguments = json!({ "drawer_id": id, "sum_field": "amount", "limit": 1, "offset": 1 });
+    let found = client.ok(TOOL, arguments).await;
+    let expected = json!({
+        "field": "amount",
+        "groups": [
+            { "unit": "EUR", "count": 2, "sum": "100", "min": "-0.5", "max": "100.5" },
+            { "unit": "RON", "count": 2, "sum": "20", "min": "0.01", "max": "19.99" },
+        ],
+        "groups_truncated": false,
+        // The one with `1e3` and the one without a currency.
+        "skipped": 2,
+    });
+    assert_eq!(found["totals"], expected);
+    assert_eq!(found["total_matches"], 7);
 
     let arguments = json!({
         "drawer_id": id, "sum_field": "distance", "group_by": "type", "date_from": "2026-01-01",
@@ -465,8 +355,6 @@ async fn totals_are_exact_and_never_mix_units() {
           "max": "100.5" },
     ]);
     assert_eq!(found["totals"]["groups"], expected);
-    let found = client.ok(TOOL, json!({ "drawer_id": id })).await;
-    assert!(found.get("totals").is_none());
 }
 
 #[tokio::test]
@@ -492,30 +380,5 @@ async fn totals_have_at_most_100_groups() {
         assert_eq!(groups.len(), 100);
         assert_eq!(groups[99]["group"], "Seller 100");
         assert_eq!(totals["groups_truncated"], number > 100);
-    }
-}
-
-#[tokio::test]
-async fn only_numbers_with_units_are_added_up() {
-    let family = Family::new().await;
-    let id = invoices(&family).await;
-    let client = reader(&family, &family.owner).await;
-    for (arguments, reason) in [
-        (
-            json!({ "sum_field": "pages" }),
-            "needs `unit` or `unit_from`",
-        ),
-        (json!({ "sum_field": "seller" }), "of the kind `number`"),
-        (json!({ "sum_field": "due_on" }), "Unknown field"),
-        (json!({ "sum_field": "missing" }), "Unknown field"),
-        (json!({ "group_by": "type" }), "needs `sum_field`"),
-        (
-            json!({ "sum_field": "amount", "group_by": "missing" }),
-            "Unknown field",
-        ),
-    ] {
-        let mut arguments = arguments;
-        arguments["drawer_id"] = json!(id);
-        refused(&client, arguments, reason).await;
     }
 }

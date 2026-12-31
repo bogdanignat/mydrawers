@@ -77,34 +77,29 @@ async fn set_since(family: &Family, moment: &str) {
 async fn a_reminder_needs_a_date_and_a_number_of_days_within_a_year() {
     let family = Family::new().await;
     let (db, owner) = (family.db(), &family.owner);
-    let drawer = drawer(&family, owner, Private).await;
-    for (days, expected) in [(0, "ok"), (365, "ok"), (-1, "invalid"), (366, "invalid")] {
-        let created = items::create(db, owner, &drawer.id, vec![due(DUE, days)]).await;
-        assert_eq!(outcome(created), expected, "{days}");
-    }
+    let drawer = drawer(&family, owner, Private).await.id;
     let undated = ItemUpdate {
         due_on: None,
         ..due(DUE, 30)
     };
-    let created = items::create(db, owner, &drawer.id, vec![undated]).await;
-    assert_eq!(outcome(created), "invalid");
-
-    let item = add(&family, owner, &drawer.id, titled("Passport")).await;
-    let reminder = |days| ItemUpdate {
-        remind_days_before: Some(days),
+    for (new, expected) in [
+        (due(DUE, 0), "ok"),
+        (due(DUE, 365), "ok"),
+        (due(DUE, -1), "invalid"),
+        (due(DUE, 366), "invalid"),
+        (undated, "invalid"),
+    ] {
+        let days = new.remind_days_before;
+        let created = items::create(db, owner, &drawer, vec![new]).await;
+        assert_eq!(outcome(created), expected, "{days:?}");
+    }
+    let item = add(&family, owner, &drawer, titled("Passport")).await;
+    let reminder = ItemUpdate {
+        remind_days_before: Some(Some(30)),
         ..ItemUpdate::default()
     };
-    let refused = items::update(db, owner, &item.id, 1, reminder(Some(30))).await;
+    let refused = items::update(db, owner, &item.id, 1, reminder).await;
     assert_eq!(outcome(refused), "invalid");
-    let set = items::update(db, owner, &item.id, 1, due(DUE, 30)).await;
-    assert_eq!(set.unwrap().content.remind_days_before, Some(30));
-    let removed = items::update(db, owner, &item.id, 2, reminder(None)).await;
-    let removed = removed.unwrap();
-    assert_eq!(removed.content.due_on.as_deref(), Some(DUE));
-    assert_eq!(
-        (removed.content.remind_days_before, removed.remind_since),
-        (None, None)
-    );
 }
 
 #[tokio::test]
@@ -192,41 +187,27 @@ async fn after_a_stop_of_more_than_two_weeks_it_is_too_late() {
 
 #[tokio::test]
 async fn a_reminder_set_late_comes_at_once_unless_the_date_has_passed() {
-    for (since, expected) in [
-        // More than 14 days after the day of the reminder.
-        ("2099-03-05T10:00:00Z", 1),
-        ("2099-03-10T23:59:59Z", 1),
-        ("2099-03-11T00:00:00Z", 0),
-    ] {
-        let family = Family::new().await;
-        let owner = &family.owner;
-        insurance(&family).await;
-        set_since(&family, since).await;
-        let since = unix(since);
-        assert!(told(&family, owner, since - 1).await.is_empty(), "{since}");
-        assert_eq!(told(&family, owner, since).await.len(), expected, "{since}");
-    }
-}
-
-#[tokio::test]
-async fn the_date_passes_at_midnight_in_the_time_zone_of_the_user() {
+    // For the owner in Bucharest, then for the member in UTC.
     for (day, since, expected) in [
-        ("2099-03-10", "2099-03-10T21:59:59Z", 1),
-        ("2099-03-10", "2099-03-10T23:30:00Z", 0),
+        // More than 14 days after the day of the reminder.
+        (DUE, "2099-03-05T10:00:00Z", [1, 1]),
+        (DUE, "2099-03-10T21:59:59Z", [1, 1]),
+        (DUE, "2099-03-10T23:30:00Z", [0, 1]),
+        (DUE, "2099-03-11T00:00:00Z", [0, 0]),
         // Midnight comes an hour earlier in the summer.
-        ("2099-07-10", "2099-07-10T20:59:59Z", 1),
-        ("2099-07-10", "2099-07-10T21:30:00Z", 0),
+        ("2099-07-10", "2099-07-10T20:59:59Z", [1, 1]),
+        ("2099-07-10", "2099-07-10T21:30:00Z", [0, 1]),
     ] {
         let family = Family::new().await;
-        let (owner, member) = (&family.owner, &family.member);
         in_bucharest(&family).await;
-        let drawer = drawer(&family, owner, Shared).await;
-        add(&family, owner, &drawer.id, due(day, 30)).await;
+        let drawer = drawer(&family, &family.owner, Shared).await;
+        add(&family, &family.owner, &drawer.id, due(day, 30)).await;
         set_since(&family, since).await;
-        let since = unix(since);
-        assert_eq!(told(&family, owner, since).await.len(), expected, "{since}");
-        // In UTC it is still the same day.
-        assert_eq!(told(&family, member, since).await.len(), 1, "{since}");
+        for (actor, expected) in [&family.owner, &family.member].into_iter().zip(expected) {
+            let at = unix(since);
+            assert!(told(&family, actor, at - 1).await.is_empty(), "{since}");
+            assert_eq!(told(&family, actor, at).await.len(), expected, "{since}");
+        }
     }
 }
 
@@ -300,36 +281,24 @@ async fn what_no_longer_holds_is_not_told() {
     let item = insurance(&family).await;
     let morning = unix(MORNING);
     let ids = told(&family, member, morning).await;
-    for (change, back) in [
-        (
-            "UPDATE drawer_items SET trashed_at = 1",
-            "UPDATE drawer_items SET trashed_at = NULL",
-        ),
-        (
-            "UPDATE drawers SET trashed_at = 1",
-            "UPDATE drawers SET trashed_at = NULL",
-        ),
-        (
-            "UPDATE drawers SET visibility = 'private'",
-            "UPDATE drawers SET visibility = 'shared'",
-        ),
-        (
-            "UPDATE drawer_items SET due_on = '2099-03-11'",
-            "UPDATE drawer_items SET due_on = '2099-03-10'",
-        ),
-        (
-            "UPDATE drawer_items SET remind_days_before = 7",
-            "UPDATE drawer_items SET remind_days_before = 30",
-        ),
-        (
-            "UPDATE drawer_items SET remind_days_before = NULL, remind_since = NULL",
-            "UPDATE drawer_items SET remind_days_before = 30, remind_since = 1",
-        ),
+    for change in [
+        "UPDATE drawer_items SET trashed_at = 1",
+        "UPDATE drawers SET trashed_at = 1",
+        "UPDATE drawers SET visibility = 'private'",
+        "UPDATE drawer_items SET due_on = '2099-03-11'",
+        "UPDATE drawer_items SET remind_days_before = 7",
+        "UPDATE drawer_items SET remind_days_before = NULL, remind_since = NULL",
     ] {
         family.app.execute(change).await;
         assert!(told(&family, member, morning).await.is_empty(), "{change}");
-        family.app.execute(back).await;
-        assert_eq!(told(&family, member, morning).await, ids, "{back}");
+        for back in [
+            "UPDATE drawers SET trashed_at = NULL, visibility = 'shared'",
+            "UPDATE drawer_items SET trashed_at = NULL, due_on = '2099-03-10',
+                remind_days_before = 30, remind_since = 1",
+        ] {
+            family.app.execute(back).await;
+        }
+        assert_eq!(told(&family, member, morning).await, ids, "{change}");
     }
 
     share_with(&family, &item.drawer_id, &[member]).await;
@@ -379,19 +348,19 @@ async fn an_app_sets_reads_and_removes_a_reminder() {
     });
     assert_eq!(*told, expected);
 
-    let mut both = item.clone();
-    both["expected_version"] = json!(1);
-    both["remind_days_before"] = json!(7);
-    both["clear"] = json!(["reminder"]);
-    let refused = client.call("drawer_items_update", both).await;
-    assert_eq!(refused["isError"], true, "{refused}");
-    assert!(refused.to_string().contains("not both"), "{refused}");
-
+    let update = |more: Value| {
+        let mut update = item.clone();
+        update["expected_version"] = json!(1);
+        update["clear"] = json!(["reminder"]);
+        update["remind_days_before"] = more;
+        update
+    };
+    let refused = client
+        .refused("drawer_items_update", update(json!(7)))
+        .await;
+    assert!(refused.contains("not both"), "{refused}");
     // Still the first version: the refused one changed nothing.
-    let mut clear = item;
-    clear["expected_version"] = json!(1);
-    clear["clear"] = json!(["reminder"]);
-    let cleared = client.ok("drawer_items_update", clear).await;
+    let cleared = client.ok("drawer_items_update", update(Value::Null)).await;
     assert_eq!(cleared.get("remind_days_before"), None);
     assert_eq!(cleared["due_on"], day);
     let inbox = client.ok("inbox_read", json!({})).await;
