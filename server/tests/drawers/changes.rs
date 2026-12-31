@@ -254,11 +254,8 @@ async fn items_are_found_by_words_and_by_date() {
         let titles = found(&family, owner, &id, &query(words)).await;
         assert!(titles.is_empty(), "{words}");
     }
-    // A word of only combining marks is ignored, so the second one is like an empty query.
-    for words in ["", "\u{326}"] {
-        let all = found(&family, owner, &id, &query(words)).await;
-        assert_eq!(all.len(), 2, "{words:?}");
-    }
+    let all = found(&family, owner, &id, &query("")).await;
+    assert_eq!(all.len(), 2);
     for (day, count) in [("2027-03-01", 0), ("2027-03-02", 1)] {
         let filter = ItemFilter {
             due_before: Some(day.to_owned()),

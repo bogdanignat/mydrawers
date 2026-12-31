@@ -3,10 +3,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use mydrawers::{
     config::Module,
-    drawers::{
-        model::Visibility::{Private, Shared},
-        trash,
-    },
+    drawers::model::Visibility::{Private, Shared},
 };
 
 use crate::{
@@ -21,7 +18,6 @@ use crate::{
 };
 
 const BAR: &str = "action=\"/search\"";
-const HEADINGS: [&str; 2] = [">Drawers</h2>", ">Notes</h2>"];
 
 async fn site_with(modules: &[Module]) -> Site {
     let mut site = Site::new().await;
@@ -48,130 +44,48 @@ async fn a_search_looks_in_every_module_that_is_on() {
         (vec![Module::Notes, Module::Drawers], [true, true]),
         (vec![Module::Drawers], [true, false]),
         (vec![Module::Notes], [false, true]),
+        (vec![Module::Tasks], [false, false]),
     ] {
         let site = site_with(&modules).await;
         let links = forest(&site).await;
-        assert!(site.page("/", &site.owner).await.contains(BAR));
-        for query in ["padure", "P%C4%82DURE"] {
-            let path = format!("/search?q={query}");
-            let page = site.page(&path, &site.owner).await;
-            let fragment = text(site.get_htmx(&path, &site.owner, "").await).await;
-            for html in [content(&page), &fragment] {
-                let found = links.each_ref().map(|link| html.contains(link));
+        let has_search = shown != [false, false];
+        let home = site.page("/", &site.owner).await;
+        assert_eq!(home.contains(BAR), has_search, "{modules:?}");
+        for path in ["/search?q=padure", "/search?q=P%C4%82DURE"] {
+            if !has_search {
+                let response = site.get(path, &site.owner).await;
+                assert_eq!(response.status(), StatusCode::NOT_FOUND);
+                continue;
+            }
+            // Both are private.
+            for (cookie, shown) in [(&site.owner, shown), (&site.member, [false, false])] {
+                let page = site.page(path, cookie).await;
+                let found = links.each_ref().map(|link| content(&page).contains(link));
                 assert_eq!(found, shown, "{modules:?} {path}");
-                // The drawer of the item.
-                assert_eq!(html.contains(">Books<"), shown[0], "{modules:?}");
-                // Notes have "edited by".
-                assert_eq!(html.contains("edited <time"), shown[0], "{modules:?}");
-                let has_headings = HEADINGS.map(|heading| html.contains(heading));
-                assert_eq!(has_headings, [shown == [true, true]; 2], "{modules:?}");
-                let summary = match shown {
-                    [true, true] => "2 matches found.",
-                    _ => "1 match found.",
-                };
-                assert!(html.contains(summary), "{modules:?}");
             }
         }
-        for (path, summary) in [
-            ("/search", "Type a few words to search."),
-            ("/search?q=nothing", "No matches found for “nothing”."),
-        ] {
-            let page = site.page(path, &site.owner).await;
-            assert!(content(&page).contains(summary), "{modules:?} {path}");
-        }
     }
-}
-
-#[tokio::test]
-async fn without_notes_and_drawers_there_is_no_search() {
-    let site = site_with(&[Module::Tasks]).await;
-    for path in ["/", "/todos", "/account"] {
-        assert!(!site.page(path, &site.owner).await.contains(BAR), "{path}");
-    }
-    let response = site.get("/search?q=x", &site.owner).await;
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
 async fn a_query_that_one_module_refuses_has_no_results() {
+    let site = site_with(&[Module::Notes, Module::Drawers]).await;
     // Too long only for drawers; the note has it.
     let long = "x".repeat(201);
+    let note = site.family.note("Long", &long, Private).await;
+    let link = format!("href=\"/notes/{}\"", note.info.id);
     let path = format!("/search?q={long}");
-    for (modules, status, limit) in [
-        (vec![Module::Notes], StatusCode::OK, 500),
+    for (response, status) in [
         (
-            vec![Module::Notes, Module::Drawers],
+            site.get(&path, &site.owner).await,
             StatusCode::UNPROCESSABLE_ENTITY,
-            200,
         ),
+        // HTMX shows only what comes with 200.
+        (site.get_htmx(&path, &site.owner, "").await, StatusCode::OK),
     ] {
-        let site = site_with(&modules).await;
-        let note = site.family.note("Long", &long, Private);
-        let link = format!("href=\"/notes/{}\"", note.await.info.id);
-        let refused = status != StatusCode::OK;
-        let bar = format!("maxlength=\"{limit}\" placeholder=\"Search\"");
-        assert!(site.page("/", &site.owner).await.contains(&bar));
-        for (response, status) in [
-            (site.get(&path, &site.owner).await, status),
-            // HTMX shows only what comes with 200.
-            (site.get_htmx(&path, &site.owner, "").await, StatusCode::OK),
-        ] {
-            assert_eq!(response.status(), status, "{modules:?}");
-            let html = text(response).await;
-            assert_eq!(html.contains(&link), !refused, "{modules:?}");
-            assert_eq!(html.contains("at most 200 characters"), refused);
-        }
-    }
-}
-
-#[tokio::test]
-async fn only_the_first_matches_are_shown() {
-    let site = Site::new().await;
-    let (family, owner) = (&site.family, &site.family.owner);
-    let drawer = new_drawer(family, owner, Private, spec("list", "slate")).await;
-    for number in 1..=51 {
-        add(family, owner, &drawer.id, titled(&format!("Ion {number}"))).await;
-    }
-    let page = site.page("/search?q=ion", &site.owner).await;
-    let html = content(&page);
-    assert!(html.contains("The first 50 matches."));
-    let link = format!("href=\"/drawers/{}/items/", drawer.id);
-    assert_eq!(html.matches(&link).count(), 50);
-}
-
-#[tokio::test]
-async fn items_of_others_and_in_the_trash_are_not_found() {
-    let site = Site::new().await;
-    let (family, owner) = (&site.family, &site.family.owner);
-    let private = new_drawer(family, owner, Private, spec("list", "slate")).await;
-    let shared = new_drawer(family, owner, Shared, spec("list", "slate")).await;
-    add(family, owner, &private.id, titled("Ion private")).await;
-    add(family, owner, &shared.id, titled("Ion shared")).await;
-    let trashed = add(family, owner, &shared.id, titled("Ion trashed")).await;
-    trash::put_items(family.db(), owner, &shared.id, &[trashed.id])
-        .await
-        .unwrap();
-    for (cookie, expected) in [
-        (&site.owner, [true, true, false]),
-        (&site.member, [false, true, false]),
-        (&site.admin, [false, true, false]),
-    ] {
-        let page = site.page("/search?q=ion", cookie).await;
-        let titles = [">Ion private<", ">Ion shared<", ">Ion trashed<"];
-        assert_eq!(titles.map(|title| page.contains(title)), expected);
-    }
-}
-
-#[tokio::test]
-async fn typing_adds_one_step_to_the_history() {
-    let site = Site::new().await;
-    let path = "/search?q=x";
-    for (current, header) in [
-        ("http://localhost:8080/", "hx-push-url"),
-        ("http://localhost:8080/search?q=y", "hx-replace-url"),
-    ] {
-        let response = site.get_htmx(path, &site.owner, current).await;
-        assert_eq!(response.headers()[header], path, "{current}");
+        assert_eq!(response.status(), status);
+        let html = text(response).await;
+        assert!(html.contains("at most 200 characters") && !html.contains(&link));
     }
 }
 

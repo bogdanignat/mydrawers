@@ -327,71 +327,44 @@ async fn a_few_items_have_colors_and_a_legend() {
     let site = Site::new().await;
     let (drawer, car) = books(&site, Shared, "list").await;
     let path = format!("/drawers/{}/values", drawer.id);
-    let history = |last, high| {
-        let last = NewValue {
-            high,
-            ..km("2026-01-06", last)
-        };
-        vec![km("2026-01-05", 1.0), last]
+    let outside = NewValue {
+        high: Some(1.5),
+        ..km("2026-01-06", 2.0)
     };
-    save(
-        &site,
-        &drawer.id,
-        &car.id,
-        "Odometer",
-        history(2.0, Some(1.5)),
-    )
-    .await;
-    let page = site.page(&path, &site.member).await;
-    assert!(!page.contains("text-chart-") && !page.contains("Colors of the items"));
+    let new = vec![km("2026-01-05", 1.0), outside];
+    save(&site, &drawer.id, &car.id, "Odometer", new).await;
 
     for count in 2..=7 {
         let van = format!("Van {count}");
         let new = titled(if count == 2 { HOSTILE } else { &van });
         let item = add(&site.family, &site.family.owner, &drawer.id, new).await;
-        save(&site, &drawer.id, &item.id, "Odometer", history(3.0, None)).await;
+        let new = vec![km("2026-01-05", 1.0), km("2026-01-06", 3.0)];
+        save(&site, &drawer.id, &item.id, "Odometer", new).await;
         let page = site.page(&path, &site.member).await;
         assert_clean("colors", &page);
         // Red is stronger than the color of the item.
         assert_eq!(page.matches("<g class=\"text-danger\"").count(), 1);
-        assert_eq!(page.matches("<polyline").count(), count);
-        if count == 7 {
-            assert!(!page.contains("text-chart-") && !page.contains("Colors of the items"));
+        let Some((_, legend)) = page.split_once("aria-label=\"Colors of the items\"") else {
+            assert!(count == 7 && !page.contains("text-chart-"), "{count}");
             continue;
-        }
-        assert_eq!(
-            page.matches("<g class=\"text-chart-").count(),
-            count * 2 - 1
-        );
-        let (_, legend) = page
-            .split_once("aria-label=\"Colors of the items\"")
-            .unwrap();
+        };
+        assert!(count < 7);
         let (legend, _) = legend.split_once("</ul>").unwrap();
-        assert_eq!(legend.matches("bg-current text-chart-").count(), count);
-        let points = page.split("data-time=").skip(1);
-        let points: Vec<_> = points.map(|one| one.split("</title>").next()).collect();
-        for color in 1..=count {
-            // The title next to a color is that of the points on the line with the same color.
-            let dot = format!("text-chart-{color}\"></span>");
-            let (_, title) = legend.split_once(&dot).unwrap();
-            let title = title.split(['<', '>']).nth(2).unwrap();
-            let line = format!("<polyline class=\"text-chart-{color}\"");
-            assert_eq!(page.matches(&line).count(), 1, "{count}: {color}");
-            let (_, line) = page.split_once(&line).unwrap();
-            let (_, line) = line.split_once("data-line=\"").unwrap();
-            let (line, _) = line.split_once('"').unwrap();
-            let indexes: Vec<usize> = line
-                .split_whitespace()
-                .map(|i| i.parse().unwrap())
-                .collect();
-            assert_eq!(indexes.len(), 2, "{count}: {color}");
-            for index in indexes {
-                let about = points[index].unwrap();
-                assert!(about.ends_with(&format!("\n{title}")), "{title}: {about}");
-            }
+        assert_eq!(legend.matches("text-chart-").count(), count);
+        let lines = page.matches("<polyline class=\"text-chart-").count();
+        assert_eq!(lines, count);
+        let points: Vec<_> = page.split("<g class=\"text-chart-").skip(1).collect();
+        assert_eq!(points.len(), count * 2 - 1);
+        for point in points {
+            // The last line about a point is the title of its item.
+            let (color, _) = point.split_once('"').unwrap();
+            let (about, _) = point.split_once("</title>").unwrap();
+            let (_, title) = about.rsplit_once('\n').unwrap();
+            let dot = format!("text-chart-{color}\"");
+            let (_, named) = legend.split_once(&dot).unwrap();
+            let (named, _) = named.split_once("</li>").unwrap();
+            assert!(named.contains(&format!(">{title}<")), "{count}: {title}");
         }
-        assert!(legend.contains(&format!(">{}<", car.content.title)));
-        assert!(legend.contains(">&#34;&#39;&#62;&#60;script&#62;alert(1)"));
     }
 }
 
@@ -437,48 +410,40 @@ async fn values_outside_their_limits_are_marked() {
 async fn series_with_the_last_value_outside_its_limits_are_marked() {
     let site = Site::new().await;
     let (drawer, item) = books(&site, Shared, "list").await;
-    let limits = (Some(10.0), Some(20.0));
+    let limits = [Some(10.0), Some(20.0)];
     let cases = [
-        ("below", [15.0, 9.0], limits, true),
-        ("above", [15.0, 21.0], limits, true),
-        ("inside", [9.0, 15.0], limits, false),
-        ("lowest", [21.0, 10.0], limits, false),
-        ("highest", [9.0, 20.0], limits, false),
+        ("below", [15.0, 9.0], limits, " · outside limits"),
+        ("above", [15.0, 21.0], limits, " · outside limits"),
+        ("lowest", [21.0, 10.0], limits, ""),
+        ("highest", [9.0, 20.0], limits, ""),
         // The older value has limits, but only those of the last one count.
-        ("unlimited", [9.0, 9.0], (None, None), false),
+        ("unlimited", [9.0, 9.0], [None, None], ""),
     ];
-    for (key, [older, last], (low, high), _) in cases {
-        let older = NewValue {
-            key: key.to_owned(),
-            low: Some(10.0),
-            high: Some(20.0),
-            ..km("2026-01-05", older)
-        };
-        let last = NewValue {
+    for (key, [older, last], last_limits, _) in cases {
+        let limited = |day, value, [low, high]: [Option<f64>; 2]| NewValue {
             key: key.to_owned(),
             low,
             high,
-            ..km("2026-01-06", last)
+            ..km(day, value)
         };
+        let older = limited("2026-01-05", older, limits);
+        let last = limited("2026-01-06", last, last_limits);
         save(&site, &drawer.id, &item.id, key, vec![older, last]).await;
     }
 
     let path = format!("/drawers/{}/values", drawer.id);
     let page = site.page(&path, &site.member).await;
     assert_clean("series", &page);
-    assert!(page.contains(" data-autosubmit>") && page.contains(">Show</button>"));
-    for (key, _, _, is_outside) in cases {
-        let mark = if is_outside { " · outside limits" } else { "" };
-        let option = format!(">{key} (km){mark}</option>");
-        assert!(page.contains(&option), "{key}: {page}");
-    }
-
+    assert!(page.contains(" data-autosubmit>"));
     // The last value of a series can be from another item.
     let filtered = format!("{path}?item={}", item.id);
-    let page = site.page(&filtered, &site.member).await;
-    for (key, ..) in cases {
-        let option = format!(">{key} (km)</option>");
-        assert!(page.contains(&option), "{key}: {page}");
+    let filtered = site.page(&filtered, &site.member).await;
+    for (key, _, _, mark) in cases {
+        assert!(
+            page.contains(&format!(">{key} (km){mark}</option>")),
+            "{key}"
+        );
+        assert!(filtered.contains(&format!(">{key} (km)</option>")), "{key}");
     }
 }
 

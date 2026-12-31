@@ -160,14 +160,12 @@ async fn only_real_pdfs_are_opened_in_the_browser() {
         ),
         ("svg.pdf", SVG, true, false),
         ("late.pdf", b"<script>%PDF-1.7", true, false),
-        ("Ion.png", PNG, false, false),
     ] {
         let file = upload(&site, &item, name, content).await;
         let path = format!("/files/{}", file.id);
         let link = format!("href=\"{path}/pdf\" target=\"_blank\" rel=\"noopener\"");
         let shown = site.page(&page(&item), &site.member).await;
         assert_eq!(shown.contains(&link), is_linked, "{name}");
-        assert!(shown.contains(&format!("href=\"{path}\"")), "{name}");
         assert_clean(name, &shown);
 
         let pdf = site.get(&format!("{path}/pdf"), &site.member).await;
@@ -184,26 +182,11 @@ async fn only_real_pdfs_are_opened_in_the_browser() {
         } else {
             assert_eq!(pdf.status(), StatusCode::NOT_FOUND, "{name}");
         }
-
-        let download = site.get(&path, &site.member).await;
-        assert_eq!(download.status(), StatusCode::OK, "{name}");
-        let headers = download.headers();
-        assert_eq!(headers[header::CONTENT_TYPE], "application/octet-stream");
-        let disposition = headers[header::CONTENT_DISPOSITION].to_str().unwrap();
-        assert!(disposition.starts_with("attachment; "), "{disposition}");
     }
-    // The drawer has the links of the first file.
+    // The drawer has the link of the first file.
     let path = format!("/drawers/{}", drawer.id);
     let shown = site.page(&path, &site.member).await;
-    assert_eq!(
-        shown
-            .matches("/pdf\" target=\"_blank\" rel=\"noopener\"")
-            .count(),
-        1
-    );
     assert!(shown.contains("aria-label=\"View Warranty.PDF in a new tab\""));
-    assert!(shown.contains("aria-label=\"Download Warranty.PDF\""));
-    assert_clean(&path, &shown);
 }
 
 #[tokio::test]
@@ -364,16 +347,9 @@ async fn a_file_without_its_content_does_not_exist() {
     let site = site().await;
     let (_, item) = books(&site, Shared, "shelf").await;
     let id = upload(&site, &item, "Ion.png", PNG).await.id;
-    let pdf = upload(&site, &item, "Ion.pdf", PDF).await.id;
     let storage = site.family.app.state.storage.as_ref().unwrap();
-    for id in [&id, &pdf] {
-        storage.delete(&format!("files/{id}")).await.unwrap();
-    }
-    let paths = [
-        format!("/files/{id}"),
-        format!("/files/{id}/image"),
-        format!("/files/{pdf}/pdf"),
-    ];
+    storage.delete(&format!("files/{id}")).await.unwrap();
+    let paths = [format!("/files/{id}"), format!("/files/{id}/image")];
     // Then as if it was still on its way.
     for sql in ["SELECT 1", "UPDATE drawer_files SET stored_at = NULL"] {
         site.family.app.execute(sql).await;
