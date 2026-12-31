@@ -25,7 +25,7 @@ pub enum Error {
     UnknownEvent,
     #[error("{0}")]
     Invalid(&'static str),
-    #[error("The app is no longer connected, or can no longer read tasks.")]
+    #[error("The app is no longer connected, or can no longer read these inbox items.")]
     Forbidden,
     #[error("The user already has {0} subscriptions. End one of them first.")]
     TooMany(i64),

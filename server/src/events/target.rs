@@ -5,9 +5,11 @@ use serde_json::{Map, Value, json};
 use url::Url;
 
 use super::{Error, ITEM_CREATED, Result, filter::Filter, subscriptions::App};
-use crate::secret::token_hash;
+use crate::{secret::token_hash, tasks::inbox::Kind};
 
 const MAX_URL: usize = 2048;
+/// What a subscription to everything was stored with before the kinds of drawers.
+const ALL_WITHOUT_DRAWERS: &str = r#"{"kinds":["reminder","list_shared","task_assigned"]}"#;
 
 /// With its app it is always the same subscription, also after the user connects the app again. Another
 /// app of the same user has its own, which this one can neither change nor end.
@@ -20,11 +22,23 @@ pub struct Target<'a> {
 pub(super) struct Checked {
     pub id: String,
     pub url: Url,
-    /// In their canonical form.
-    pub arguments: String,
+    pub filter: Filter,
+    /// For a subscription to everything, the id of the same one from before the kinds of drawers: `{}`
+    /// was stored then with three kinds and now with four, which gives another id for the same user, app
+    /// and address. With both, the app would be told twice. Only this pair is recognized: other
+    /// subscriptions whose kinds overlap stay next to each other.
+    pub replaces: Option<String>,
 }
 
 impl Target<'_> {
+    /// Whether the arguments name no other kinds than these. Without arguments an app asks for whatever
+    /// it may read. Those that are not valid are refused by `check`.
+    pub fn names_only(&self, allowed: &[Kind]) -> bool {
+        let named = Filter::parse(self.arguments).filter(|_| !self.arguments.is_empty());
+        let mut kinds = Kind::ALL.into_iter();
+        named.is_none_or(|named| kinds.all(|kind| allowed.contains(&kind) || !named.accepts(kind)))
+    }
+
     pub(super) fn check(&self, app: &App<'_>) -> Result<Checked> {
         if self.event != ITEM_CREATED {
             return Err(Error::UnknownEvent);
@@ -36,14 +50,18 @@ impl Target<'_> {
             "delivery.url must be an https address on port 443, without credentials or a fragment, \
              of at most 2048 characters.",
         ))?;
-        let arguments = filter.canonical();
-        let (user, client) = (app.user_id, app.client_id);
-        let identity = json!([user, client, url.as_str(), self.event, arguments]).to_string();
-        let id = BASE64_URL_SAFE_NO_PAD.encode(token_hash(&identity));
+        let id = |arguments: &str| {
+            let (user, client) = (app.user_id, app.client_id);
+            let identity = json!([user, client, url.as_str(), self.event, arguments]).to_string();
+            let hash = BASE64_URL_SAFE_NO_PAD.encode(token_hash(&identity));
+            format!("sub_{hash}")
+        };
+        let everything = Kind::ALL.into_iter().all(|kind| filter.accepts(kind));
         Ok(Checked {
-            id: format!("sub_{id}"),
+            id: id(&filter.canonical()),
+            replaces: everything.then(|| id(ALL_WITHOUT_DRAWERS)),
             url,
-            arguments,
+            filter,
         })
     }
 }

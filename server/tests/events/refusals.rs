@@ -67,19 +67,24 @@ async fn nothing_is_saved_without_a_verified_address() {
     assert_eq!(setup.subscriptions().await, 0);
 }
 
-#[tokio::test]
-async fn an_app_that_is_disconnected_meanwhile_is_not_subscribed() {
-    let mut setup = Setup::new().await;
+/// The grant changes while the address of the subscription answers the challenge.
+async fn with_grant_changed_meanwhile(change: &'static str) -> Setup {
+    let mut setup = Setup::with("tasks:write drawers:write", "tasks,drawers").await;
     let db = setup.family.db().clone();
     let answering = setup.family.app.state.post_webhook.clone();
     setup.family.app.state.post_webhook = Arc::new(move |message| {
         let (db, answer) = (db.clone(), answering(message));
         Box::pin(async move {
-            let revoke = "UPDATE oauth_grants SET revoked_at = 1";
-            sqlx::query(revoke).execute(&db).await.unwrap();
+            sqlx::query(change).execute(&db).await.unwrap();
             answer.await
         })
     });
+    setup
+}
+
+#[tokio::test]
+async fn an_app_that_is_disconnected_meanwhile_is_not_subscribed() {
+    let setup = with_grant_changed_meanwhile("UPDATE oauth_grants SET revoked_at = 1").await;
     let refused = setup.subscribe_at(now(), json!({}), 1).await;
     assert!(matches!(refused, Err(Error::Forbidden)));
     assert_eq!(setup.receiver.challenges().len(), 1);
@@ -87,7 +92,23 @@ async fn an_app_that_is_disconnected_meanwhile_is_not_subscribed() {
 }
 
 #[tokio::test]
-async fn only_connected_apps_that_read_tasks_can_subscribe() {
+async fn an_app_that_loses_the_kind_meanwhile_is_not_subscribed_to_it() {
+    let only_drawers = "UPDATE oauth_grants SET scopes = 'drawers:write'";
+    let setup = with_grant_changed_meanwhile(only_drawers).await;
+    let subscribe = async |kind| {
+        let arguments = json!({ "kinds": [kind] });
+        setup.subscribe_at(now(), arguments, 1).await
+    };
+    let refused = subscribe("reminder").await;
+    assert!(matches!(refused, Err(Error::Forbidden)));
+    assert_eq!(setup.receiver.challenges().len(), 1);
+    assert_eq!(setup.subscriptions().await, 0);
+    // The app is still connected.
+    assert!(subscribe("drawer_due").await.is_ok());
+}
+
+#[tokio::test]
+async fn only_connected_apps_that_read_tasks_or_drawers_can_subscribe() {
     let setup = Setup::new().await;
     let family = &setup.family;
     let personal = Client::new(&family.app, &family.member, "tasks:write").await;
@@ -105,6 +126,45 @@ async fn only_connected_apps_that_read_tasks_can_subscribe() {
         }
     }
     assert!(setup.receiver.challenges().is_empty());
+}
+
+#[tokio::test]
+async fn an_app_cannot_ask_for_kinds_that_it_may_not_read() {
+    const ALL: &str = "notes,tasks,drawers";
+    let every = ["reminder", "list_shared", "task_assigned", "drawer_due"];
+    let both = "tasks:write drawers:write";
+    for (scopes, modules, readable) in [
+        ("tasks:write", ALL, &every[..3]),
+        ("drawers:write", ALL, &every[3..]),
+        (both, "tasks", &every[..3]),
+        (both, "drawers", &every[3..]),
+    ] {
+        let case = format!("{scopes} on {modules}");
+        let setup = Setup::with(scopes, modules).await;
+        let ion = setup.client(&setup.ion);
+        let listed = ion.request("events/list", json!({})).await;
+        for schema in [
+            "inputSchema/properties/kinds/items",
+            "payloadSchema/properties/kind",
+        ] {
+            let kinds = listed.pointer(&format!("/result/events/0/{schema}/enum"));
+            assert_eq!(kinds, Some(&json!(readable)), "{case}");
+        }
+        let subscribe = async |kinds: Value| {
+            let request = request("/arguments", json!({ "kinds": kinds }));
+            ion.request("events/subscribe", request).await
+        };
+        for kind in every.iter().filter(|kind| !readable.contains(kind)) {
+            for kinds in [json!([kind]), json!([readable[0], kind])] {
+                let refused = subscribe(kinds).await;
+                assert_eq!(refused["error"]["code"], -32024, "{case}: {refused}");
+            }
+        }
+        assert!(setup.receiver.challenges().is_empty(), "{case}");
+        assert_eq!(setup.subscriptions().await, 0, "{case}");
+        let allowed = subscribe(json!(readable)).await;
+        assert!(allowed["result"]["id"].is_string(), "{case}: {allowed}");
+    }
 }
 
 #[tokio::test]

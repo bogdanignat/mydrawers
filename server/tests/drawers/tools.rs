@@ -86,13 +86,41 @@ async fn each_token_reaches_only_the_tools_it_allows() {
 }
 
 #[tokio::test]
+async fn the_inbox_needs_tasks_or_drawers() {
+    let family = Family::new().await;
+    let both = &["inbox_acknowledge", "inbox_read"][..];
+    for (scopes, allowed) in [
+        ("drawers:read", &["inbox_read"][..]),
+        ("drawers:write", both),
+        ("tasks:read", &["inbox_read"]),
+        ("tasks:write", both),
+        ("tasks:write drawers:write", both),
+        ("notes:write", &[]),
+    ] {
+        let client = Client::new(&family.app, &family.owner, scopes).await;
+        let mut seen = client.tool_names().await;
+        seen.retain(|name| name.starts_with("inbox"));
+        seen.sort();
+        assert_eq!(seen, allowed, "{scopes}");
+        for tool in both.iter().filter(|tool| !allowed.contains(tool)) {
+            let reason = match allowed.is_empty() {
+                true => "no access to tasks or drawers",
+                false => "can only read the inbox",
+            };
+            refused(&client, tool, &json!({ "ids": ["x"] }), reason).await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_tools_are_missing_without_the_module() {
     let app = TestApp::with(&[("MYDRAWERS_MODULES", "notes")]).await;
     let token = token(&app.state.db, &app.user_id, "notes:read drawers:write").await;
     let client = Client::with_token(&app, &token);
     let names = client.tool_names().await;
     assert_eq!(names.len(), 4 + MEMORY_TOOLS.len());
-    assert!(!names.iter().any(|name| name.starts_with("drawer")));
+    let missing = |name: &String| name.starts_with("drawer") || name.starts_with("inbox");
+    assert!(!names.iter().any(missing));
     let unknown = client.request("tools/call", json!({ "name": "drawers_list" }));
     assert_eq!(unknown.await["error"]["code"], -32602);
 }

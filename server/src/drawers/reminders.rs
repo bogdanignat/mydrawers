@@ -5,8 +5,8 @@ use chrono::{DateTime, Days, NaiveDate, TimeDelta, TimeZone};
 use chrono_tz::Tz;
 use sqlx::SqliteConnection;
 
-pub use super::repository::reminders::unacknowledged;
 use super::repository::reminders::{self, Candidate};
+pub use super::repository::reminders::{find_open, unacknowledged, unsent};
 
 pub(super) const MAX_DAYS_BEFORE: i64 = 365;
 /// Shorter than the inbox keeps its items, so that a confirmed one that was cleaned up never comes back.

@@ -1,8 +1,10 @@
+use std::sync::Arc;
+
 use axum::http::{StatusCode, header};
-use mydrawers::{auth::bearer, db::now};
+use mydrawers::{auth::bearer, db::now, repo::oauth_grants};
 
 use crate::{
-    common::{location, mcp, text},
+    common::{config, location, mcp, text},
     site::Site,
 };
 
@@ -147,6 +149,39 @@ async fn only_the_owner_revokes_a_token() {
     assert_eq!(site.submit(&path, &site.member, &[]).await, "/connect");
     assert!(bearer::identify(db, &token).await.unwrap().is_none());
     assert!(!site.page("/connect", &site.member).await.contains(&path));
+}
+
+#[tokio::test]
+async fn the_inbox_is_on_the_page_only_with_a_module_that_uses_it() {
+    for (modules, has_inbox) in [("drawers", true), ("tasks", true), ("notes", false)] {
+        let mut site = Site::new().await;
+        site.family.app.state.config = Arc::new(config(&[("MYDRAWERS_MODULES", modules)]));
+        let app = &site.family.app;
+        let client = "INSERT INTO oauth_clients (client_id, kind, name, redirect_uris, created_at)
+            VALUES ('app', 'dcr', 'App', '[]', 0)";
+        app.execute(client).await;
+        let member = &site.family.member.user.id;
+        let scopes = format!("{modules}:read");
+        let grant = oauth_grants::insert(site.family.db(), member, "app", "App", &scopes).await;
+        grant.unwrap();
+        let refresh = "INSERT INTO oauth_tokens
+                (token_hash, grant_id, kind, scopes, expires_at, created_at)
+            SELECT x'00', id, 'refresh', scopes, unixepoch() + 3600, 0 FROM oauth_grants";
+        app.execute(refresh).await;
+        let page = site.page("/connect", &site.member).await;
+        assert!(page.contains("/connect/apps/"), "{modules}");
+        assert!(!page.contains("is told about new inbox items"), "{modules}");
+        assert_eq!(page.contains("Stay up to date"), has_inbox, "{modules}");
+
+        let subscription = "INSERT INTO event_subscriptions (id, user_id, grant_id, url, arguments,
+                secret, verified_at, after_item, expires_at, created_at)
+            SELECT 'sub', user_id, id, 'https://receiver.example/', '{}', 'x', 0, '',
+                unixepoch() + 3600, 0 FROM oauth_grants";
+        app.execute(subscription).await;
+        let page = site.page("/connect", &site.member).await;
+        let told = page.contains("is told about new inbox items");
+        assert_eq!(told, has_inbox, "{modules}");
+    }
 }
 
 #[tokio::test]

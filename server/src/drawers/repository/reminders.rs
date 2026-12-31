@@ -4,7 +4,9 @@ use sqlx::SqliteExecutor;
 use uuid::Uuid;
 
 use super::visible;
-use crate::drawers::model::DueItem;
+use crate::{
+    drawers::model::DueItem, repo::event_subscriptions::Subscription, tasks::inbox::Notice,
+};
 
 /// Names the reminder that an item has now. With another date or number of days it is another one.
 macro_rules! cause {
@@ -125,5 +127,47 @@ pub async fn unacknowledged(
     .bind(id)
     .bind(limit)
     .fetch_all(db)
+    .await
+}
+
+/// The unconfirmed items that came after the subscription and have no delivery for it yet.
+pub async fn unsent(
+    db: impl SqliteExecutor<'_>,
+    subscription: &Subscription,
+    now: i64,
+) -> sqlx::Result<Vec<Notice>> {
+    sqlx::query_as(concat!(
+        "SELECT inbox_items.id, inbox_items.kind, inbox_items.visible_at",
+        open!(),
+        " AND inbox_items.id > ?3 AND inbox_items.visible_at >= ?4
+              AND NOT EXISTS (SELECT 1 FROM event_deliveries
+                              WHERE subscription_id = ?5 AND item_id = inbox_items.id)
+          ORDER BY inbox_items.id"
+    ))
+    .bind(&subscription.user_id)
+    .bind(now)
+    .bind(&subscription.after_item)
+    .bind(subscription.created_at)
+    .bind(&subscription.id)
+    .fetch_all(db)
+    .await
+}
+
+/// `None` if there is no longer a reason to tell the user.
+pub async fn find_open(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+    now: i64,
+    id: &str,
+) -> sqlx::Result<Option<Notice>> {
+    sqlx::query_as(concat!(
+        "SELECT inbox_items.id, inbox_items.kind, inbox_items.visible_at",
+        open!(),
+        " AND inbox_items.id = ?3"
+    ))
+    .bind(user_id)
+    .bind(now)
+    .bind(id)
+    .fetch_optional(db)
     .await
 }

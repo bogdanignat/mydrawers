@@ -4,13 +4,14 @@ use serde_json::{Value, json};
 
 use crate::{events::ITEM_CREATED, tasks::inbox::Kind};
 
-pub fn item_created() -> Value {
-    let kinds = Kind::ALL.map(Kind::as_str);
+/// Only with the kinds that the app may read.
+pub fn item_created(kinds: &[Kind]) -> Value {
+    let kinds: Vec<_> = kinds.iter().map(|kind| kind.as_str()).collect();
     json!({
         "name": ITEM_CREATED,
         "description": "The user's inbox has something new to tell him: the moment of a reminder has \
-            come, another member shared a list, or assigned him a task. The event says only which \
-            item it is; read the item with the tool inbox_read, with item_id as its id.",
+            come, another member shared a list or assigned him a task, or the date of an item in a \
+            drawer is near. The event says only which item it is; read the item with the tool inbox_read, with item_id as its id.",
         "delivery": ["webhook"],
         "inputSchema": {
             "type": "object",

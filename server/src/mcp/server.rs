@@ -27,9 +27,10 @@ use crate::{
     config::Module,
     outbound::{download::Download, webhook::Post},
     storage::Storage,
+    tasks::inbox,
 };
 
-static TOOLS: LazyLock<[(ToolAccess, ToolRouter<Server>); 5]> = LazyLock::new(tools::by_module);
+static TOOLS: LazyLock<[(ToolAccess, ToolRouter<Server>); 6]> = LazyLock::new(tools::by_module);
 
 /// The files attached in a chat.
 #[derive(Clone)]
@@ -71,8 +72,8 @@ impl Server {
             callers,
             storage,
             downloads,
-            // All events are about tasks.
-            post: post.filter(|_| modules.contains(&Module::Tasks)),
+            // All events are about the inbox.
+            post: post.filter(|_| inbox::is_used_by(modules)),
         }
     }
 
@@ -84,6 +85,7 @@ impl Server {
     fn tools(&self) -> impl Iterator<Item = &'static (ToolAccess, ToolRouter<Self>)> {
         TOOLS.iter().filter(|(access, _)| match access {
             ToolAccess::Module(module) => self.modules.contains(module),
+            ToolAccess::Inbox => inbox::is_used_by(&self.modules),
             ToolAccess::AnyMember | ToolAccess::ServerAdmin => true,
         })
     }
@@ -189,7 +191,8 @@ impl ServerHandler for Server {
             return Err(ErrorData::new(unknown, request.method, None));
         };
         let caller = self.caller(&context).await?;
-        let answer = events::answer(&self.db, post, &caller, method, request.params).await?;
+        let (modules, params) = (&self.modules, request.params);
+        let answer = events::answer(&self.db, post, modules, &caller, method, params).await?;
         Ok(CustomResult::new(answer))
     }
 }

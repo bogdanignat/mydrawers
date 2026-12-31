@@ -8,6 +8,7 @@ use super::{
     message::{Recipient, problem},
 };
 use crate::{
+    config::Module,
     db::begin_write,
     outbound::{
         Failure,
@@ -17,7 +18,7 @@ use crate::{
         event_deliveries::{self, Delivery},
         event_subscriptions,
     },
-    tasks::inbox,
+    tasks::inbox::open,
 };
 
 const MAX_ATTEMPTS: i64 = 8;
@@ -27,10 +28,11 @@ const FIRST_PAUSE: i64 = 30;
 pub async fn attempt(
     db: SqlitePool,
     post: Post,
+    modules: Vec<Module>,
     delivery: Delivery,
     clock: impl Fn() -> i64,
 ) -> anyhow::Result<()> {
-    let Some(message) = begin(&db, &delivery, clock).await? else {
+    let Some(message) = begin(&db, &modules, &delivery, clock).await? else {
         return Ok(());
     };
     let host = message.url.host_str().unwrap_or_default().to_owned();
@@ -49,6 +51,7 @@ pub async fn attempt(
 /// nothing to send any more: whatever gave the right or the reason for it is checked again here.
 async fn begin(
     db: &SqlitePool,
+    modules: &[Module],
     delivery: &Delivery,
     clock: impl Fn() -> i64,
 ) -> anyhow::Result<Option<Message>> {
@@ -61,23 +64,17 @@ async fn begin(
     let id = &delivery.subscription_id;
     let subscription = event_subscriptions::find_active(&mut *tx, id, now).await?;
     let message = match subscription {
-        Some(subscription)
-            if access::may_receive(
-                &mut *tx,
-                &subscription.user_id,
-                &subscription.grant_id,
-                now,
-            )
-            .await? =>
-        {
-            let user_id = &subscription.user_id;
-            let item = inbox::find_open(&mut *tx, user_id, now, &delivery.item_id).await?;
+        Some(subscription) => {
+            let (user_id, grant_id) = (&subscription.user_id, &subscription.grant_id);
+            let allowed = access::allowed_kinds(&mut *tx, user_id, grant_id, modules, now).await?;
+            let item_id = &delivery.item_id;
+            let item = open::find_open(&mut tx, user_id, &allowed, now, item_id).await?;
             let recipient = Recipient::of(&subscription, now);
             recipient
                 .zip(item)
                 .map(|(recipient, item)| recipient.item_created(&item, now))
         }
-        _ => None,
+        None => None,
     };
     match &message {
         Some(_) => {

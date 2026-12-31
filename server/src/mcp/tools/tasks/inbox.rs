@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::summary::iso_moment;
 use crate::{
+    auth::scopes::Access,
     db::now,
     mcp::{caller::Caller, server::Server, tools::Failure},
     tasks::inbox,
@@ -159,7 +160,7 @@ struct Acknowledged {
     ids: Vec<String>,
 }
 
-#[tool_router(router = inbox_tools, vis = "pub(super)")]
+#[tool_router(router = inbox_tools, vis = "pub(in crate::mcp::tools)")]
 impl Server {
     /// Read what the user has to be told and has not been told yet: reminders of tasks, lists that
     /// others shared, tasks that others assigned to him, dates of items in drawers that are near. At
@@ -180,7 +181,8 @@ impl Server {
         Parameters(input): Parameters<ReadInbox>,
     ) -> Result<Json<Inbox>, Failure> {
         let id = input.id.as_deref();
-        let inbox = inbox::read(&self.db, &caller.actor, id, now()).await?;
+        let allowed = caller.inbox_kinds(Access::Read);
+        let inbox = inbox::read(&self.db, &caller.actor, id, &allowed, now()).await?;
         Ok(Json(Inbox {
             now: iso_moment(inbox.now),
             items: inbox.items.into_iter().map(Item::from).collect(),
@@ -190,8 +192,8 @@ impl Server {
 
     /// Confirm that the user was told about items of the inbox. Call it after you told him, never
     /// before: they are not shown again, in any of his apps. Returns the ids that are confirmed;
-    /// those of items that no longer exist, for example because the task is done, are left out. It does
-    /// not mark tasks as done.
+    /// those of items that no longer exist, for example because the task is done, are left out, like those
+    /// of tasks or drawers that this access token cannot change. It does not mark tasks as done.
     #[tool(
         title = "Confirm items of the inbox",
         annotations(
@@ -206,7 +208,8 @@ impl Server {
         Extension(caller): Extension<Caller>,
         Parameters(input): Parameters<AcknowledgeItems>,
     ) -> Result<Json<Acknowledged>, Failure> {
-        let ids = inbox::acknowledge(&self.db, &caller.actor, &input.ids).await?;
+        let allowed = caller.inbox_kinds(Access::Write);
+        let ids = inbox::acknowledge(&self.db, &caller.actor, &input.ids, &allowed).await?;
         Ok(Json(Acknowledged { ids }))
     }
 }

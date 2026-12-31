@@ -1,7 +1,10 @@
 //! The dates of items in the inboxes of those who see their drawers.
 
+use std::sync::Arc;
+
 use chrono::{DateTime, Days, Utc};
 use mydrawers::{
+    config::Module,
     drawers::{
         items,
         model::{
@@ -16,11 +19,11 @@ use mydrawers::{
         people, service,
     },
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::{
     add,
-    common::{drawers::share_with, family::Family, mcp::Client},
+    common::{config, drawers::share_with, family::Family, mcp::Client},
     drawer, outcome, titled,
 };
 
@@ -49,7 +52,9 @@ async fn insurance(family: &Family) -> Item {
 
 /// The inbox at a moment: only the ids, because nothing else but items of drawers is in it.
 async fn told(family: &Family, actor: &Actor, moment: i64) -> Vec<String> {
-    let inbox = inbox::read(family.db(), actor, None, moment).await.unwrap();
+    let inbox = inbox::read(family.db(), actor, None, &Kind::ALL, moment)
+        .await
+        .unwrap();
     assert!(inbox.items.iter().all(|item| item.kind == Kind::DrawerDue));
     inbox.items.into_iter().map(|item| item.id).collect()
 }
@@ -152,7 +157,7 @@ async fn everyone_who_sees_the_drawer_is_told_once_in_his_own_morning() {
     assert!(told(&family, member, morning - 1).await.is_empty());
     assert_eq!(told(&family, member, morning).await.len(), 1);
     for later in [morning, morning + DAY_SECONDS] {
-        inbox::collect(db, None, later).await.unwrap();
+        inbox::collect(db, None, &Module::ALL, later).await.unwrap();
         assert_eq!(told(&family, owner, later).await, first);
     }
     // The admin does not see the drawer.
@@ -246,7 +251,9 @@ async fn the_newest_come_first_together_with_reminders_of_tasks() {
 
     let (first, second) = (unix(MORNING), unix(MORNING) + DAY_SECONDS);
     let read = async || {
-        let inbox = inbox::read(db, owner, None, second).await.unwrap();
+        let inbox = inbox::read(db, owner, None, &Kind::ALL, second)
+            .await
+            .unwrap();
         let items = inbox.items.iter();
         let items: Vec<_> = items.map(|item| (item.kind, item.at.timestamp())).collect();
         (items, inbox.truncated)
@@ -271,7 +278,12 @@ async fn a_confirmed_one_does_not_come_back_after_it_was_cleaned_up() {
     insurance(&family).await;
     let morning = unix(MORNING);
     let ids = told(&family, owner, morning).await;
-    assert_eq!(inbox::acknowledge(db, owner, &ids).await.unwrap(), ids);
+    assert_eq!(
+        inbox::acknowledge(db, owner, &ids, &Kind::ALL)
+            .await
+            .unwrap(),
+        ids
+    );
     let kept = "SELECT COUNT(*) FROM inbox_items";
     for (days, left) in [(1, 1), (29, 1), (31, 0), (32, 0)] {
         let later = morning + days * DAY_SECONDS;
@@ -332,7 +344,7 @@ async fn a_disabled_user_is_not_told() {
     insurance(&family).await;
     let disable = "UPDATE users SET disabled_at = 1 WHERE name = 'Ion'";
     family.app.execute(disable).await;
-    let collected = inbox::collect(family.db(), None, unix(MORNING)).await;
+    let collected = inbox::collect(family.db(), None, &Module::ALL, unix(MORNING)).await;
     collected.unwrap();
     let names = "SELECT group_concat(name, ' ' ORDER BY name) FROM inbox_items
         JOIN users ON users.id = user_id";
@@ -384,4 +396,113 @@ async fn an_app_sets_reads_and_removes_a_reminder() {
     assert_eq!(cleared["due_on"], day);
     let inbox = client.ok("inbox_read", json!({})).await;
     assert_eq!(inbox["items"], json!([]));
+}
+
+/// Something new for the member from a list and from a drawer.
+async fn news(family: &Family) {
+    let (db, owner) = (family.db(), &family.owner);
+    let list = lists::create(db, owner, "Trip", Shared, ListKind::Todo, Vec::new());
+    list.await.unwrap();
+    let drawer = drawer(family, owner, Shared).await;
+    let day = Utc::now().date_naive() + Days::new(10);
+    add(family, owner, &drawer.id, due(&day.to_string(), 30)).await;
+}
+
+/// The ids and the kinds in the inbox of the member, sorted by kind.
+async fn seen(client: &Client<'_>) -> Vec<(String, String)> {
+    let inbox = client.ok("inbox_read", json!({})).await;
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let items = inbox["items"].as_array().unwrap().iter();
+    let mut items: Vec<_> = items
+        .map(|item| (text(&item["kind"]), text(&item["id"])))
+        .collect();
+    items.sort();
+    items
+}
+
+fn kinds(items: &[(String, String)]) -> Vec<&str> {
+    items.iter().map(|(kind, _)| kind.as_str()).collect()
+}
+
+const DRAWERS_IN_INBOX: &str = "SELECT COUNT(*) FROM inbox_items WHERE kind = 'drawer_due'";
+
+#[tokio::test]
+async fn an_app_reads_and_confirms_only_what_belongs_to_its_modules() {
+    let both = &["drawer_due", "list_shared"][..];
+    for (scopes, reads, confirms) in [
+        ("tasks:read drawers:read", both, &[][..]),
+        ("tasks:write drawers:write", both, both),
+        ("tasks:write drawers:read", both, &["list_shared"]),
+        ("tasks:read drawers:write", both, &["drawer_due"]),
+        ("tasks:write", &["list_shared"], &["list_shared"]),
+        ("drawers:write", &["drawer_due"], &["drawer_due"]),
+        ("tasks:read", &["list_shared"], &[]),
+        ("drawers:read", &["drawer_due"], &[]),
+    ] {
+        let family = Family::new().await;
+        news(&family).await;
+        let client = Client::new(&family.app, &family.member, scopes).await;
+        assert_eq!(kinds(&seen(&client).await), reads, "{scopes}");
+        let collected = i64::from(reads.contains(&"drawer_due"));
+        assert_eq!(family.app.number(DRAWERS_IN_INBOX).await, collected);
+
+        let everything = Client::new(&family.app, &family.member, "tasks:read drawers:read").await;
+        let all = seen(&everything).await;
+        assert_eq!(kinds(&all), both, "{scopes}");
+        for (kind, id) in &all {
+            let one = client.ok("inbox_read", json!({ "id": id })).await;
+            let found = one["items"].as_array().unwrap().len();
+            assert_eq!(found, usize::from(reads.contains(&&**kind)), "{scopes}");
+        }
+        let ids: Vec<_> = all.iter().map(|(_, id)| id).collect();
+        let ids = json!({ "ids": ids });
+        if confirms.is_empty() {
+            let refused = client.refused("inbox_acknowledge", ids).await;
+            assert!(refused.contains("can only read the inbox"), "{refused}");
+        } else {
+            let confirmed = client.ok("inbox_acknowledge", ids).await;
+            let expected = all.iter().filter(|(kind, _)| confirms.contains(&&**kind));
+            let expected: Vec<_> = expected.map(|(_, id)| id).collect();
+            assert_eq!(confirmed, json!({ "ids": expected }), "{scopes}");
+        }
+        let left = seen(&everything).await;
+        let expected = both.iter().filter(|kind| !confirms.contains(kind));
+        assert_eq!(
+            kinds(&left),
+            expected.copied().collect::<Vec<_>>(),
+            "{scopes}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_disabled_module_has_nothing_in_the_inbox() {
+    for (modules, expected, collected) in
+        [("tasks", "list_shared", 0), ("drawers", "drawer_due", 1)]
+    {
+        let mut family = Family::new().await;
+        family.app.state.config = Arc::new(config(&[("MYDRAWERS_MODULES", modules)]));
+        news(&family).await;
+        let scopes = "tasks:write drawers:write";
+        let client = Client::new(&family.app, &family.member, scopes).await;
+        let items = seen(&client).await;
+        assert_eq!(kinds(&items), [expected]);
+        assert_eq!(family.app.number(DRAWERS_IN_INBOX).await, collected);
+
+        // Also not what was collected while it was enabled.
+        let member = &family.member;
+        let all = inbox::read(
+            family.db(),
+            member,
+            None,
+            &Kind::ALL,
+            Utc::now().timestamp(),
+        )
+        .await;
+        let ids: Vec<_> = all.unwrap().items.into_iter().map(|item| item.id).collect();
+        assert_eq!(ids.len(), 2);
+        assert_eq!(kinds(&seen(&client).await), [expected]);
+        let confirmed = client.ok("inbox_acknowledge", json!({ "ids": ids })).await;
+        assert_eq!(confirmed, json!({ "ids": [items[0].1] }));
+    }
 }

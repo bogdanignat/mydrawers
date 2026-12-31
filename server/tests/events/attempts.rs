@@ -100,7 +100,7 @@ async fn each_attempt_has_its_own_time() {
             true => start + 5,
         };
         let state = &setup.family.app.state;
-        let was_due = round::run(&state.db, &state.post_webhook, clock).await;
+        let was_due = round::run(&state.db, &state.post_webhook, setup.modules(), clock).await;
         assert!(was_due.unwrap(), "{lifetime}");
         let events = setup.receiver.events();
         assert_eq!(events.len(), sent, "{lifetime}");
@@ -132,7 +132,10 @@ async fn a_new_start_continues_where_the_last_one_stopped() {
     setup.receiver.answer_events(status(200));
     let post = &setup.family.app.state.post_webhook;
     for at in [start + 30, start + 3600] {
-        while round::run(&reopened, post, move || at).await.unwrap() {}
+        while round::run(&reopened, post, setup.modules(), move || at)
+            .await
+            .unwrap()
+        {}
     }
     let second = setup.receiver.events();
     assert_eq!(second.len(), 1);
@@ -177,7 +180,8 @@ async fn the_loop_sends_by_itself_and_stops_when_asked() {
     setup.share("Shopping").await;
     let state = &setup.family.app.state;
     let (stop, stopping) = watch::channel(false);
-    let running = worker::run(state.db.clone(), state.post_webhook.clone(), stopping);
+    let (db, post) = (state.db.clone(), state.post_webhook.clone());
+    let running = worker::run(db, post, setup.modules().to_vec(), stopping);
     let running = tokio::spawn(running);
     let received = async {
         while setup.receiver.events().is_empty() {

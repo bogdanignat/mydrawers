@@ -48,7 +48,7 @@ mod tests {
     #[test]
     fn arguments_with_the_same_meaning_have_one_form() {
         let all = parse(json!({})).unwrap();
-        let listed = json!({ "kinds": ["task_assigned", "reminder", "list_shared"] });
+        let listed = json!({ "kinds": ["drawer_due", "task_assigned", "reminder", "list_shared"] });
         assert_eq!(all.canonical(), parse(listed).unwrap().canonical());
         let two = parse(json!({ "kinds": ["list_shared", "reminder"] })).unwrap();
         assert_eq!(two.canonical(), r#"{"kinds":["reminder","list_shared"]}"#);

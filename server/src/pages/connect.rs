@@ -25,11 +25,12 @@ use crate::{
         scopes::{Access, Scopes},
         session,
     },
-    config::{Module, is_loopback},
+    config::is_loopback,
     db::now,
     error::AppError,
     oauth::grants,
     repo::{mcp_tokens::TokenInfo, oauth_grants::GrantInfo, users::User},
+    tasks::inbox,
 };
 
 const PATH: &str = "/connect";
@@ -48,8 +49,8 @@ struct ConnectPage<'a> {
     endpoint: String,
     /// The address works only on the computer where the server runs.
     is_local: bool,
-    /// Without tasks there is no inbox.
-    has_tasks: bool,
+    /// Only some modules put something in the inbox.
+    has_inbox: bool,
     apps: Vec<GrantInfo>,
     /// Without the revoked ones.
     tokens: Vec<TokenInfo>,
@@ -186,7 +187,7 @@ async fn page(
         shell: Shell::open(state, user, PATH).await?,
         endpoint: state.config.mcp_url(),
         is_local: public_url.is_ok_and(|url| is_loopback(url.host())),
-        has_tasks: state.config.modules.contains(&Module::Tasks),
+        has_inbox: inbox::is_used_by(&state.config.modules),
         apps: grants::list_grants(&state.db, &user.id).await?,
         tokens,
         form,
