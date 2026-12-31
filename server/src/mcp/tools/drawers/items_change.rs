@@ -69,7 +69,7 @@ struct CreatedItems {
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 #[schemars(inline)]
-enum Clearable {
+pub(super) enum Clearable {
     Reminder,
 }
 
@@ -96,6 +96,24 @@ struct UpdateItem {
     /// What to remove: `reminder`. Not together with remind_days_before.
     #[serde(default)]
     clear: Vec<Clearable>,
+}
+
+/// `update` with what has to be removed. Refused if it changes nothing.
+pub(super) fn checked(mut update: ItemUpdate, clear: &[Clearable]) -> Result<ItemUpdate, Error> {
+    if clear.contains(&Clearable::Reminder) {
+        if update.remind_days_before.is_some() {
+            let message = "Send either remind_days_before or clear with reminder, not both.";
+            return Err(Error::Invalid(message.to_owned()));
+        }
+        update.remind_days_before = Some(None);
+    }
+    let nothing = update.title.is_none() && update.notes.is_none() && update.due_on.is_none();
+    if nothing && update.fields.is_empty() && update.remind_days_before.is_none() {
+        let message = "There is nothing to change: send a title, notes, fields, due_on, \
+                       remind_days_before or clear.";
+        return Err(Error::Invalid(message.to_owned()));
+    }
+    Ok(update)
 }
 
 #[tool_router(router = drawer_item_change_tools, vis = "pub(super)")]
@@ -140,7 +158,9 @@ impl Server {
         }))
     }
 
-    /// Change an item; what you leave out stays as it is. The old values are not kept.
+    /// Change an item; what you leave out stays as it is. The old versions can be seen with
+    /// drawer_items_history and brought back with drawer_items_revert. For many items, use
+    /// drawer_items_batch_update.
     #[tool(
         title = "Update an item",
         annotations(
@@ -155,27 +175,15 @@ impl Server {
         Extension(caller): Extension<Caller>,
         Parameters(input): Parameters<UpdateItem>,
     ) -> Result<Json<ItemDetails>, Failure> {
-        let clears = input.clear.contains(&Clearable::Reminder);
-        if clears && input.remind_days_before.is_some() {
-            let message = "Send either remind_days_before or clear with reminder, not both.";
-            return Err(Error::Invalid(message.to_owned()).into());
-        }
-        let remind_days_before = input.remind_days_before.map(Some);
-        let remind_days_before = remind_days_before.or(clears.then_some(None));
-        let nothing = input.title.is_none() && input.notes.is_none() && input.due_on.is_none();
-        if nothing && input.fields.is_empty() && remind_days_before.is_none() {
-            let message = "There is nothing to change: send a title, notes, fields, due_on, \
-                           remind_days_before or clear.";
-            return Err(Error::Invalid(message.to_owned()).into());
-        }
         let (actor, version) = (&caller.actor, input.expected_version);
         let update = ItemUpdate {
             title: input.title,
             notes: input.notes,
             fields: input.fields,
             due_on: input.due_on,
-            remind_days_before,
+            remind_days_before: input.remind_days_before.map(Some),
         };
+        let update = checked(update, &input.clear)?;
         let id = ItemId {
             drawer_id: input.drawer_id,
             item_id: input.item_id,

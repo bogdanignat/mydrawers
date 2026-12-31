@@ -102,21 +102,32 @@ pub async fn update(
     access::check_version("item", item.version, expected_version)?;
     let drawer = access::find_drawer(&mut *tx, &actor, &item.drawer_id).await?;
     let content = apply(&drawer.view_spec, &item.content, &update)?;
-    if content == item.content {
-        return Ok(item);
-    }
-    let since = remind_since(Some(&item), &content);
-    revisions::save(&mut tx, &actor, &item).await?;
-    items::update(&mut *tx, &actor, id, &content, since).await?;
-    let updated = access::find_item(&mut *tx, &actor, id).await?;
+    let updated = replace(&mut tx, &actor, item, &content).await?;
     tx.commit().await?;
     Ok(updated)
+}
+
+/// Writes `content` as the next version of `item` and keeps the old one. If they are the same, nothing
+/// changes.
+pub(super) async fn replace(
+    tx: &mut SqliteConnection,
+    actor: &Actor,
+    item: Item,
+    content: &Content,
+) -> Result<Item> {
+    if *content == item.content {
+        return Ok(item);
+    }
+    let since = remind_since(Some(&item), content);
+    revisions::save(tx, actor, &item).await?;
+    items::update(&mut *tx, actor, &item.id, content, since).await?;
+    access::find_item(tx, actor, &item.id).await
 }
 
 const BAD_DATE: &str = "A date must be a real day, as YYYY-MM-DD.";
 
 /// `old` with the changes, validated.
-fn apply(view_spec: &ViewSpec, old: &Content, update: &ItemUpdate) -> Result<Content> {
+pub(super) fn apply(view_spec: &ViewSpec, old: &Content, update: &ItemUpdate) -> Result<Content> {
     // Also when it is missing: a new item cannot be without one.
     let title = update.title.as_ref().unwrap_or(&old.title);
     let title = line(title, 200)

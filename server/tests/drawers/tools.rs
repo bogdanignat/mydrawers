@@ -39,15 +39,17 @@ const READ_TOOLS: [&str; 12] = [
     "drawers_read",
     "drawers_trash_list",
 ];
-const WRITE_TOOLS: [&str; 17] = [
+const WRITE_TOOLS: [&str; 19] = [
     "drawer_comments_add",
     "drawer_comments_delete",
     "drawer_files_add",
     "drawer_files_text_write",
     "drawer_files_upload_link",
+    "drawer_items_batch_update",
     "drawer_items_create",
     "drawer_items_link",
     "drawer_items_restore",
+    "drawer_items_revert",
     "drawer_items_trash",
     "drawer_items_unlink",
     "drawer_items_update",
@@ -140,7 +142,7 @@ async fn every_tool_says_what_it_does() {
         let hints = &tool["annotations"];
         assert_eq!(hints["readOnlyHint"], READ_TOOLS.contains(&name), "{name}");
         // Saving values or the text of a file replaces the old ones.
-        let destructive = ["_update", "_trash", "_delete", "_save", "_write"];
+        let destructive = ["_update", "_trash", "_delete", "_save", "_write", "_revert"];
         let destructive = destructive.iter().any(|end| name.ends_with(end));
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
     }

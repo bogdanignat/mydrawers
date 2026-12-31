@@ -1,9 +1,10 @@
 //! Drawers, their items, and the files, values, comments and links of these. Everything goes through `service`,
-//! `items`, `query`, `revisions`, `search`, `files`, `values`, `charts`, `comments`, `links` and `trash`, which
-//! decide what the actor may see and do.
+//! `items`, `batch`, `query`, `revisions`, `search`, `files`, `values`, `charts`, `comments`, `links` and
+//! `trash`, which decide what the actor may see and do.
 
 pub mod accent;
 pub mod access;
+pub mod batch;
 pub mod chart_spec;
 pub mod charts;
 pub mod comments;

@@ -4,6 +4,7 @@
 mod common;
 
 mod access;
+mod batch;
 mod changes;
 mod comments;
 mod comments_tools;

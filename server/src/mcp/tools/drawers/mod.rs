@@ -1,5 +1,6 @@
 //! The tools of the drawers module.
 
+mod batch;
 mod charts;
 mod comments;
 #[expect(
@@ -44,6 +45,7 @@ pub fn tools() -> ToolRouter<Server> {
         + Server::drawer_item_list_tools()
         + Server::drawer_item_find_tools()
         + Server::drawer_item_change_tools()
+        + Server::drawer_item_batch_tools()
         + Server::drawer_item_history_tools()
         + Server::drawer_link_tools()
         + Server::drawer_comment_tools()
