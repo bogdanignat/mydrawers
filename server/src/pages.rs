@@ -9,6 +9,7 @@ pub mod invite;
 pub mod lists;
 pub mod login;
 pub mod notes;
+pub mod search;
 pub mod setup;
 mod shell;
 mod time;

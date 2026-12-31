@@ -16,7 +16,7 @@
   {% else %}
   {{ ui::heading(series.label) }}
   {% endif %}
-  <form class="flex max-w-xl flex-wrap items-end gap-2" action="{{ crate::pages::drawers::address(drawer.id) }}/values" aria-label="Choose what to show">
+  <form class="flex max-w-xl flex-wrap items-end gap-2" action="{{ crate::pages::drawers::address(drawer.id) }}/values" aria-label="Choose what to show" data-autosubmit>
     {% if let Some(item) = item %}<input type="hidden" name="item" value="{{ item.id }}">{% endif %}
     <div class="min-w-0 flex-1">{{ ui::select("Series", "key", choices, series.key.as_str()) }}</div>
     {{ ui::button("Show") }}
@@ -54,12 +54,12 @@
       </g>
       {# Lines cannot have percentages, so they are stretched. What is outside is cut off. #}
       <svg class="text-accent" width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
-        {% for line in chart.lines %}<polyline points="{% for index in line %}{{ chart.points[*index].x }},{{ chart.points[*index].y }} {% endfor %}" data-line="{% for index in line %}{{ index }} {% endfor %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>{% endfor %}
+        {% for (color, line) in chart.lines %}<polyline{% if let Some(color) = color %} class="text-chart-{{ color }}"{% endif %} points="{% for index in line %}{{ chart.points[*index].x }},{{ chart.points[*index].y }} {% endfor %}" data-line="{% for index in line %}{{ index }} {% endfor %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>{% endfor %}
       </svg>
       {# A click also focuses a point, and some browsers would then draw their own outline. #}
       <g class="stroke-surface text-accent *:not-focus-visible:outline-none *:data-active:stroke-current" fill="currentColor" stroke-width="1.5">
         {% for point in chart.points %}
-        <g{% if point.is_outside %} class="text-danger"{% endif %} data-time="{{ point.time }}" data-value="{{ crate::pages::drawers::values::number(point.value) }}">
+        <g{% if point.is_outside %} class="text-danger"{% else if let Some(color) = point.color %} class="text-chart-{{ color }}"{% endif %} data-time="{{ point.time }}" data-value="{{ crate::pages::drawers::values::number(point.value) }}">
           <title>{{ crate::pages::drawers::values::about(latest.values[loop.index0], chart.has_many_items) }}</title>
           <circle cx="{{ point.x }}%" cy="{{ point.y }}%" r="12" fill="transparent" stroke="none"/>
           <circle cx="{{ point.x }}%" cy="{{ point.y }}%" r="{% if point.is_outside %}4{% else %}3.5{% endif %}"/>
@@ -75,6 +75,13 @@
       </g>
     </svg>
   </div>
+  {% if !chart.legend.is_empty() %}
+  <ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Colors of the items">
+    {% for one in chart.legend %}
+    <li class="flex min-w-0 items-center gap-1.5"><span class="size-2 shrink-0 rounded-full bg-current text-chart-{{ one.color }}"></span><span class="min-w-0 wrap-anywhere">{{ one.label }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
 </figure>
 {% endif %}
 {% if latest.has_more %}<p class="text-sm text-muted">Only the newest {{ latest.values.len() }} values are shown. Ask your AI app for the others.</p>{% endif %}

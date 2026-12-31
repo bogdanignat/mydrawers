@@ -28,10 +28,18 @@ document.addEventListener("submit", (event) => {
   setTimeout(() => (form.ariaBusy = null), 5000);
 });
 
-// The browser can bring a page back as it was left, with its forms already sent.
+// The browser can bring a page back as it was left, with its forms already sent or another choice in a select.
 window.addEventListener("pageshow", () => {
-  for (const form of document.forms) form.ariaBusy = null;
+  for (const form of document.forms) {
+    form.ariaBusy = null;
+    if ("autosubmit" in form.dataset) form.reset();
+  }
 });
+
+// The button of the form does the same without this file.
+for (const select of document.querySelectorAll("form[data-autosubmit] select")) {
+  select.addEventListener("change", () => select.form.requestSubmit());
+}
 
 for (const row of document.querySelectorAll("[data-copy]")) {
   row.hidden = false;

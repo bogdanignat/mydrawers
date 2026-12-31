@@ -104,6 +104,8 @@ chat: "How many kilometers did I drive each month?"
   **Show all items** brings back the others.
 - On the chart, each item has its own line. If every item has only one value, such as one document for each year, a single
   line joins them all.
+- With 2 to 6 items that have their own lines, each item has its own color, and a legend under the chart tells which is
+  which. Values outside their limits stay red.
 - A value outside its limits is a red point on the chart, and the tables say `below` or `above`. The limits themselves
   are normal.
 - **Deleting a value is final**, also from the AI app: there is no trash for values. While an item is in the trash, its
@@ -199,7 +201,7 @@ No tool deletes a drawer or an item forever, only values and comments. The tools
 - 12 fields in a drawer, 10 values in a `choice` and 6 columns in a table.
 - 200 characters for a title, 10,000 for the notes and 300 for the value of a field.
 - 200 comments on an item, each with at most 4000 characters.
-- The page of a drawer shows the first 100 items, in its [order](#layouts-colors-and-fields); search to find the others.
+- The page of a drawer shows 100 items at a time, in its [order](#layouts-colors-and-fields); **Older items** and **Newer items** move between pages.
 
 ## Privacy and safety
 

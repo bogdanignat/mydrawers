@@ -9,7 +9,9 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous},
 };
 
-/// Opens the database, creating it if needed, and brings its schema up to date.
+use crate::drawers::search;
+
+/// Opens the database, creating it if needed, and brings its schema and its search keys up to date.
 pub async fn open(path: &Path) -> anyhow::Result<SqlitePool> {
     let options = SqliteConnectOptions::new()
         .filename(path)
@@ -25,6 +27,9 @@ pub async fn open(path: &Path) -> anyhow::Result<SqlitePool> {
         .run(&db)
         .await
         .context("database migration failed")?;
+    search::normalize_existing(&db)
+        .await
+        .context("cannot update the search keys of the items in drawers")?;
     Ok(db)
 }
 

@@ -6,9 +6,9 @@
 <a class="sr-only z-20 rounded-md bg-surface focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:px-4 focus:py-3" href="#main">Skip to content</a>
 <header class="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-canvas px-4 py-2 lg:h-14">
   <a class="inline-flex min-h-11 items-center font-semibold tracking-tight" href="/">mydrawers</a>
-  {% if shell.has_notes %}
+  {% if shell.has_search() %}
   <form class="order-last w-full sm:order-none sm:w-auto sm:max-w-xl sm:flex-1" action="/search" role="search">
-    <input class="block min-h-11 w-full rounded-md border border-control bg-surface px-3 lg:min-h-9" type="search" name="q" value="{{ shell.search }}" maxlength="500" placeholder="Search notes" aria-label="Search notes" autocomplete="off"{% if shell.live_search %} hx-get="/search" hx-trigger="input changed delay:300ms" hx-target="#main" hx-sync="this:replace"{% endif %}>
+    <input class="block min-h-11 w-full rounded-md border border-control bg-surface px-3 lg:min-h-9" type="search" name="q" value="{{ shell.search }}" maxlength="{{ shell.search_limit() }}" placeholder="Search" aria-label="Search" autocomplete="off"{% if shell.live_search %} hx-get="/search" hx-trigger="input changed delay:300ms" hx-target="#main" hx-sync="this:replace"{% endif %}>
   </form>
   <p class="sr-only" id="search-status" aria-live="polite"></p>
   {% endif %}

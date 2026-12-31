@@ -13,7 +13,10 @@
 
 {# Above the link that covers the whole item. #}
 {% macro download(file) %}
-<a class="relative inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-4 lg:min-h-9" href="/files/{{ file.id }}" aria-label="Download {{ file.name }}">Download</a>
+<span class="inline-flex flex-wrap gap-x-3">
+  {% if crate::pages::drawers::files::is_pdf_name(file.name) %}<a class="relative inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-4 lg:min-h-9" href="/files/{{ file.id }}/pdf" target="_blank" rel="noopener" aria-label="View {{ file.name }} in a new tab">View</a>{% endif %}
+  <a class="relative inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-4 lg:min-h-9" href="/files/{{ file.id }}" aria-label="Download {{ file.name }}">Download</a>
+</span>
 {% endmacro %}
 
 {% block title %}{{ drawer.name }} · mydrawers{% endblock %}
@@ -52,7 +55,18 @@
 {% when crate::drawers::view_spec::Layout::List %}{% include "drawers/list.html" %}
 {% when crate::drawers::view_spec::Layout::Gallery %}{% include "drawers/gallery.html" %}
 {% endmatch %}
-{% if has_more %}<p class="text-sm text-muted">Only the {{ items.len() }} {% if drawer.view_spec.newest_by.is_some() %}newest{% else %}most recently changed{% endif %} are shown. Search to find the others.</p>{% endif %}
+{% if page > 1 || has_more %}
+<nav class="flex flex-wrap items-center gap-3" aria-label="Pages">
+  {% if let Some(url) = self.newer_url() %}{{ ui::link(url, "Newer items") }}{% endif %}
+  {% if page > 1 %}<span class="text-sm text-muted">Page {{ page }}</span>{% endif %}
+  {% if let Some(url) = self.older_url() %}<span class="ms-auto">{{ ui::link(url, "Older items") }}</span>{% endif %}
+</nav>
+{% endif %}
+{% else if page > 1 %}
+<div class="space-y-3 py-10 text-center">
+  <p class="text-muted">There are no items on this page.</p>
+  {{ ui::link(self.page_url(1), "Show newest items") }}
+</div>
 {% else if query.is_empty() %}
 {{ tasks::from_the_app("There is nothing in this drawer. Items are added from your AI app.") }}
 {% else %}

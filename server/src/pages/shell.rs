@@ -12,7 +12,6 @@ pub struct Shell {
     pub user_id: String,
     pub user_name: String,
     pub is_admin: bool,
-    /// The search is only for the Notes module.
     pub has_notes: bool,
     pub has_tasks: bool,
     pub has_drawers: bool,
@@ -40,6 +39,16 @@ impl Shell {
             search: String::new(),
             live_search: true,
         })
+    }
+
+    /// Tasks are not searched.
+    pub fn has_search(&self) -> bool {
+        self.has_notes || self.has_drawers
+    }
+
+    /// The longest query that every module in the search accepts.
+    pub fn search_limit(&self) -> usize {
+        if self.has_drawers { 200 } else { 500 }
     }
 
     /// The address and the name of the drawer that this page is in.

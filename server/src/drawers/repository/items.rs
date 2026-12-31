@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::visible;
 use crate::{
-    actor::fold,
+    actor::fold_search,
     db::now,
     drawers::model::{Actor, Content, Item},
 };
@@ -39,9 +39,9 @@ pub async fn find(
 }
 
 /// Those in a drawer that the user can see, which the caller has checked, without those in the trash, with
-/// all the words, which must be folded, and due before this day, if given. Those with the newest date in the
-/// field `newest_by`, or in `due_on`, first, then the last changed. A field can have values from before it
-/// became a date.
+/// all the words, which must be from `fold_search`, and due before this day, if given. Those with the newest
+/// date in the field `newest_by`, or in `due_on`, first, then the last changed. A field can have values from
+/// before it became a date.
 pub async fn matching(
     db: impl SqliteExecutor<'_>,
     drawer_id: &str,
@@ -49,6 +49,7 @@ pub async fn matching(
     due_before: Option<&str>,
     newest_by: Option<&str>,
     limit: u32,
+    offset: i64,
 ) -> sqlx::Result<Vec<Item>> {
     sqlx::query_as(concat!(
         select!(),
@@ -60,13 +61,14 @@ pub async fn matching(
                    ELSE (SELECT value FROM json_each(drawer_items.fields)
                          WHERE key = ?4 AND date(value) = value) END DESC NULLS LAST,
                    updated_at DESC, drawer_items.id DESC
-          LIMIT ?5"
+          LIMIT ?5 OFFSET ?6"
     ))
     .bind(drawer_id)
     .bind(json!(words).to_string())
     .bind(due_before)
     .bind(newest_by)
     .bind(limit)
+    .bind(offset)
     .fetch_all(db)
     .await
 }
@@ -214,5 +216,5 @@ fn search_key(content: &Content) -> String {
         text.push(' ');
         text.push_str(value);
     }
-    fold(&text)
+    fold_search(&text)
 }

@@ -10,13 +10,13 @@ use super::{
     repository::items,
     view_spec::is_date,
 };
-use crate::actor::{begin_write, fold, line};
+use crate::actor::{begin_write, fold_search, line};
 
 const MAX_ITEMS_PER_DRAWER: i64 = 1000;
 const MAX_BATCH_CREATE: usize = 50;
 const MAX_NOTES_CHARS: usize = 10_000;
 const DEFAULT_PAGE: u32 = 30;
-const MAX_PAGE: u32 = 100;
+pub(super) const MAX_PAGE: u32 = 100;
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_QUERY_WORDS: usize = 20;
 
@@ -48,7 +48,7 @@ pub async fn read(db: &SqlitePool, actor: &Actor, id: &str) -> Result<Item> {
     access::find_item(db, actor, id).await
 }
 
-/// In the order that the drawer has chosen, at most `MAX_PAGE`.
+/// In the order that the drawer has chosen, at most `MAX_PAGE`, after the first `filter.offset`.
 pub async fn list(
     db: &SqlitePool,
     actor: &Actor,
@@ -73,6 +73,7 @@ pub async fn list(
         due_before,
         newest_by,
         limit + 1,
+        i64::from(filter.offset).min(MAX_ITEMS_PER_DRAWER),
     )
     .await?;
     let has_more = items.len() > limit as usize;
@@ -134,11 +135,14 @@ fn apply(view_spec: &ViewSpec, old: &Content, update: &ItemUpdate) -> Result<Con
     })
 }
 
-fn words(query: &str) -> Result<Vec<String>> {
+/// As they are in the search keys.
+pub(super) fn words(query: &str) -> Result<Vec<String>> {
     if query.chars().count() > MAX_QUERY_CHARS {
         return Err(invalid("The search can have at most 200 characters."));
     }
-    let words: Vec<_> = query.split_whitespace().map(fold).collect();
+    let words = query.split_whitespace().map(fold_search);
+    // A word of only combining marks folds to nothing, which every item would contain.
+    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
     match words.len() {
         ..=MAX_QUERY_WORDS => Ok(words),
         _ => Err(invalid("The search can have at most 20 words.")),

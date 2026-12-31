@@ -241,7 +241,12 @@ async fn items_are_found_by_words_and_by_date() {
     add(&family, owner, &other, titled("Pădurea")).await;
 
     // The third one has the comma below as a separate character.
-    for words in ["REBREANU pădurea", "0%", "s\u{326}tefan hardcover"] {
+    for words in [
+        "REBREANU pădurea",
+        "0%",
+        "s\u{326}tefan hardcover",
+        "padurea stefan",
+    ] {
         let titles = found(&family, &family.member, &id, &query(words)).await;
         assert_eq!(titles, ["Pădurea spânzuraților"], "{words}");
     }

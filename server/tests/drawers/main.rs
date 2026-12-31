@@ -10,6 +10,7 @@ mod comments_tools;
 mod files;
 mod files_add;
 mod members;
+mod search;
 mod tools;
 mod trash;
 mod uploads;

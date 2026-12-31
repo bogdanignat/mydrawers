@@ -1,6 +1,6 @@
 //! Where everything is on the chart of a series, which the template draws.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::axis::{Scale, dates, label, minutes, percent};
 use crate::drawers::values::model::Value;
@@ -14,6 +14,13 @@ pub struct Point {
     pub value: f64,
     /// The value is outside its limits.
     pub is_outside: bool,
+    /// That of its item, from 1, if the items have colors.
+    pub color: Option<u8>,
+}
+
+pub struct LegendItem {
+    pub label: String,
+    pub color: u8,
 }
 
 /// The normal values.
@@ -27,8 +34,10 @@ pub struct Band {
 pub struct Chart {
     /// One for each value, in the same order.
     pub points: Vec<Point>,
-    /// Each has the indexes of at least two points.
-    pub lines: Vec<Vec<usize>>,
+    /// The color of each, and the indexes of at least two points.
+    pub lines: Vec<(Option<u8>, Vec<usize>)>,
+    /// Empty if the items have no colors.
+    pub legend: Vec<LegendItem>,
     /// The place of each label of the vertical axis, and its text.
     pub amounts: Vec<(f64, String)>,
     /// The place of each label of the horizontal axis, its `text-anchor` and its text.
@@ -49,7 +58,13 @@ pub fn chart(values: &[Value]) -> Option<Chart> {
     let (lowest, highest) = ends(&numbers)?;
     let (first, last) = ends(&times)?;
     let scale = Scale::around(lowest, highest);
-    let items: BTreeSet<_> = values.iter().map(|value| &value.item_id).collect();
+    let items = values.iter().map(|one| (&one.item_id, &one.item_title));
+    let items: BTreeMap<_, _> = items.collect();
+    // Not if one line joins all items, or if they are more than the `--color-chart-*` in `app.css`.
+    let has_colors = items.len() < values.len() && (2..=6).contains(&items.len());
+    // Filtered before they are numbered, because a series can have more items than a `u8` can count.
+    let colors = items.keys().filter(|_| has_colors).zip(1..);
+    let colors: BTreeMap<_, u8> = colors.collect();
     let points = values.iter().zip(times).map(|(value, time)| Point {
         x: match last > first {
             true => percent((time - first) / (last - first)),
@@ -59,11 +74,18 @@ pub fn chart(values: &[Value]) -> Option<Chart> {
         time,
         value: value.value,
         is_outside: value.outside().is_some(),
+        color: colors.get(&&value.item_id).copied(),
     });
     let points: Vec<_> = points.collect();
+    let lines = lines(values).into_iter();
+    let legend = colors.iter().map(|(id, color)| LegendItem {
+        label: items[*id].clone(),
+        color: *color,
+    });
     let amounts = scale.amounts().into_iter();
     Some(Chart {
-        lines: lines(values),
+        lines: lines.map(|line| (points[line[0]].color, line)).collect(),
+        legend: legend.collect(),
         amounts: amounts.map(|one| (scale.down(one), label(one))).collect(),
         dates: dates(first, last),
         band: band(values, &scale),
@@ -135,23 +157,39 @@ mod tests {
 
     #[test]
     fn a_line_never_joins_items_that_have_their_own_history() {
-        // The items of the values, each a day after the other, and how many points each line has.
-        for (items, expected) in [
-            ("a", &[][..]),
-            ("abc", &[3]),
-            ("aaa", &[3]),
-            ("ababa", &[3, 2]),
-            ("aba", &[2]),
+        // The items of the values, each a day after the other, the color and the size of each line, and how many
+        // colors the legend has.
+        for (items, expected, colors) in [
+            ("a", &[][..], 0),
+            ("abc", &[(None, 3)], 0),
+            ("aaa", &[(None, 3)], 0),
+            ("babab", &[(Some(1), 2), (Some(2), 3)], 2),
+            ("bab", &[(Some(2), 2)], 2),
+            ("abcdeff", &[(Some(6), 2)], 6),
+            ("abcdefgg", &[(None, 2)], 0),
         ] {
             let values = items.chars().zip(1..);
             let values: Vec<_> = values
                 .map(|(id, day)| value(&id.to_string(), day))
                 .collect();
             let chart = chart(&values).unwrap();
-            let sizes: Vec<_> = chart.lines.iter().map(Vec::len).collect();
-            assert_eq!(sizes, expected, "{items}");
+            let lines = chart.lines.iter().map(|(color, line)| (*color, line.len()));
+            assert_eq!(lines.collect::<Vec<_>>(), expected, "{items}");
+            assert_eq!(chart.legend.len(), colors, "{items}");
+            let is_colored = |point: &Point| point.color.is_some() == (colors > 0);
+            assert!(chart.points.iter().all(is_colored), "{items}");
             assert_eq!(chart.points.len(), items.len(), "{items}");
         }
+    }
+
+    #[test]
+    fn many_items_have_no_colors() {
+        let values: Vec<_> = (0..260).map(|id| value(&id.to_string(), 1)).collect();
+        let chart = chart(&values).unwrap();
+        assert_eq!(chart.points.len(), 260);
+        assert!(chart.points.iter().all(|point| point.color.is_none()));
+        assert!(chart.lines.iter().all(|(color, _)| color.is_none()));
+        assert!(chart.legend.is_empty());
     }
 
     #[test]

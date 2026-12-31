@@ -29,6 +29,7 @@ use crate::{
     site::Site,
 };
 
+const PDF: &[u8] = b"%PDF-1.7 and the rest";
 const SVG: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>";
 const MULTIPART: &str = "multipart/form-data; boundary=limit";
 
@@ -145,6 +146,50 @@ async fn only_real_images_are_shown_and_everything_is_downloaded() {
 }
 
 #[tokio::test]
+async fn only_real_pdfs_are_opened_in_the_browser() {
+    let site = site().await;
+    let (drawer, item) = books(&site, Shared, "shelf").await;
+    for (name, content, is_linked, is_pdf) in [
+        ("Warranty.PDF", PDF, true, true),
+        ("warranty", PDF, false, true),
+        (
+            "html.pdf",
+            b"<!doctype html><script>alert(1)</script>",
+            true,
+            false,
+        ),
+        ("svg.pdf", SVG, true, false),
+        ("late.pdf", b"<script>%PDF-1.7", true, false),
+    ] {
+        let file = upload(&site, &item, name, content).await;
+        let path = format!("/files/{}", file.id);
+        let link = format!("href=\"{path}/pdf\" target=\"_blank\" rel=\"noopener\"");
+        let shown = site.page(&page(&item), &site.member).await;
+        assert_eq!(shown.contains(&link), is_linked, "{name}");
+        assert_clean(name, &shown);
+
+        let pdf = site.get(&format!("{path}/pdf"), &site.member).await;
+        let headers = pdf.headers();
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert!(headers.contains_key(header::CONTENT_SECURITY_POLICY));
+        if is_pdf {
+            assert_eq!(pdf.status(), StatusCode::OK, "{name}");
+            assert_eq!(headers[header::CONTENT_TYPE], "application/pdf");
+            assert_eq!(headers[header::CONTENT_DISPOSITION], "inline");
+            let body = axum::body::to_bytes(pdf.into_body(), 1000).await;
+            assert_eq!(body.unwrap(), content, "{name}");
+        } else {
+            assert_eq!(pdf.status(), StatusCode::NOT_FOUND, "{name}");
+        }
+    }
+    // The drawer has the link of the first file.
+    let path = format!("/drawers/{}", drawer.id);
+    let shown = site.page(&path, &site.member).await;
+    assert!(shown.contains("aria-label=\"View Warranty.PDF in a new tab\""));
+}
+
+#[tokio::test]
 async fn each_file_added_to_a_drawer_becomes_an_item() {
     let site = site().await;
     for layout in ["shelf", "table", "list", "gallery"] {
@@ -220,9 +265,11 @@ async fn files_in_private_drawers_of_others_do_not_exist() {
     let (_, other) = books(&site, Shared, "shelf").await;
     let file = upload(&site, &item, "Ion.png", PNG).await;
     let path = format!("/files/{}", file.id);
+    let pdf = upload(&site, &item, "Ion.pdf", PDF).await;
+    let pdf = format!("/files/{}/pdf", pdf.id);
     let delete = |item: &Item| format!("{}{path}/delete", page(item));
     for cookie in [&site.member, &site.admin] {
-        for path in [path.clone(), format!("{path}/image")] {
+        for path in [path.clone(), format!("{path}/image"), pdf.clone()] {
             let refused = site.get(&path, cookie).await;
             assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{path}");
         }
@@ -239,21 +286,23 @@ async fn files_in_private_drawers_of_others_do_not_exist() {
     // Its owner has it only at its own item.
     let refused = site.post(&delete(&other), &site.owner, &[]).await;
     assert_eq!(refused.status(), StatusCode::NOT_FOUND);
-    let stranger = site.get(&path, "").await;
-    assert!(location(&stranger).starts_with("/login"));
-    assert_eq!(stored(&site), 1);
-    let kept = site.get(&path, &site.owner).await;
-    assert_eq!(kept.status(), StatusCode::OK);
+    assert_eq!(stored(&site), 2);
+    for path in [&path, &pdf] {
+        let stranger = site.get(path, "").await;
+        assert!(location(&stranger).starts_with("/login"), "{path}");
+        let kept = site.get(path, &site.owner).await;
+        assert_eq!(kept.status(), StatusCode::OK, "{path}");
+    }
 }
 
-/// An S3 server that has `PNG` under every key, and runs `sql` before it sends it.
-async fn slow_storage(site: &Site, sql: &'static str) -> Storage {
+/// An S3 server that has `content` under every key, and runs `sql` before it sends it.
+async fn slow_storage(site: &Site, sql: &'static str, content: &'static [u8]) -> Storage {
     let db = site.family.db().clone();
     let answer = async move |method: Method| {
         if method == Method::GET {
             sqlx::query(sql).execute(&db).await.unwrap();
         }
-        PNG
+        content
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
@@ -277,17 +326,17 @@ async fn access_that_ends_while_the_storage_answers_is_respected() {
         ("DELETE FROM sessions", StatusCode::FORBIDDEN),
         (disable, StatusCode::FORBIDDEN),
     ] {
-        for route in ["", "/image"] {
+        for (route, content) in [("", PNG), ("/image", PNG), ("/pdf", PDF)] {
             let mut site = Site::new().await;
-            site.family.app.state.storage = Some(slow_storage(&site, sql).await);
+            site.family.app.state.storage = Some(slow_storage(&site, sql, content).await);
             let (drawer, item) = books(&site, Private, "shelf").await;
             share_with(&site.family, &drawer.id, &[&site.family.member]).await;
-            let file = upload(&site, &item, "Ion.png", PNG).await;
+            let file = upload(&site, &item, "Ion", content).await;
             let path = format!("/files/{}{route}", file.id);
             let answer = site.get(&path, &site.member).await;
             assert_eq!(answer.status(), status, "{sql}: {route}");
             let body = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
-            let is_sent = body.unwrap() == PNG;
+            let is_sent = body.unwrap() == content;
             assert_eq!(is_sent, status == StatusCode::OK, "{sql}: {route}");
         }
     }
@@ -319,24 +368,26 @@ async fn only_deleting_forever_empties_the_storage() {
     let (drawer, item) = books(&site, Shared, "shelf").await;
     let file = upload(&site, &item, "Ion.epub", b"book").await;
     upload(&site, &item, "Ion.png", PNG).await;
+    let pdf = upload(&site, &item, "Ion.pdf", PDF).await;
+    let pdf = format!("/files/{}/pdf", pdf.id);
     let form = format!("{}/files/{}/delete", page(&item), file.id);
     let shown = site.page(&page(&item), &site.member).await;
     assert!(shown.contains(&format!("action=\"{form}\"")));
     assert_eq!(site.submit(&form, &site.member, &[]).await, page(&item));
-    assert_eq!(stored(&site), 1);
+    assert_eq!(stored(&site), 2);
 
-    // In the trash, the other file is only kept.
+    // In the trash, the other files are only kept.
     let files = files::list_for_item(site.family.db(), &site.family.owner, &item.id).await;
     let picture = format!("/files/{}", files.unwrap()[0].id);
     let move_to_trash = format!("{}/trash", page(&item));
     site.submit(&move_to_trash, &site.member, &[]).await;
     for cookie in [&site.owner, &site.member] {
-        for path in [picture.clone(), format!("{picture}/image")] {
+        for path in [picture.clone(), format!("{picture}/image"), pdf.clone()] {
             let gone = site.get(&path, cookie).await;
             assert_eq!(gone.status(), StatusCode::NOT_FOUND, "{path}");
         }
     }
-    assert_eq!(stored(&site), 1);
+    assert_eq!(stored(&site), 2);
     let form = format!("{}/delete", page(&item));
     site.submit(&form, &site.owner, &[]).await;
     assert_eq!(stored(&site), 0);
@@ -364,9 +415,11 @@ async fn a_drawer_in_the_trash_hides_the_files_of_its_active_items() {
     let site = site().await;
     let (drawer, item) = books(&site, Shared, "shelf").await;
     let file = upload(&site, &item, "Ion.png", PNG).await;
+    let pdf = upload(&site, &item, "Ion.pdf", PDF).await;
     let paths = [
         format!("/files/{}", file.id),
         format!("/files/{}/image", file.id),
+        format!("/files/{}/pdf", pdf.id),
     ];
     let move_to_trash = format!("/drawers/{}/trash", drawer.id);
     site.submit(&move_to_trash, &site.owner, &[]).await;
@@ -384,7 +437,10 @@ async fn hostile_names_are_shown_as_text() {
     let (drawer, item) = books(&site, Shared, "shelf").await;
     // As browsers send quotes.
     let name = HOSTILE.replace('"', "%22").replace('/', "");
-    for (name, content) in [(&*name, &b"x"[..]), (&*format!("{name}.png"), PNG)] {
+    for (name, content) in [
+        (&*format!("{name}.pdf"), PDF),
+        (&*format!("{name}.png"), PNG),
+    ] {
         upload(&site, &item, name, content).await;
     }
     for path in [format!("/drawers/{}", drawer.id), page(&item)] {

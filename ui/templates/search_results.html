@@ -1,0 +1,32 @@
+{{ ui::heading("Search") }}
+<p class="break-words text-muted">{{ results.summary() }}</p>
+{% let has_both = !results.hits.items.is_empty() && !results.hits.notes.is_empty() %}
+{% if !results.hits.items.is_empty() %}
+<section class="space-y-2" aria-label="Drawers">
+  {% if has_both %}<h2 class="text-sm font-medium text-muted">Drawers</h2>{% endif %}
+  <ul class="divide-y divide-line rounded-xl border border-line bg-surface">
+    {% for hit in results.hits.items %}
+    <li class="relative px-4 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-hover">
+      <a class="font-medium break-words after:absolute after:inset-0" href="/drawers/{{ hit.drawer_id }}/items/{{ hit.id }}">{{ hit.title }}</a>
+      <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
+        <span class="min-w-0">{{ hit.drawer_name }}</span>
+        <span>edited {{ ui::time(hit.updated_at) }}</span>
+      </p>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if !results.hits.notes.is_empty() %}
+<section class="space-y-2" aria-label="Notes">
+  {% if has_both %}<h2 class="text-sm font-medium text-muted">Notes</h2>{% endif %}
+  <ul class="divide-y divide-line rounded-xl border border-line bg-surface">
+    {% for hit in results.hits.notes %}
+    <li class="relative px-4 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-hover">
+      {{ notes::row(hit.note, results.user_id) }}
+      <p class="mt-1 text-sm break-words">{% for segment in hit.snippet %}{% if segment.highlighted %}<mark>{{ segment.text }}</mark>{% else %}{{ segment.text }}{% endif %}{% endfor %}</p>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
