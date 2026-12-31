@@ -12,6 +12,7 @@ use mydrawers::{
     storage::Storage,
 };
 use serde_json::{from_value, json};
+use url::form_urlencoded::Serializer;
 
 use crate::{
     common::{
@@ -250,15 +251,109 @@ async fn a_long_drawer_says_that_it_has_more() {
     let path = format!("/drawers/{}", drawer.id);
     let empty = site.page(&path, &site.owner).await;
     assert!(content(&empty).contains("There is nothing in this drawer."));
-    for _ in 0..2 {
-        let new = (0..50).map(|_| titled("Ion")).collect();
+    let dated = |title: &str, day| ItemUpdate {
+        title: Some(title.to_owned()),
+        ..fields(&[("bought", day)])
+    };
+    add(family, owner, &drawer.id, dated("Emma", "2027-01-04")).await;
+    for count in [50, 49] {
+        let new = (0..count).map(|_| dated("Ion", "2026-03-09")).collect();
         let created = items::create(family.db(), owner, &drawer.id, new).await;
         created.unwrap();
     }
-    let more = "Only the 100 most recently changed are shown.";
-    assert!(!site.page(&path, &site.owner).await.contains(more));
-    add(family, owner, &drawer.id, titled("Emma")).await;
-    assert!(site.page(&path, &site.owner).await.contains(more));
+    let full = site.page(&path, &site.owner).await;
+    assert!(!content(&full).contains("aria-label=\"Pages\""));
+    add(family, owner, &drawer.id, titled("Undated")).await;
+
+    // The last changed first, then those with the newest date first.
+    for (newest_by, first, last) in [
+        (None, "Undated", "Emma"),
+        (Some("bought"), "Emma", "Undated"),
+    ] {
+        let update = DrawerUpdate {
+            view_spec: Some(ViewSpec {
+                newest_by: newest_by.map(str::to_owned),
+                ..spec("list", "slate")
+            }),
+            ..DrawerUpdate::default()
+        };
+        let version = service::read(family.db(), owner, &drawer.id).await;
+        let version = version.unwrap().version;
+        let updated = service::update(family.db(), owner, &drawer.id, version, update).await;
+        updated.unwrap();
+
+        // The page 0 is the first one too.
+        for address in [&path, &format!("{path}?page=0"), &format!("{path}?page=1")] {
+            let page = site.page(address, &site.owner).await;
+            let titles = titles(&page);
+            assert_eq!(titles.len(), 100, "{address}");
+            assert_eq!((titles[0], titles[99]), (first, "Ion"), "{address}");
+            assert_eq!(link(&page, "Older items"), Some(format!("{path}?page=2")));
+            assert_eq!(link(&page, "Newer items"), None);
+        }
+        let page = site.page(&format!("{path}?page=2"), &site.owner).await;
+        assert_eq!(titles(&page), [last]);
+        assert!(content(&page).contains(">Page 2<"));
+        assert_eq!(link(&page, "Newer items").as_ref(), Some(&path));
+        assert_eq!(link(&page, "Older items"), None);
+    }
+
+    for number in ["3", "99", "4294967295"] {
+        let page = site
+            .page(&format!("{path}?page={number}&q=ion"), &site.owner)
+            .await;
+        assert!(content(&page).contains("There are no items on this page."));
+        let first = link(&page, "Show newest items");
+        assert_eq!(first, Some(format!("{path}?q=ion")), "{number}");
+    }
+    for number in ["x", "-1", "4294967296"] {
+        let refused = site
+            .get(&format!("{path}?page={number}"), &site.owner)
+            .await;
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{number}");
+    }
+}
+
+#[tokio::test]
+async fn the_pages_of_a_drawer_keep_the_search() {
+    let site = Site::new().await;
+    let (family, owner) = (&site.family, &site.family.owner);
+    let drawer = new_drawer(family, owner, Private, spec("list", "slate")).await;
+    for (count, title) in [(1, "Emma"), (50, HOSTILE), (50, HOSTILE), (50, HOSTILE)] {
+        let new = (0..count).map(|_| titled(title)).collect();
+        let created = items::create(family.db(), owner, &drawer.id, new).await;
+        created.unwrap();
+    }
+    let path = format!("/drawers/{}", drawer.id);
+    let query = Serializer::new(String::new())
+        .append_pair("q", HOSTILE)
+        .finish();
+    let first = format!("{path}?{query}");
+    let second = format!("{path}?page=2&{query}");
+
+    let page = site.page(&first, &site.owner).await;
+    assert_clean(&first, &page);
+    assert_eq!(link(&page, "Older items").as_ref(), Some(&second));
+    let page = site.page(&second, &site.owner).await;
+    assert_clean(&second, &page);
+    // Without the one that does not match.
+    assert_eq!(titles(&page).len(), 50);
+    assert_eq!(link(&page, "Newer items"), Some(first));
+    assert_eq!(link(&page, "Older items"), None);
+}
+
+/// Of the items on the page of a drawer with the layout `list`, in their order.
+fn titles(page: &str) -> Vec<&str> {
+    let items = content(page).split("after:inset-0\"").skip(1);
+    let titles = items.map(|item| item.split(['>', '<']).nth(1).unwrap());
+    titles.collect()
+}
+
+/// Where the link with this text leads.
+fn link(page: &str, label: &str) -> Option<String> {
+    let (before, _) = content(page).split_once(&format!("\">{label}</a>"))?;
+    let (_, href) = before.rsplit_once("href=\"")?;
+    Some(href.replace("&#38;", "&"))
 }
 
 #[tokio::test]

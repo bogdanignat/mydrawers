@@ -48,7 +48,7 @@ pub async fn read(db: &SqlitePool, actor: &Actor, id: &str) -> Result<Item> {
     access::find_item(db, actor, id).await
 }
 
-/// In the order that the drawer has chosen, at most `MAX_PAGE`.
+/// In the order that the drawer has chosen, at most `MAX_PAGE`, after the first `filter.offset`.
 pub async fn list(
     db: &SqlitePool,
     actor: &Actor,
@@ -73,6 +73,7 @@ pub async fn list(
         due_before,
         newest_by,
         limit + 1,
+        i64::from(filter.offset).min(MAX_ITEMS_PER_DRAWER),
     )
     .await?;
     let has_more = items.len() > limit as usize;
