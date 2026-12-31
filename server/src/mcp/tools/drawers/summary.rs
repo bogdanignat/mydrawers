@@ -179,6 +179,7 @@ pub mod schema {
         /// The order of the items, in the web app and in drawer_items_list. Key of a field of the kind
         /// `date`, or `due_on` for the date that every item has: the newest dates come first, the items
         /// without one last. Without it, the last changed come first.
+        #[schemars(skip_serializing_if = "Option::is_none")]
         newest_by: Option<String>,
         /// What the date of an item means in this drawer, such as `Expires`.
         #[schemars(length(min = 1, max = 30))]

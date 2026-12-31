@@ -113,6 +113,26 @@ async fn every_tool_says_what_it_does() {
 }
 
 #[tokio::test]
+async fn a_view_spec_has_all_that_its_schema_requires() {
+    let family = Family::new().await;
+    let client = Client::new(&family.app, &family.owner, "drawers:read").await;
+    let id = drawer(&family, &family.owner, Private).await.id;
+    let read = client.ok("drawers_read", json!({ "drawer_id": id })).await;
+
+    let response = client.request("tools/list", json!({})).await;
+    let mut tools = response["result"]["tools"].as_array().unwrap().iter();
+    let tool = tools.find(|tool| tool["name"] == "drawers_read").unwrap();
+    let schema = &tool["outputSchema"]["properties"]["view_spec"];
+    // A client refuses the whole answer if one of them is missing.
+    for key in schema["required"].as_array().unwrap() {
+        assert!(
+            read["view_spec"].get(key.as_str().unwrap()).is_some(),
+            "{key}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_drawer_of_books_goes_through_the_tools() {
     let family = Family::new().await;
     let client = Client::new(&family.app, &family.owner, "drawers:write").await;
