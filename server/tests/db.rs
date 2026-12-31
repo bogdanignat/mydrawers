@@ -236,6 +236,121 @@ async fn texts_of_files_are_added_to_a_database_that_has_files() {
 }
 
 #[tokio::test]
+async fn the_inbox_and_its_deliveries_survive_the_dates_of_drawers() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("test.db");
+    let options = SqliteConnectOptions::new().filename(&path);
+    let old = SqlitePool::connect_with(options.create_if_missing(true)).await;
+    let old = old.unwrap();
+    sqlx::migrate!().run_to(15, &old).await.unwrap();
+    let data = "INSERT INTO users (id, email, name, role, created_at)
+            VALUES ('ana', 'ana@example.com', 'Ana', 'admin', 0),
+                   ('ion', 'ion@example.com', 'Ion', 'member', 0);
+        INSERT INTO task_lists (id, owner_id, name, visibility, version, last_actor_type,
+                                last_actor_id, last_actor_label, created_at, updated_at)
+            VALUES ('list', 'ana', 'Shopping', 'shared', 1, 'user', 'ana', 'Ana', 0, 0);
+        INSERT INTO tasks (id, list_id, title, due_on, version, last_actor_type, last_actor_id,
+                           last_actor_label, created_at, updated_at)
+            VALUES ('task', 'list', 'Milk', '2027-01-05', 1, 'user', 'ana', 'Ana', 0, 0);
+        INSERT INTO drawers (id, owner_id, name, visibility, view_spec, version, last_actor_type,
+                             last_actor_id, last_actor_label, created_at, updated_at)
+            VALUES ('drawer', 'ana', 'Cars', 'shared', '{}', 1, 'user', 'ana', 'Ana', 0, 0);
+        INSERT INTO drawer_items (id, drawer_id, title, due_on, search_key, version,
+                                  last_actor_type, last_actor_id, last_actor_label, created_at,
+                                  updated_at)
+            VALUES ('item', 'drawer', 'Car', '2027-03-01', 'car', 1, 'user', 'ana', 'Ana', 0, 0);
+        INSERT INTO inbox_items (id, user_id, kind, list_id, task_id, occurs_on, caused_by, cause,
+                                 visible_at, created_at, acknowledged_at)
+            VALUES ('shared', 'ion', 'list_shared', 'list', NULL, NULL, 'ana', 'a', 1, 2, 3),
+                   ('assigned', 'ion', 'task_assigned', 'list', 'task', NULL, 'ana', 'b', 4, 5, NULL),
+                   ('reminder', 'ion', 'reminder', 'list', 'task', '2027-01-05', NULL, 'c', 6, 7,
+                    NULL);
+        INSERT INTO oauth_clients (client_id, kind, name, redirect_uris, created_at)
+            VALUES ('client', 'dcr', 'Assistant', '[]', 0);
+        INSERT INTO oauth_grants (id, user_id, client_id, client_name, scopes, created_at)
+            VALUES ('grant', 'ion', 'client', 'Assistant', 'tasks:read', 0);
+        INSERT INTO event_subscriptions (id, user_id, grant_id, url, arguments, secret, verified_at,
+                                         after_item, expires_at, created_at)
+            VALUES ('subscription', 'ion', 'grant', 'https://example.com', '{}', 'secret', 0, '', 9,
+                    0);
+        INSERT INTO event_deliveries (subscription_id, item_id, attempts, next_attempt_at)
+            VALUES ('subscription', 'shared', 1, NULL), ('subscription', 'reminder', 3, 8)";
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    let inbox = "SELECT group_concat(concat_ws('|', id, user_id, kind, list_id, task_id, occurs_on,
+            caused_by, cause, visible_at, created_at, acknowledged_at), ' ' ORDER BY id)
+        FROM inbox_items";
+    let deliveries = "SELECT group_concat(concat_ws('|', subscription_id, item_id, attempts,
+            coalesce(next_attempt_at, '-')), ' ' ORDER BY item_id) FROM event_deliveries";
+    let before = (pragma(&old, inbox).await, pragma(&old, deliveries).await);
+    assert_eq!(
+        before.1,
+        "subscription|reminder|3|8 subscription|shared|1|-"
+    );
+    old.close().await;
+
+    let new = db::open(&path).await.unwrap();
+    let after = (pragma(&new, inbox).await, pragma(&new, deliveries).await);
+    assert_eq!(after, before);
+    let broken = "SELECT COUNT(*) || '' FROM pragma_foreign_key_check";
+    assert_eq!(pragma(&new, broken).await, "0");
+    let indexes = "SELECT group_concat(name, ' ' ORDER BY name) FROM sqlite_schema
+        WHERE type = 'index' AND tbl_name = 'inbox_items' AND sql IS NOT NULL";
+    assert_eq!(
+        pragma(&new, indexes).await,
+        "inbox_items_age inbox_items_caused_by inbox_items_drawer inbox_items_drawer_item \
+         inbox_items_list inbox_items_open inbox_items_task"
+    );
+
+    // Each kind has exactly what it is about.
+    for (kind, list, task, drawer, item, day, valid) in [
+        ("list_shared", 1, 0, 0, 0, 0, true),
+        ("list_shared", 1, 1, 0, 0, 0, false),
+        ("list_shared", 0, 0, 0, 0, 0, false),
+        ("task_assigned", 1, 1, 0, 0, 0, true),
+        ("task_assigned", 1, 0, 0, 0, 0, false),
+        ("task_assigned", 1, 1, 0, 0, 1, false),
+        ("reminder", 1, 1, 0, 0, 1, true),
+        ("reminder", 1, 1, 0, 0, 0, false),
+        ("reminder", 1, 1, 1, 0, 1, false),
+        ("drawer_due", 0, 0, 1, 1, 1, true),
+        ("drawer_due", 0, 0, 1, 1, 0, false),
+        ("drawer_due", 0, 0, 1, 0, 1, false),
+        ("drawer_due", 0, 0, 0, 1, 1, false),
+        ("drawer_due", 1, 0, 1, 1, 1, false),
+        ("drawer_due", 0, 1, 1, 1, 1, false),
+        ("other", 1, 0, 0, 0, 0, false),
+    ] {
+        let insert = "INSERT INTO inbox_items (id, user_id, kind, list_id, task_id, drawer_id,
+                drawer_item_id, occurs_on, cause, visible_at, created_at)
+            VALUES (hex(randomblob(8)), 'ion', ?, iif(?, 'list', NULL), iif(?, 'task', NULL),
+                iif(?, 'drawer', NULL), iif(?, 'item', NULL), iif(?, '2027-03-01', NULL),
+                hex(randomblob(8)), 0, 0)";
+        let mut query = sqlx::query(insert).bind(kind);
+        for given in [list, task, drawer, item, day] {
+            query = query.bind(given);
+        }
+        let about = (list, task, drawer, item, day);
+        let inserted = query.execute(&new).await;
+        assert_eq!(inserted.is_ok(), valid, "{kind} {about:?}");
+    }
+
+    let run = async |sql: &'static str| sqlx::query(sql).execute(&new).await;
+    for refused in [
+        "UPDATE drawer_items SET remind_days_before = 366, remind_since = 0",
+        "UPDATE drawer_items SET remind_days_before = 30",
+        "UPDATE drawer_items SET remind_days_before = 30, remind_since = 0, due_on = NULL",
+    ] {
+        assert!(run(refused).await.is_err(), "{refused}");
+    }
+    let reminder = "UPDATE drawer_items SET remind_days_before = 30, remind_since = 0";
+    run(reminder).await.unwrap();
+    // What was told goes with the item.
+    run("DELETE FROM drawer_items").await.unwrap();
+    let left = "SELECT COUNT(*) || '' FROM inbox_items WHERE kind = 'drawer_due'";
+    assert_eq!(pragma(&new, left).await, "0");
+}
+
+#[tokio::test]
 async fn connections_use_the_expected_settings() {
     let app = TestApp::without_users(&[]).await;
     assert_eq!(pragma(&app.state.db, "PRAGMA journal_mode").await, "wal");

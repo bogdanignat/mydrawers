@@ -71,6 +71,8 @@ pub struct Content {
     #[sqlx(try_from = "String")]
     pub fields: Fields,
     pub due_on: Option<String>,
+    /// Only with `due_on`.
+    pub remind_days_before: Option<i64>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -79,6 +81,8 @@ pub struct Item {
     pub drawer_id: String,
     #[sqlx(flatten)]
     pub content: Content,
+    /// When the reminder or its date was last changed. Empty without a reminder.
+    pub remind_since: Option<i64>,
     pub version: i64,
     #[sqlx(flatten)]
     pub last_actor: RecordedActor,
@@ -93,8 +97,22 @@ pub struct ItemUpdate {
     pub notes: Option<String>,
     /// Only the fields that change. An empty value removes the one that was there.
     pub fields: BTreeMap<String, String>,
-    /// An empty one removes the date.
+    /// An empty one removes the date, and the reminder with it.
     pub due_on: Option<String>,
+    /// `Some(None)` removes the reminder.
+    pub remind_days_before: Option<Option<i64>>,
+}
+
+/// An item whose date is near, as the inbox shows it.
+#[derive(Debug, sqlx::FromRow)]
+pub struct DueItem {
+    pub drawer_id: String,
+    pub drawer_name: String,
+    pub item_id: String,
+    pub title: String,
+    pub due_on: String,
+    /// What the date means in this drawer.
+    pub due_label: Option<String>,
 }
 
 #[derive(Debug, Default)]

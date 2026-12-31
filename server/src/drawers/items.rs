@@ -7,10 +7,14 @@ use sqlx::{SqliteConnection, SqlitePool};
 use super::{
     Result, access, at, invalid,
     model::{Actor, Content, Item, ItemFilter, ItemPage, ItemUpdate, ViewSpec},
+    reminders::MAX_DAYS_BEFORE,
     repository::items,
     view_spec::is_date,
 };
-use crate::actor::{begin_write, fold_search, line};
+use crate::{
+    actor::{begin_write, fold_search, line},
+    db::now,
+};
 
 const MAX_ITEMS_PER_DRAWER: i64 = 1000;
 const MAX_BATCH_CREATE: usize = 50;
@@ -36,7 +40,8 @@ pub async fn create(
     for (index, new) in new.iter().enumerate() {
         let content = apply(&drawer.view_spec, &Content::default(), new);
         let content = content.map_err(|error| at("items", index, error))?;
-        let id = items::insert(&mut *tx, &actor, drawer_id, &content).await?;
+        let since = remind_since(None, &content);
+        let id = items::insert(&mut *tx, &actor, drawer_id, &content, since).await?;
         created.push(access::find_item(&mut *tx, &actor, &id).await?);
     }
     check_limit(&mut tx, drawer_id).await?;
@@ -103,7 +108,8 @@ pub async fn update(
     if content == item.content {
         return Ok(item);
     }
-    items::update(&mut *tx, &actor, id, &content).await?;
+    let since = remind_since(Some(&item), &content);
+    items::update(&mut *tx, &actor, id, &content, since).await?;
     let updated = access::find_item(&mut *tx, &actor, id).await?;
     tx.commit().await?;
     Ok(updated)
@@ -127,12 +133,36 @@ fn apply(view_spec: &ViewSpec, old: &Content, update: &ItemUpdate) -> Result<Con
         Some(day) if is_date(day) => Some(day.clone()),
         Some(_) => return Err(invalid(BAD_DATE)),
     };
+    let remind_days_before = match update.remind_days_before {
+        // It goes with the date.
+        None => old.remind_days_before.filter(|_| due_on.is_some()),
+        Some(None) => None,
+        Some(Some(days)) if !(0..=MAX_DAYS_BEFORE).contains(&days) => {
+            return Err(invalid(
+                "A reminder can come between 0 and 365 days before the date.",
+            ));
+        }
+        Some(Some(_)) if due_on.is_none() => {
+            return Err(invalid("A reminder needs a due_on date."));
+        }
+        Some(days) => days,
+    };
     Ok(Content {
         title,
         notes: notes.clone(),
         fields: view_spec.apply(&old.fields, &update.fields)?,
         due_on,
+        remind_days_before,
     })
+}
+
+/// From when the reminder of `new` counts: since it or its date was last changed.
+fn remind_since(old: Option<&Item>, new: &Content) -> Option<i64> {
+    new.remind_days_before?;
+    let same = old.filter(|old| {
+        old.content.due_on == new.due_on && old.content.remind_days_before == new.remind_days_before
+    });
+    same.map_or_else(|| Some(now()), |old| old.remind_since)
 }
 
 /// As they are in the search keys.

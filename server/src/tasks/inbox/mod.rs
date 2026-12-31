@@ -15,7 +15,12 @@ use super::{
     repository::inbox::{self, Row},
     schedule::parse_date,
 };
-use crate::{actor::begin_write, db::now, repo::members};
+use crate::{
+    actor::begin_write,
+    db::now,
+    drawers::{model::DueItem, reminders as due_items},
+    repo::members,
+};
 pub use reminders::{add as add_reminders, collect};
 
 const MAX_ITEMS: usize = 100;
@@ -27,9 +32,12 @@ pub enum Kind {
     Reminder,
     ListShared,
     TaskAssigned,
+    DrawerDue,
 }
 
 impl Kind {
+    /// Those that a subscription to events can be about. The dates of items in drawers are not among
+    /// them: a subscription does not check yet whether its app may read drawers.
     pub const ALL: [Self; 3] = [Self::Reminder, Self::ListShared, Self::TaskAssigned];
 
     pub fn as_str(self) -> &'static str {
@@ -37,6 +45,7 @@ impl Kind {
             Self::Reminder => "reminder",
             Self::ListShared => "list_shared",
             Self::TaskAssigned => "task_assigned",
+            Self::DrawerDue => "drawer_due",
         }
     }
 }
@@ -56,9 +65,12 @@ pub struct Item {
     pub id: String,
     pub kind: Kind,
     pub at: DateTime<Tz>,
+    /// Empty for an item in a drawer, like the name.
     pub list_id: String,
     pub list_name: String,
     pub task: Option<About>,
+    /// Only for `Kind::DrawerDue`.
+    pub drawer: Option<DueItem>,
     /// Who shared the list or assigned the task.
     pub caused_by_name: Option<String>,
 }
@@ -85,13 +97,27 @@ pub async fn read(db: &SqlitePool, actor: &Actor, id: Option<&str>, now: i64) ->
     let timezone: Tz = timezone.unwrap_or(Tz::UTC);
     // One more than shown, to know if there are others.
     let limit = MAX_ITEMS as u32 + 1;
-    let mut rows = inbox::unacknowledged(&mut *tx, user_id, id, now, limit).await?;
+    let rows = inbox::unacknowledged(&mut *tx, user_id, id, now, limit).await?;
+    let due = due_items::unacknowledged(&mut *tx, user_id, id, now, limit).await?;
     tx.commit().await?;
-    let truncated = rows.len() > MAX_ITEMS;
-    rows.truncate(MAX_ITEMS);
+    let rows = rows.into_iter().map(|row| item(row, timezone));
+    let due = due.into_iter().map(|row| Item {
+        id: row.id,
+        kind: Kind::DrawerDue,
+        at: local(row.visible_at, timezone),
+        list_id: String::new(),
+        list_name: String::new(),
+        task: None,
+        drawer: Some(row.item),
+        caused_by_name: None,
+    });
+    let mut items: Vec<_> = rows.chain(due).collect();
+    items.sort_by(|a, b| (b.at, &b.id).cmp(&(a.at, &a.id)));
+    let truncated = items.len() > MAX_ITEMS;
+    items.truncate(MAX_ITEMS);
     Ok(Inbox {
         now: local(now, timezone),
-        items: rows.into_iter().map(|row| item(row, timezone)).collect(),
+        items,
         truncated,
     })
 }
@@ -125,6 +151,7 @@ fn item(row: Row, timezone: Tz) -> Item {
         list_id: row.list_id,
         list_name: row.list_name,
         task,
+        drawer: None,
         caused_by_name: row.caused_by_name,
     }
 }

@@ -8,6 +8,7 @@ pub mod file_texts;
 pub mod files;
 pub mod items;
 pub mod members;
+pub mod reminders;
 pub mod search;
 pub mod series;
 pub mod trash;
@@ -15,14 +16,24 @@ pub mod upload_links;
 pub mod values;
 
 /// What a user can see: his own drawers, the shared ones and those shared with him, without those in the
-/// trash. An item can also be in the trash by itself, so a query about items checks that too.
+/// trash. An item can also be in the trash by itself, so a query about items checks that too. The user is
+/// `?1`, or the given column in a query about more users.
 macro_rules! visible {
     () => {
-        "(drawers.trashed_at IS NULL
-          AND (drawers.owner_id = ?1 OR drawers.visibility = 'shared'
-               OR EXISTS (SELECT 1 FROM drawer_members
-                          WHERE drawer_members.drawer_id = drawers.id
-                            AND drawer_members.user_id = ?1)))"
+        visible!("?1")
+    };
+    ($user:literal) => {
+        concat!(
+            "(drawers.trashed_at IS NULL
+              AND (drawers.owner_id = ",
+            $user,
+            " OR drawers.visibility = 'shared'
+                   OR EXISTS (SELECT 1 FROM drawer_members
+                              WHERE drawer_members.drawer_id = drawers.id
+                                AND drawer_members.user_id = ",
+            $user,
+            ")))"
+        )
     };
 }
 

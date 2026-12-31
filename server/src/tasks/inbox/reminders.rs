@@ -3,6 +3,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 use super::{KEPT_SECONDS, Kind};
 use crate::{
     db::begin_write,
+    drawers,
     tasks::{
         Result,
         reminder::days_of,
@@ -25,7 +26,7 @@ pub async fn collect(db: &SqlitePool, user_id: Option<&str>, now: i64) -> Result
     Ok(())
 }
 
-/// `collect` as a part of another change.
+/// `collect` as a part of another change. Also adds the dates of items in drawers.
 pub async fn add(tx: &mut SqliteConnection, user_id: Option<&str>, now: i64) -> Result<()> {
     let window = (now - WINDOW_SECONDS, now);
     let (first, last) = days_of(window);
@@ -47,5 +48,6 @@ pub async fn add(tx: &mut SqliteConnection, user_id: Option<&str>, now: i64) -> 
             inbox::insert(&mut *tx, &item, now).await?;
         }
     }
+    drawers::reminders::add(tx, user_id, now).await?;
     Ok(())
 }

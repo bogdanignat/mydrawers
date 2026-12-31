@@ -60,6 +60,9 @@ pub struct ItemSummary {
     /// As YYYY-MM-DD. Missing if the item has no date.
     #[serde(skip_serializing_if = "Option::is_none")]
     due_on: Option<String>,
+    /// How many days before due_on the users are reminded. Missing if there is no reminder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remind_days_before: Option<i64>,
     /// Grows with every change. Needed by drawer_items_update.
     version: i64,
     /// The page of the item in the web app, where the user can add files.
@@ -77,6 +80,7 @@ impl ItemSummary {
             title: item.content.title,
             fields,
             due_on: item.content.due_on,
+            remind_days_before: item.content.remind_days_before,
             version: item.version,
             web_url,
         }

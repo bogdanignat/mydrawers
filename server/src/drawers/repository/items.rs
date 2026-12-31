@@ -13,7 +13,8 @@ use crate::{
 macro_rules! select {
     () => {
         "SELECT drawer_items.id, drawer_items.drawer_id, drawer_items.title, drawer_items.notes,
-                drawer_items.fields, drawer_items.due_on, drawer_items.version,
+                drawer_items.fields, drawer_items.due_on, drawer_items.remind_days_before,
+                drawer_items.remind_since, drawer_items.version,
                 drawer_items.last_actor_type AS actor_type, drawer_items.last_actor_id AS actor_id,
                 drawer_items.last_actor_label AS actor_label, drawer_items.created_at,
                 drawer_items.updated_at
@@ -78,13 +79,15 @@ pub async fn insert(
     actor: &Actor,
     drawer_id: &str,
     content: &Content,
+    remind_since: Option<i64>,
 ) -> sqlx::Result<String> {
     let id = Uuid::now_v7().to_string();
     sqlx::query(
         "INSERT INTO drawer_items
              (id, drawer_id, title, notes, fields, due_on, search_key, version, last_actor_type,
-              last_actor_id, last_actor_label, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?11)",
+              last_actor_id, last_actor_label, created_at, updated_at, remind_days_before,
+              remind_since)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?11, ?12, ?13)",
     )
     .bind(&id)
     .bind(drawer_id)
@@ -97,6 +100,8 @@ pub async fn insert(
     .bind(&actor.user.id)
     .bind(&actor.label)
     .bind(now())
+    .bind(content.remind_days_before)
+    .bind(remind_since)
     .execute(db)
     .await?;
     Ok(id)
@@ -108,17 +113,20 @@ pub async fn update(
     actor: &Actor,
     id: &str,
     content: &Content,
+    remind_since: Option<i64>,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE drawer_items SET title = ?, notes = ?, fields = ?, due_on = ?, search_key = ?,
-             version = version + 1, updated_at = ?, last_actor_type = ?, last_actor_id = ?,
-             last_actor_label = ?
+        "UPDATE drawer_items SET title = ?, notes = ?, fields = ?, due_on = ?,
+             remind_days_before = ?, remind_since = ?, search_key = ?, version = version + 1,
+             updated_at = ?, last_actor_type = ?, last_actor_id = ?, last_actor_label = ?
          WHERE id = ?",
     )
     .bind(&content.title)
     .bind(&content.notes)
     .bind(json!(content.fields).to_string())
     .bind(&content.due_on)
+    .bind(content.remind_days_before)
+    .bind(remind_since)
     .bind(search_key(content))
     .bind(now())
     .bind(actor.kind)

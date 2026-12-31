@@ -12,6 +12,7 @@ pub mod image_type;
 pub mod items;
 pub mod members;
 pub mod model;
+pub mod reminders;
 mod repository;
 pub mod search;
 pub mod service;

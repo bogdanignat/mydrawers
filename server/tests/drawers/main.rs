@@ -11,6 +11,7 @@ mod file_texts;
 mod files;
 mod files_add;
 mod members;
+mod reminders;
 mod search;
 mod tools;
 mod trash;
@@ -55,7 +56,8 @@ async fn state(family: &Family) -> String {
                 trashed_at) AS line
             FROM drawers
             UNION ALL
-            SELECT concat_ws('|', id, drawer_id, title, notes, fields, due_on, search_key, version,
+            SELECT concat_ws('|', id, drawer_id, title, notes, fields, due_on, remind_days_before,
+                remind_since, search_key, version,
                 last_actor_type, last_actor_id, last_actor_label, created_at, updated_at, trashed_at)
             FROM drawer_items
             UNION ALL

@@ -5,9 +5,10 @@ use std::sync::{
     atomic::{AtomicI64, Ordering},
 };
 
-use chrono::DateTime;
+use chrono::{DateTime, Days, Utc};
 use mydrawers::{
     db::now,
+    drawers::model::{ItemUpdate, Visibility::Shared},
     repo::event_subscriptions,
     tasks::{
         inbox, lists,
@@ -15,9 +16,12 @@ use mydrawers::{
         people, service,
     },
 };
-use rmcp::serde_json::json;
+use rmcp::serde_json::{from_value, json};
 
-use crate::helpers::{Setup, body, status};
+use crate::{
+    common::drawers::{add, new_drawer, titled},
+    helpers::{Setup, URL, body, secret, status},
+};
 
 #[tokio::test]
 async fn what_came_before_the_subscription_is_not_sent() {
@@ -118,4 +122,37 @@ async fn an_item_is_new_for_a_subscription_only_once() {
     setup.rounds(now()).await;
     // Although it was not received.
     assert_eq!(unsent().await, 0);
+}
+
+/// Until a subscription checks whether its app may read drawers.
+#[tokio::test]
+async fn dates_of_items_in_drawers_are_not_sent() {
+    let setup = Setup::new().await;
+    let (family, owner) = (&setup.family, &setup.family.owner);
+    setup.subscribe().await;
+    let spec = from_value(json!({ "layout": "list" })).unwrap();
+    let drawer = new_drawer(family, owner, Shared, spec).await;
+    let due_on = Utc::now().date_naive() + Days::new(10);
+    let due = ItemUpdate {
+        due_on: Some(due_on.to_string()),
+        remind_days_before: Some(Some(30)),
+        ..titled("Car insurance")
+    };
+    add(family, owner, &drawer.id, due).await;
+    assert!(setup.rounds(now()).await.is_empty());
+    // It is in the inbox of the member, but not on its way to his app.
+    let told = "SELECT COUNT(*) FROM inbox_items JOIN users ON users.id = user_id
+        WHERE kind = 'drawer_due' AND name = 'Ion'";
+    assert_eq!(family.app.number(told).await, 1);
+    let deliveries = "SELECT COUNT(*) FROM event_deliveries";
+    assert_eq!(family.app.number(deliveries).await, 0);
+
+    let request = json!({
+        "name": "inbox.item_created", "arguments": { "kinds": ["drawer_due"] },
+        "delivery": { "mode": "webhook", "url": URL, "secret": secret(1) },
+    });
+    let ion = setup.client(&setup.ion);
+    let refused = ion.request("events/subscribe", request).await;
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert_eq!(setup.subscriptions().await, 1);
 }
