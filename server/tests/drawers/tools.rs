@@ -128,7 +128,10 @@ async fn a_view_spec_has_all_that_its_schema_requires() {
         }
     };
     let mut with_charts = books();
-    with_charts["charts"] = json!([{ "series": "km" }, { "field": "pages", "by": "due_on" }]);
+    with_charts["charts"] = json!([
+        { "series": "km" },
+        { "field": "pages", "by": "due_on", "from": "2025-01-01", "to": "2025-12-31" },
+    ]);
     for (view_spec, count) in [(books(), 0), (with_charts, 2)] {
         let drawer = new_drawer(&family, &family.owner, Private, spec(view_spec)).await;
         let arguments = json!({ "drawer_id": drawer.id });
@@ -137,9 +140,18 @@ async fn a_view_spec_has_all_that_its_schema_requires() {
         let charts = read["view_spec"]["charts"].as_array().unwrap();
         assert_eq!(charts.len(), count);
         let chart_schema = &schema["properties"]["charts"]["items"];
-        assert_eq!(chart_schema["required"].as_array().unwrap().len(), 5);
+        let required = chart_schema["required"].as_array().unwrap();
+        assert_eq!(required.len(), 5);
+        for day in ["from", "to"] {
+            assert!(chart_schema["properties"].get(day).is_some(), "{day}");
+            assert!(!required.contains(&json!(day)), "{day}");
+        }
         for chart in charts {
             has_all(chart, chart_schema);
+            // Nor may it have a key that the schema does not know.
+            for key in chart.as_object().unwrap().keys() {
+                assert!(chart_schema["properties"].get(key).is_some(), "{key}");
+            }
         }
     }
 }

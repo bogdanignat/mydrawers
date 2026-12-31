@@ -26,7 +26,7 @@ pub struct DrawerChart {
     pub series: Option<String>,
     /// The newest first, at least one.
     pub values: Vec<Value>,
-    /// There are also older values.
+    /// There are also older values between the days of the chart.
     pub has_more: bool,
 }
 
@@ -59,15 +59,19 @@ pub async fn for_drawer(
     Ok(charts)
 }
 
-/// The newest first, with at least one more than the limit if there are others.
+/// Between the days of the chart, the newest first, with at least one more than the limit if there are others.
 async fn values_of(
     tx: &mut SqliteConnection,
     drawer: &Drawer,
     spec: &ChartSpec,
 ) -> Result<Vec<Value>> {
+    let (from, to) = (spec.from.as_deref(), spec.to.as_deref());
     if let Some(key) = &spec.series {
         let limit = DRAWER_CHART_LIMIT + 1;
-        return Ok(values::latest(tx, &drawer.id, key, None, limit).await?);
+        // Until its last minute, as in `values::query`.
+        let to = to.map(|day| format!("{day}T23:59"));
+        let to = to.as_deref();
+        return Ok(values::latest(tx, &drawer.id, key, None, from, to, limit).await?);
     }
     let (Some(key), Some(by)) = (&spec.field, &spec.by) else {
         return Ok(Vec::new());
@@ -77,7 +81,7 @@ async fn values_of(
         return Ok(Vec::new());
     };
     let unit = spec.unit.as_deref().unwrap_or_default();
-    let rows = charts::dated_fields(tx, &drawer.id, key, by).await?;
+    let rows = charts::dated_fields(tx, &drawer.id, key, by, from, to).await?;
     let values = rows.into_iter().filter_map(|row| {
         Some(Value {
             value: number(&row)?,

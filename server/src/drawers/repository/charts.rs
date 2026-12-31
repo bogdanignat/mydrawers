@@ -11,12 +11,15 @@ pub struct DatedField {
 }
 
 /// Of the items in a drawer that the user can see, which the caller has checked, without those in the trash
-/// and those without a value or a real date. `by` is the key of a field, or `due_on`. The newest first.
+/// and those without a value or a real date. `by` is the key of a field, or `due_on`. Only from the days
+/// between `from` and `to`, both included, if given. The newest first.
 pub async fn dated_fields(
     db: impl SqliteExecutor<'_>,
     drawer_id: &str,
     field: &str,
     by: &str,
+    from: Option<&str>,
+    to: Option<&str>,
 ) -> sqlx::Result<Vec<DatedField>> {
     sqlx::query_as(
         "WITH dated AS (
@@ -28,11 +31,14 @@ pub async fn dated_fields(
              FROM drawer_items WHERE drawer_id = ?1 AND trashed_at IS NULL)
          SELECT item_id, item_title, measured_at, raw_value FROM dated
          WHERE measured_at IS NOT NULL AND raw_value IS NOT NULL
+           AND (?4 IS NULL OR measured_at >= ?4) AND (?5 IS NULL OR measured_at <= ?5)
          ORDER BY measured_at DESC, updated_at DESC, item_id DESC",
     )
     .bind(drawer_id)
     .bind(by)
     .bind(field)
+    .bind(from)
+    .bind(to)
     .fetch_all(db)
     .await
 }

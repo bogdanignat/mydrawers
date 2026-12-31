@@ -230,8 +230,8 @@ pub mod schema {
     #[derive(JsonSchema)]
     #[schemars(inline, deny_unknown_fields)]
     struct ChartSpec {
-        /// Key of a series of values, as in drawer_values_save. Not together with the other keys,
-        /// except `kind`.
+        /// Key of a series of values, as in drawer_values_save. Not together with `field`,
+        /// `by` or `unit`.
         #[schemars(length(min = 1, max = 30))]
         series: Option<String>,
         /// Key of a field of the kind `number`: one point for each item.
@@ -244,6 +244,14 @@ pub mod schema {
         /// Only with `field`: the unit of its numbers, such as `km`.
         #[schemars(length(min = 1, max = 20))]
         unit: Option<String>,
+        /// The first day to show, as YYYY-MM-DD. Without it, there is no first day: the chart still
+        /// shows at most its newest 200 values.
+        #[schemars(skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+        /// The last day to show, as YYYY-MM-DD, with all its values. Not before `from`. Without it, the
+        /// chart also shows new values.
+        #[schemars(skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
     }
 
     // `Serialize` is for the default in the schema.
