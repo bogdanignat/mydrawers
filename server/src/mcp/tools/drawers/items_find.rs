@@ -75,6 +75,7 @@ impl Server {
             query: input.query.unwrap_or_default(),
             due_before: input.due_before,
             limit: input.limit,
+            offset: 0,
         };
         let view_spec = service::read(&self.db, actor, id).await?.view_spec;
         let page = items::list(&self.db, actor, id, &filter).await?;

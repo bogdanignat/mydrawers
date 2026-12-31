@@ -199,7 +199,7 @@ No tool deletes a drawer or an item forever, only values and comments. The tools
 - 12 fields in a drawer, 10 values in a `choice` and 6 columns in a table.
 - 200 characters for a title, 10,000 for the notes and 300 for the value of a field.
 - 200 comments on an item, each with at most 4000 characters.
-- The page of a drawer shows the first 100 items, in its [order](#layouts-colors-and-fields); search to find the others.
+- The page of a drawer shows 100 items at a time, in its [order](#layouts-colors-and-fields); **Older items** and **Newer items** move between pages.
 
 ## Privacy and safety
 

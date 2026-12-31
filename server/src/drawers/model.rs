@@ -104,6 +104,8 @@ pub struct ItemFilter {
     /// Only the items due before this day.
     pub due_before: Option<String>,
     pub limit: Option<u32>,
+    /// How many of the first ones to skip.
+    pub offset: u32,
 }
 
 #[derive(Debug, sqlx::FromRow)]

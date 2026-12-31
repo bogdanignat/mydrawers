@@ -49,6 +49,7 @@ pub async fn matching(
     due_before: Option<&str>,
     newest_by: Option<&str>,
     limit: u32,
+    offset: i64,
 ) -> sqlx::Result<Vec<Item>> {
     sqlx::query_as(concat!(
         select!(),
@@ -60,13 +61,14 @@ pub async fn matching(
                    ELSE (SELECT value FROM json_each(drawer_items.fields)
                          WHERE key = ?4 AND date(value) = value) END DESC NULLS LAST,
                    updated_at DESC, drawer_items.id DESC
-          LIMIT ?5"
+          LIMIT ?5 OFFSET ?6"
     ))
     .bind(drawer_id)
     .bind(json!(words).to_string())
     .bind(due_before)
     .bind(newest_by)
     .bind(limit)
+    .bind(offset)
     .fetch_all(db)
     .await
 }

@@ -7,6 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
+use url::form_urlencoded::Serializer;
 
 use super::{Segments, Shell, WebActor, address, render, value};
 use crate::{
@@ -22,7 +23,7 @@ use crate::{
     error::AppError,
 };
 
-/// The most that the service gives at once.
+/// How many items a page has: the most that the service gives at once.
 const LIMIT: u32 = 100;
 /// How many fields a table has when the drawer does not say which.
 const DEFAULT_COLUMNS: usize = 4;
@@ -40,6 +41,8 @@ struct DrawerPage {
     files: HashMap<String, Vec<DrawerFile>>,
     /// Files can be added.
     has_storage: bool,
+    /// The first one is 1.
+    page: u32,
     has_more: bool,
     /// Some of its items have values.
     has_values: bool,
@@ -107,12 +110,35 @@ impl DrawerPage {
             .take(PREVIEW_FIELDS)
             .collect()
     }
+
+    fn newer_url(&self) -> Option<String> {
+        (self.page > 1).then(|| self.page_url(self.page - 1))
+    }
+
+    fn older_url(&self) -> Option<String> {
+        self.has_more.then(|| self.page_url(self.page + 1))
+    }
+
+    /// Another page of the same search.
+    fn page_url(&self, page: u32) -> String {
+        let query = Serializer::new(String::new())
+            .extend_pairs((page > 1).then(|| ("page", page.to_string())))
+            .extend_pairs((!self.query.is_empty()).then_some(("q", &self.query)))
+            .finish();
+        let drawer = address(&self.drawer.id);
+        match query.as_str() {
+            "" => drawer,
+            _ => format!("{drawer}?{query}"),
+        }
+    }
 }
 
 #[derive(Deserialize)]
 pub struct DrawerQuery {
     #[serde(default)]
     q: String,
+    #[serde(default)]
+    page: u32,
 }
 
 pub async fn show(
@@ -121,16 +147,18 @@ pub async fn show(
     Segments(id): Segments<String>,
     query: Result<Query<DrawerQuery>, QueryRejection>,
 ) -> Result<Response, AppError> {
-    let Query(DrawerQuery { q }) = query?;
+    let Query(DrawerQuery { q, page }) = query?;
+    let page = page.max(1);
     let drawer = service::read(&state.db, &actor, &id).await?;
     let filter = ItemFilter {
         query: q.trim().to_owned(),
         limit: Some(LIMIT),
+        offset: (page - 1).saturating_mul(LIMIT),
         ..ItemFilter::default()
     };
     let (status, items, has_more, error) = match items::list(&state.db, &actor, &id, &filter).await
     {
-        Ok(page) => (StatusCode::OK, page.items, page.has_more, None),
+        Ok(found) => (StatusCode::OK, found.items, found.has_more, None),
         Err(Error::Invalid(error)) => {
             let status = StatusCode::UNPROCESSABLE_ENTITY;
             (status, Vec::new(), false, Some(error))
@@ -142,7 +170,7 @@ pub async fn show(
     let has_values = values::has_any(&state.db, &actor, &id).await?;
     let mut shell = Shell::open(&state, &actor.user, &address(&id)).await?;
     shell.custom_drawer = Some((address(&id), drawer.name.clone()));
-    let page = render(&DrawerPage {
+    let html = render(&DrawerPage {
         shell,
         can_trash: access::check(&actor, &drawer, Operation::Trash).is_ok(),
         drawer,
@@ -150,9 +178,10 @@ pub async fn show(
         items,
         files,
         has_storage: state.storage.is_some(),
+        page,
         has_more,
         has_values,
         error,
     })?;
-    Ok((status, page).into_response())
+    Ok((status, html).into_response())
 }
