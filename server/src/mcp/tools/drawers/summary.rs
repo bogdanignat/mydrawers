@@ -148,7 +148,7 @@ pub fn item_url(public_url: &str, item: &Item) -> String {
 // What the model is told about the `ViewSpec` of the drawers module, which reads and checks it.
 #[expect(dead_code, reason = "only the schemas are used")]
 pub mod schema {
-    use super::{JsonSchema, schemars};
+    use super::{JsonSchema, Serialize, schemars};
 
     /// How the drawer is shown and which fields its items have.
     #[derive(JsonSchema)]
@@ -184,6 +184,9 @@ pub mod schema {
         /// What the date of an item means in this drawer, such as `Expires`.
         #[schemars(length(min = 1, max = 30))]
         due_label: Option<String>,
+        /// Charts of numbers over time, each of another series or field.
+        #[schemars(default, length(max = 3))]
+        charts: Vec<ChartSpec>,
     }
 
     #[derive(JsonSchema)]
@@ -221,5 +224,35 @@ pub mod schema {
         Number,
         Date,
         Choice,
+    }
+
+    /// Either `series`, or `field` with `by`.
+    #[derive(JsonSchema)]
+    #[schemars(inline, deny_unknown_fields)]
+    struct ChartSpec {
+        /// Key of a series of values, as in drawer_values_save. Not together with the other keys,
+        /// except `kind`.
+        #[schemars(length(min = 1, max = 30))]
+        series: Option<String>,
+        /// Key of a field of the kind `number`: one point for each item.
+        field: Option<String>,
+        /// Required with `field`: the date of each point. Key of a field of the kind `date`, or
+        /// `due_on` for the date that every item has.
+        by: Option<String>,
+        #[schemars(default)]
+        kind: ChartKind,
+        /// Only with `field`: the unit of its numbers, such as `km`.
+        #[schemars(length(min = 1, max = 20))]
+        unit: Option<String>,
+    }
+
+    // `Serialize` is for the default in the schema.
+    #[derive(Default, Serialize, JsonSchema)]
+    #[serde(rename_all = "lowercase")]
+    #[schemars(inline)]
+    enum ChartKind {
+        #[default]
+        Line,
+        Bar,
     }
 }
