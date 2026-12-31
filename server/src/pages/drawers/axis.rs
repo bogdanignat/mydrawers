@@ -1,5 +1,5 @@
-//! The axes of the chart of a series: the scale and the labels. `chart-view.js` does the same when a part of the
-//! time is enlarged, so a change here is needed in both.
+//! The axes of the chart of a series: the scale and the labels. `ui/static/chart-view.js` does the same when a
+//! part of the time is enlarged, so a change here is needed in both.
 
 use chrono::{DateTime, NaiveDateTime};
 

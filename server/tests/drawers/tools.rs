@@ -25,7 +25,8 @@ use crate::{
     new_drawer, spec, state, titled,
 };
 
-const READ_TOOLS: [&str; 9] = [
+const READ_TOOLS: [&str; 10] = [
+    "drawer_charts_read",
     "drawer_comments_list",
     "drawer_items_list",
     "drawer_items_read",

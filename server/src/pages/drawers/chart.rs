@@ -1,5 +1,7 @@
 //! Where everything is on the chart of a series, which the template draws.
 
+use serde::Serialize;
+
 use super::{
     axis::{Scale, dates, label, minutes, percent},
     lines::{self, LegendItem},
@@ -7,6 +9,7 @@ use super::{
 use crate::drawers::{chart_spec::ChartKind, values::model::Value};
 
 /// `x` and `y` are percentages of the chart, from its top left corner.
+#[derive(Serialize)]
 pub struct Point {
     pub x: f64,
     pub y: f64,
@@ -20,6 +23,7 @@ pub struct Point {
 }
 
 /// The normal values.
+#[derive(Serialize)]
 pub struct Band {
     pub low: Option<f64>,
     pub high: Option<f64>,
@@ -27,8 +31,10 @@ pub struct Band {
     pub height: f64,
 }
 
+#[derive(Serialize)]
 pub struct Chart {
-    /// One for each value, in the same order.
+    /// One for each value, in the same order. `FigureView` has them with their texts.
+    #[serde(skip)]
     pub points: Vec<Point>,
     /// The color of each, and the indexes of at least two points. Bars have none.
     pub lines: Vec<(Option<u8>, Vec<usize>)>,

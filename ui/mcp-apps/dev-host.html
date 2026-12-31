@@ -1,14 +1,15 @@
 <!doctype html>
 <!--
-  A chat for testing note-view.html by hand. It is not part of the binary. From the repository root:
-    python3 -m http.server 8099 --bind 127.0.0.1 --directory ui/mcp-apps
-  then open http://127.0.0.1:8099/dev-host.html
+  A chat for testing note-view.html and chart-view.html by hand. It is not part of the binary. From the
+  repository root:
+    python3 -m http.server 8099 --bind 127.0.0.1 --directory ui
+  then open http://127.0.0.1:8099/mcp-apps/dev-host.html
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Note view test host</title>
+<title>MCP Apps test host</title>
 <style>
   :root { color-scheme: light dark; }
   body { margin: 16px; font: 14px/1.5 system-ui, sans-serif; }
@@ -21,6 +22,7 @@
 <body>
 <fieldset>
   <legend>Host (a change reloads the view)</legend>
+  <label>view <select id="view"><option value="note">note</option><option value="chart">chart</option></select></label>
   <label><input type="checkbox" id="serverTools" checked> serverTools</label>
   <label><input type="checkbox" id="refuseLinks"> refuse links</label>
   <label><input type="checkbox" id="failTools"> fail tool calls</label>
@@ -93,10 +95,55 @@ function send(message) {
   frame.contentWindow.postMessage({ jsonrpc: "2.0", ...message }, "*");
 }
 
+/** The view places the points again by their time and value, so here they are only roughly in place. */
+function figure(kind, values, limits) {
+  const start = Date.UTC(2026, 0, 5) / 60000;
+  const points = values.map((value, index) => ({
+    x: 100 - (index * 100) / (values.length - 1), y: 50, time: start + (values.length - index) * 1440, value,
+    is_outside: Boolean(limits) && value > limits.high, color: limits ? null : (index % 2) + 1,
+    about: `${value} km\n${values.length - index} days later\n<b>Car</b> ${(index % 2) + 1}`,
+  }));
+  const evens = points.map((_, index) => index).filter((index) => index % 2 === 0);
+  const odds = evens.map((index) => index + 1).filter((index) => index < points.length);
+  const lines = limits ? [[null, points.map((_, index) => index)]] : [[1, evens], [2, odds]];
+  return {
+    label: `Distance <i>${kind}</i>`, unit: "km", kind, has_more: true,
+    series_url: "https://example.com/drawers/1/values?key=km",
+    first_label: "6 Jan 2026", last_label: "17 Jan 2026", normal: limits ? "10 to 60" : null,
+    chart: {
+      points, lines: kind === "bar" ? [] : lines, baseline: kind === "bar" ? 50 : null, amounts: [[50, "0"]],
+      legend: limits ? [] : [{ label: "<b>Car</b> 1", color: 1 }, { label: "Car 2", color: 2 }],
+      dates: [[0, "start", "6 Jan"], [50, "middle", "11 Jan"], [100, "end", "17 Jan"]],
+      band: limits ? { ...limits, top: 20, height: 50 } : null,
+      outside: limits ? values.filter((value) => value > limits.high).length : 0,
+      lowest: Math.min(...values), highest: Math.max(...values),
+    },
+  };
+}
+
+function chartResult(kind) {
+  const web_url = "https://example.com/drawers/1";
+  const values = [70, 20, 45, 30, 52, 18, 65, 40, 33, 25, 48, 12];
+  const figures = [
+    figure("line", values, { low: 10, high: 60 }),
+    figure("line", values),
+    figure("bar", values.map((value, index) => (index % 5 === 3 ? -value : value))),
+  ];
+  const charts = figures.map(({ label, unit, chart }) => ({
+    label, unit, kind: "line", count: values.length, first_at: "2026-01-06", last_at: "2026-01-17T10:30",
+    lowest: chart.lowest, highest: chart.highest, outside: chart.outside, has_more: true, web_url,
+  }));
+  const summary = { drawer_id: ID, drawer_name: "Car <b>log</b>", web_url, charts };
+  const content = [{ type: "text", text: JSON.stringify(summary) }];
+  if (kind === "plain") return { content, isError: false };
+  return { content, isError: false, _meta: { "mydrawers/chart-view": { drawer_name: summary.drawer_name, web_url, figures } } };
+}
+
 function toolResult(kind) {
   if (kind === "error") {
     return { content: [{ type: "text", text: "This note does not exist." }], isError: true };
   }
+  if (input("view").value === "chart") return chartResult(kind);
   const note = {
     id: ID, title: "Trip <b>to the lake</b>", owner: "Ana", owned_by_you: false,
     visibility: "shared", tags: ["travel", "<i>summer</i>"], version, last_changed_by: "Ana",
@@ -168,8 +215,8 @@ input("actions").addEventListener("click", ({ target }) => actions[target.datase
 /** Does what the template engine does when the server is compiled. */
 async function page() {
   const file = async (name) => (await fetch(name, { cache: "no-store" })).text();
-  let html = (await file("note-view.html")).replace(/{#.*?#}/gs, "");
-  for (const [include, name] of [...html.matchAll(/{% include "([\w.-]+)" %}/g)]) {
+  let html = (await file(`${input("view").value}-view.html`)).replace(/{#.*?#}/gs, "");
+  for (const [include, name] of [...html.matchAll(/{% include "([\w./-]+)" %}/g)]) {
     const text = await file(name);
     html = html.replace(include, () => text);
   }
@@ -180,7 +227,7 @@ async function page() {
 async function load() {
   const html = await page();
   frame = document.createElement("iframe");
-  frame.title = "Note view";
+  frame.title = "MCP App";
   frame.sandbox = "allow-scripts";
   if (input("clipboard").checked) frame.allow = "clipboard-write *";
   frame.srcdoc = html;

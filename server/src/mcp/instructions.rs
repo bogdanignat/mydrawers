@@ -75,7 +75,9 @@ receipts, or when the user asks for the newest first, set `newest_by` in `view_s
 with drawers_update, together with the rest of its view_spec. \
 `charts` in `view_spec` shows at most 3 charts on the page of the drawer: `{ \"series\": \"...\" }` for \
 a series, or `{ \"field\": \"...\", \"by\": \"...\", \"unit\": \"...\" }` for a `number` field of its items, \
-where `by` is the key of a `date` field or `due_on`. `kind` is `line` or `bar`. \
+where `by` is the key of a `date` field or `due_on`. `kind` is `line` or `bar`, whose bars start from zero; \
+values outside their limits are red. To show these charts to the user in the chat, call drawer_charts_read: \
+some apps draw them, and in the others give him the summary and the `web_url`. \
 `shelf` is for books and other things with covers, `gallery` for pictures, `table` for comparing \
 items, one row for each, `list` for anything simple. For a table inside one item, use series for \
 numbers with a date and a Markdown table in its notes for the rest.\n\

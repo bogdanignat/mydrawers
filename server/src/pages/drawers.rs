@@ -6,7 +6,7 @@ mod axis;
 mod chart;
 pub mod comments;
 mod delete;
-mod figure;
+pub(crate) mod figure;
 pub mod files;
 mod history;
 mod item;

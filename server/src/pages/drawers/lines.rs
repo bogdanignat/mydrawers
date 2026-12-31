@@ -2,9 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use serde::Serialize;
+
 use crate::drawers::values::model::Value;
 
+#[derive(Serialize)]
 pub struct LegendItem {
+    #[serde(skip)]
     pub item_id: String,
     pub label: String,
     pub color: u8,

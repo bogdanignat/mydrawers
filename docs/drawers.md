@@ -58,7 +58,9 @@ The AI app chooses between what mydrawers can already show. It cannot send HTML 
 - **Charts:** at most 3 on the page of the drawer, above its items, set in `view_spec.charts`. Each one shows a
   [series](#values-over-time), `{ "series": "odometer" }`, or a field of the kind `number` by a date, which is a field of
   the kind `date` or `due_on`: `{ "field": "cost", "by": "service_date", "unit": "EUR" }`. Its `kind` is `"line"` (the
-  default) or `"bar"`. A chart has the newest 200 values, from all the items, and is not shown while it has none.
+  default) or `"bar"`, whose bars start from zero. Values outside their limits are red. A chart has the newest 200
+  values, from all the items, and is not shown while it has none. Ask your AI app "Show me the charts of my car" to
+  see them in the chat, if the app supports it; the others get a summary and a link.
 - **A field that is removed** from the drawer is only hidden. Its values come back if it is added again with the same
   key.
 
@@ -190,6 +192,7 @@ Then add the books themselves, if your server has a [storage for files](files.md
 | `drawer_files_upload_link` | Get a link with which the app can [add a file](files.md#files-from-an-ai-app) to an item. |
 | `drawer_items_trash`, `drawer_items_restore` | Move up to 100 items of a drawer to the trash at once, all or none, with their files, or bring back one from your own drawers. |
 | `drawer_series_list`, `drawer_values_query` | See which numbers a drawer has over time, and read them, for example for a chart. |
+| `drawer_charts_read` | Show the charts of a drawer in the chat, or a summary of them in apps that cannot draw them. |
 | `drawer_values_save` | Save up to 200 values of an item at once, all or none. The ones that were already there are replaced. |
 | `drawer_values_delete` | Delete values of an item **forever**: there is no trash for them. |
 | `drawer_comments_list`, `drawer_comments_add` | Read all the comments of an item, and add one. |

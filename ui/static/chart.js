@@ -190,7 +190,7 @@ function addKeyboard(svg, points, tooltip, reveal) {
   });
 }
 
-for (const figure of document.querySelectorAll("[data-chart]")) {
+function initChart(figure) {
   const svg = figure.querySelector("svg");
   const points = Array.from(svg.querySelectorAll("[data-time]"), readPoint);
   const tooltip = tooltipOf(svg);
@@ -200,3 +200,7 @@ for (const figure of document.querySelectorAll("[data-chart]")) {
   addKeyboard(svg, points, tooltip, addZoom(figure, svg, points, tooltip));
   window.addEventListener("resize", tooltip.refresh);
 }
+
+// Also for the page that shows charts in a chat, which draws them later.
+window.mydrawersChartInit = initChart;
+for (const figure of document.querySelectorAll("[data-chart]")) initChart(figure);

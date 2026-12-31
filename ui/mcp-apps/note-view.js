@@ -2,7 +2,6 @@
 
 const NOTE_KEY = "mydrawers/note-view";
 
-const messageLine = document.getElementById("message");
 const copyButton = document.getElementById("copy");
 const refreshButton = document.getElementById("refresh");
 const content = document.getElementById("content");
@@ -10,10 +9,6 @@ const content = document.getElementById("content");
 let canCallTools = false;
 let toolArguments;
 let noteText;
-
-function tell(text) {
-  messageLine.textContent = text;
-}
 
 function notified(method, params) {
   switch (method) {
@@ -29,26 +24,6 @@ function notified(method, params) {
     case "ui/notifications/host-context-changed":
       applyContext(params);
       break;
-  }
-}
-
-/** The context may have only what changed. */
-function applyContext({ theme, styles, safeAreaInsets }) {
-  const style = document.documentElement.style;
-  if (theme === "light" || theme === "dark") style.colorScheme = theme;
-  for (const [name, value] of Object.entries(styles?.variables ?? {})) {
-    if (name.startsWith("--")) style.setProperty(name, value ?? "");
-  }
-  for (const [side, size] of Object.entries(safeAreaInsets ?? {})) {
-    style.setProperty(`--safe-area-${side}`, `${size}px`);
-  }
-}
-
-function parsed(json) {
-  try {
-    return JSON.parse(json);
-  } catch {
-    return undefined;
   }
 }
 
@@ -104,19 +79,6 @@ function focusWhatScrolls() {
   }
 }
 
-async function openLink(event) {
-  const link = event.target.closest("a[href]");
-  // The right button opens the context menu.
-  if (!link || event.button === 2) return;
-  event.preventDefault();
-  try {
-    const { isError } = await request("ui/open-link", { url: link.href });
-    if (isError) throw new Error("refused");
-  } catch {
-    tell(`The link could not be opened: ${link.href}`);
-  }
-}
-
 content.addEventListener("click", openLink);
 // The middle button.
 content.addEventListener("auxclick", openLink);
@@ -157,12 +119,6 @@ refreshButton.addEventListener("click", async () => {
     tell("The note could not be refreshed.");
   }
 });
-
-function reportSize() {
-  const { height } = document.documentElement.getBoundingClientRect();
-  const params = { width: Math.ceil(window.innerWidth), height: Math.ceil(height) };
-  send({ method: "ui/notifications/size-changed", params });
-}
 
 async function connect() {
   const { hostCapabilities, hostContext } = await request("ui/initialize", {
