@@ -55,21 +55,27 @@ pub async fn matching(
     .await
 }
 
-/// The newest first, from the series with this key.
+/// The newest first, from the series with this key. `from` and `to` are compared as they are.
 pub async fn latest(
     db: impl SqliteExecutor<'_>,
     drawer_id: &str,
     key: &str,
     item_id: Option<&str>,
+    from: Option<&str>,
+    to: Option<&str>,
     limit: u32,
 ) -> sqlx::Result<Vec<Value>> {
     sqlx::query_as(concat!(
         select!(),
-        " ORDER BY drawer_values.measured_at DESC, drawer_values.id DESC LIMIT ?4"
+        " AND (?4 IS NULL OR drawer_values.measured_at >= ?4)
+          AND (?5 IS NULL OR drawer_values.measured_at <= ?5)
+          ORDER BY drawer_values.measured_at DESC, drawer_values.id DESC LIMIT ?6"
     ))
     .bind(drawer_id)
     .bind(json!([key]).to_string())
     .bind(item_id)
+    .bind(from)
+    .bind(to)
     .bind(limit)
     .fetch_all(db)
     .await

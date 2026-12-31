@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Result, invalid,
-    view_spec::{FieldKind, FieldSpec, is_date_field, is_key},
+    view_spec::{FieldKind, FieldSpec, is_date, is_date_field, is_key},
 };
 use crate::actor::line;
 
@@ -26,6 +26,12 @@ pub struct ChartSpec {
     pub kind: ChartKind,
     /// Only for `field`: a series has its own.
     pub unit: Option<String>,
+    /// The first day whose values are shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The last one, with all its values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +69,7 @@ impl ChartSpec {
                 ));
             }
         }
+        self.check_days()?;
         let unit = self.unit.map(|unit| {
             line(&unit, 20).ok_or_else(|| {
                 invalid("The unit of a chart must have between 1 and 20 characters, on one line.")
@@ -84,6 +91,20 @@ impl ChartSpec {
             return Err(invalid(
                 "A chart of a series cannot have `by` or `unit`: the series has its own.",
             ));
+        }
+        Ok(())
+    }
+
+    fn check_days(&self) -> Result<()> {
+        if !self.from.iter().chain(&self.to).all(|day| is_date(day)) {
+            return Err(invalid(
+                "The `from` and `to` of a chart must be real days, as YYYY-MM-DD.",
+            ));
+        }
+        if let (Some(from), Some(to)) = (&self.from, &self.to)
+            && from > to
+        {
+            return Err(invalid("The `from` of a chart cannot be after its `to`."));
         }
         Ok(())
     }

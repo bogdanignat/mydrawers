@@ -58,9 +58,11 @@ The AI app chooses between what mydrawers can already show. It cannot send HTML 
 - **Charts:** at most 3 on the page of the drawer, above its items, set in `view_spec.charts`. Each one shows a
   [series](#values-over-time), `{ "series": "odometer" }`, or a field of the kind `number` by a date, which is a field of
   the kind `date` or `due_on`: `{ "field": "cost", "by": "service_date", "unit": "EUR" }`. Its `kind` is `"line"` (the
-  default) or `"bar"`, whose bars start from zero. Values outside their limits are red. A chart has the newest 200
-  values, from all the items, and is not shown while it has none. Ask your AI app "Show me the charts of my car" to
-  see them in the chat, if the app supports it; the others get a summary and a link.
+  default) or `"bar"`, whose bars start from zero. Values outside their limits are red. For only a part of the time,
+  add `from`, `to` or both, as `YYYY-MM-DD`; both days are included:
+  `{ "series": "odometer", "from": "2025-01-01", "to": "2025-12-31" }`. A chart has the newest 200 values of that time,
+  from all the items, and is not shown while it has none. Ask your AI app "Show me the charts of my car" to see them in
+  the chat, if the app supports it; the others get a summary and a link.
 - **A field that is removed** from the drawer is only hidden. Its values come back if it is added again with the same
   key.
 

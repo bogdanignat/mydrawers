@@ -137,6 +137,17 @@ async fn invalid_specs_are_refused() {
             { "field": "pages", "by": "bought" },
             { "field": "pages", "by": "bought", "kind": "bar", "unit": "p" },
         ])),
+        charts(json!([{ "series": "a", "from": "2025-02-30" }])),
+        charts(json!([{ "series": "a", "to": "2025-1-1" }])),
+        charts(json!([{ "series": "a", "from": "2025-01-01", "to": "today" }])),
+        charts(json!([{ "series": "a", "from": "", "to": "2025-01-01" }])),
+        charts(json!([{ "series": "a", "to": "2025-01-01T08:30" }])),
+        charts(json!([{ "series": "a", "from": "2025-01-02", "to": "2025-01-01" }])),
+        charts(json!([{ "field": "pages", "by": "due_on", "from": "2025-02-30" }])),
+        charts(json!([
+            { "series": "a", "to": "2025-12-31" },
+            { "series": "a", "from": "2026-01-01" },
+        ])),
     ] {
         let created = service::create(db, owner, "Books", Private, spec(bad.clone())).await;
         assert_eq!(outcome(created), "invalid", "{bad}");
@@ -180,6 +191,28 @@ async fn charts_show_series_and_number_fields() {
     let bars = spec(charts(json!([{ "series": "km", "kind": "bar" }])));
     let created = service::create(db, owner, "Books", Private, bars.clone()).await;
     assert_eq!(created.unwrap().view_spec, bars);
+}
+
+#[tokio::test]
+async fn a_chart_can_have_a_first_and_a_last_day() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    for days in [
+        json!({ "from": "2025-01-01" }),
+        json!({ "to": "2026-12-31" }),
+        json!({ "from": "2025-01-01", "to": "2026-12-31" }),
+        json!({ "from": "2028-02-29", "to": "2028-02-29" }),
+    ] {
+        let mut chart =
+            json!({ "series": "km", "field": null, "by": null, "kind": "line", "unit": null });
+        let days = days.as_object().unwrap().clone();
+        chart.as_object_mut().unwrap().extend(days);
+        let new = spec(charts(json!([chart])));
+        let created = service::create(db, owner, "Books", Private, new).await;
+        let read = service::read(db, owner, &created.unwrap().id).await;
+        // Also without the day that is missing.
+        assert_eq!(json!(read.unwrap().view_spec.charts), json!([chart]));
+    }
 }
 
 #[tokio::test]

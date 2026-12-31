@@ -77,8 +77,9 @@ pub async fn of_series(
     let mut latest = LatestValues::default();
     if let Some(series) = &shown {
         // One more than shown, to know if there are others.
+        let (key, limit) = (&series.key, LATEST + 1);
         latest.values =
-            values::latest(&mut *tx, drawer_id, &series.key, item_id, LATEST + 1).await?;
+            values::latest(&mut *tx, drawer_id, key, item_id, None, None, limit).await?;
         latest.has_more = latest.values.len() > LATEST as usize;
         latest.values.truncate(LATEST as usize);
     }

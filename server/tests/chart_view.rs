@@ -223,6 +223,96 @@ async fn result_has_a_summary_and_the_figures_only_for_the_page() {
 }
 
 #[tokio::test]
+async fn charts_have_only_the_values_between_their_days() {
+    let family = Family::new().await;
+    let client = Client::new(&family.app, &family.owner, "drawers:read").await;
+    let range = json!({ "from": "2025-01-01", "to": "2026-12-31" });
+    // The count, the first and the last time of the odometer, then of the cost.
+    for (days, expected) in [
+        (
+            range,
+            json!([
+                [4, "2025-01-01", "2026-12-31T23:59"],
+                [2, "2025-01-01", "2026-12-31"],
+            ]),
+        ),
+        (
+            json!({ "from": "2025-01-01" }),
+            json!([
+                [5, "2025-01-01", "2027-01-01"],
+                [3, "2025-01-01", "2027-01-01"]
+            ]),
+        ),
+        (
+            json!({ "to": "2026-12-31" }),
+            json!([
+                [5, "2024-12-31T23:59", "2026-12-31T23:59"],
+                [3, "2024-12-31", "2026-12-31"],
+            ]),
+        ),
+        (
+            json!({ "from": "2026-12-31", "to": "2026-12-31" }),
+            json!([
+                [2, "2026-12-31", "2026-12-31T23:59"],
+                [1, "2026-12-31", "2026-12-31"],
+            ]),
+        ),
+        (json!({ "from": "2028-01-01" }), json!([])),
+    ] {
+        let mut charts = [
+            json!({ "series": "odometer" }),
+            json!({ "field": "cost", "by": "due_on" }),
+        ];
+        for chart in &mut charts {
+            let days = days.as_object().unwrap().clone();
+            chart.as_object_mut().unwrap().extend(days);
+        }
+        let drawer = garage(&family, Private, json!(charts)).await;
+        let times = [
+            "2024-12-31T23:59",
+            "2025-01-01",
+            "2025-01-01T08:30",
+            "2026-12-31",
+            "2026-12-31T23:59",
+            "2027-01-01",
+        ];
+        save(&family, &drawer, "Car", times.map(|at| km(at, 1.0)).into()).await;
+        for day in ["2024-12-31", "2025-01-01", "2026-12-31", "2027-01-01"] {
+            let new = ItemUpdate {
+                title: Some("Tires".to_owned()),
+                due_on: Some(day.to_owned()),
+                ..fields(&[("cost", "80")])
+            };
+            add(&family, &family.owner, &drawer.id, new).await;
+        }
+        let summary = client.ok(TOOL, json!({ "drawer_id": drawer.id })).await;
+        let shown = summary["charts"].as_array().unwrap().iter();
+        let shown = shown.map(|one| json!([one["count"], one["first_at"], one["last_at"]]));
+        assert_eq!(json!(shown.collect::<Vec<_>>()), expected, "{days}");
+    }
+}
+
+#[tokio::test]
+async fn values_after_the_last_day_do_not_count_for_the_limit() {
+    let family = Family::new().await;
+    let charts = json!([{ "series": "odometer", "to": "2025-12-31" }]);
+    let drawer = garage(&family, Private, charts).await;
+    let later = (0..200).map(|index| {
+        let at = format!("2026-01-05T{:02}:{:02}", index / 60, index % 60);
+        km(&at, 2.0)
+    });
+    save(&family, &drawer, "Van", later.collect()).await;
+    let car = vec![km("2025-12-31T08:30", 1.0), km("2026-01-01", 2.0)];
+    save(&family, &drawer, "Car", car).await;
+
+    let client = Client::new(&family.app, &family.owner, "drawers:read").await;
+    let summary = client.ok(TOOL, json!({ "drawer_id": drawer.id })).await;
+    let chart = &summary["charts"][0];
+    assert_eq!(chart["count"], 1);
+    assert_eq!(chart["has_more"], false);
+}
+
+#[tokio::test]
 async fn refusal_says_nothing_to_the_page() {
     let family = Family::new().await;
     let drawer = garage(&family, Private, json!([{ "series": "odometer" }])).await;
