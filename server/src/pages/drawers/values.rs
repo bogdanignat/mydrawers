@@ -25,6 +25,9 @@ use crate::{
     error::AppError,
 };
 
+/// In characters, for what the chart tells about a value.
+const LONGEST_LINE: usize = 80;
+
 #[derive(Template)]
 #[template(path = "drawers/values.html")]
 struct ValuesPage {
@@ -105,6 +108,28 @@ pub fn normal(value: &Value) -> Option<String> {
         (Some(low), None) => Some(format!("from {low}")),
         (None, Some(high)) => Some(format!("up to {high}")),
         (None, None) => None,
+    }
+}
+
+/// What the chart tells about a value, a line for each thing.
+pub fn about(value: &Value, with_item: &bool) -> String {
+    let side = value.outside().map(|side| format!(" {side}"));
+    let amount = format!("{} {}", number(&value.value), value.unit);
+    let lines = [
+        Some(amount + &side.unwrap_or_default()),
+        Some(moment(&value.measured_at)),
+        normal(value).map(|normal| format!("Normal: {normal}")),
+        with_item.then(|| value.item_title.clone()),
+        value.note.clone(),
+    ];
+    let lines: Vec<_> = lines.iter().flatten().map(|line| shortened(line)).collect();
+    lines.join("\n")
+}
+
+fn shortened(text: &str) -> String {
+    match text.char_indices().nth(LONGEST_LINE) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
     }
 }
 

@@ -1,33 +1,45 @@
-//! Where the values of a series are on its chart, which the template draws.
+//! Where everything is on the chart of a series, which the template draws.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::NaiveDateTime;
-
+use super::axis::{Scale, dates, label, minutes, percent};
 use crate::drawers::values::model::Value;
 
-pub const WIDTH: f64 = 600.0;
-pub const HEIGHT: f64 = 200.0;
-/// So that the points on the edges are drawn whole.
-const MARGIN: f64 = 6.0;
-
-#[derive(Clone, Copy)]
+/// `x` and `y` are percentages of the chart, from its top left corner.
 pub struct Point {
     pub x: f64,
     pub y: f64,
+    /// In minutes.
+    pub time: f64,
+    pub value: f64,
     /// The value is outside its limits.
     pub is_outside: bool,
+}
+
+/// The normal values.
+pub struct Band {
+    pub low: Option<f64>,
+    pub high: Option<f64>,
+    pub top: f64,
+    pub height: f64,
 }
 
 pub struct Chart {
     /// One for each value, in the same order.
     pub points: Vec<Point>,
-    /// Each with at least two points.
-    pub lines: Vec<Vec<Point>>,
+    /// Each has the indexes of at least two points.
+    pub lines: Vec<Vec<usize>>,
+    /// The place of each label of the vertical axis, and its text.
+    pub amounts: Vec<(f64, String)>,
+    /// The place of each label of the horizontal axis, its `text-anchor` and its text.
+    pub dates: Vec<(u8, &'static str, String)>,
+    /// Only if all values have the same limits.
+    pub band: Option<Band>,
     /// How many values are outside their limits.
     pub outside: usize,
     pub lowest: f64,
     pub highest: f64,
+    pub has_many_items: bool,
 }
 
 /// None without values.
@@ -35,70 +47,70 @@ pub fn chart(values: &[Value]) -> Option<Chart> {
     let numbers: Vec<_> = values.iter().map(|value| value.value).collect();
     let times: Vec<_> = values.iter().map(|one| minutes(&one.measured_at)).collect();
     let (lowest, highest) = ends(&numbers)?;
-    let across = places(&times)?.into_iter();
-    // The top of the chart is 0.
-    let down = places(&numbers)?.into_iter().map(|place| 1.0 - place);
-    let points = across.zip(down).zip(values).map(|((x, y), value)| Point {
-        x: within(WIDTH, x),
-        y: within(HEIGHT, y),
+    let (first, last) = ends(&times)?;
+    let scale = Scale::around(lowest, highest);
+    let items: BTreeSet<_> = values.iter().map(|value| &value.item_id).collect();
+    let points = values.iter().zip(times).map(|(value, time)| Point {
+        x: match last > first {
+            true => percent((time - first) / (last - first)),
+            false => 50.0,
+        },
+        y: scale.down(value.value),
+        time,
+        value: value.value,
         is_outside: value.outside().is_some(),
     });
     let points: Vec<_> = points.collect();
+    let amounts = scale.amounts().into_iter();
     Some(Chart {
-        lines: lines(values, &points),
+        lines: lines(values),
+        amounts: amounts.map(|one| (scale.down(one), label(one))).collect(),
+        dates: dates(first, last),
+        band: band(values, &scale),
         outside: points.iter().filter(|point| point.is_outside).count(),
         points,
         lowest,
         highest,
+        has_many_items: items.len() > 1,
     })
 }
 
 /// Items with one value each, such as a document for each year, are one history, with one line. Otherwise
 /// each item has its own line, because a line between two cars would show changes that never happened.
-fn lines(values: &[Value], points: &[Point]) -> Vec<Vec<Point>> {
+fn lines(values: &[Value]) -> Vec<Vec<usize>> {
     let mut by_item: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for (value, point) in values.iter().zip(points) {
-        by_item.entry(&value.item_id).or_default().push(*point);
+    for (index, value) in values.iter().enumerate() {
+        by_item.entry(&value.item_id).or_default().push(index);
     }
     let mut lines = match by_item.len() == values.len() {
-        true => vec![points.to_vec()],
+        true => vec![(0..values.len()).collect()],
         false => by_item.into_values().collect(),
     };
     lines.retain(|line| line.len() > 1);
     lines
 }
 
+fn band(values: &[Value], scale: &Scale) -> Option<Band> {
+    let Value { low, high, .. } = *values.first()?;
+    let is_same = values.iter().all(|one| (one.low, one.high) == (low, high));
+    // Without limits, or with equal ones, there is nothing to shade.
+    if !is_same || low == high {
+        return None;
+    }
+    let place = |limit| scale.down(limit).clamp(0.0, 100.0);
+    let (top, bottom) = (high.map_or(0.0, place), low.map_or(100.0, place));
+    Some(Band {
+        low,
+        high,
+        top,
+        height: percent((bottom - top) / 100.0),
+    })
+}
+
 fn ends(numbers: &[f64]) -> Option<(f64, f64)> {
     let least = numbers.iter().copied().reduce(f64::min)?;
     let greatest = numbers.iter().copied().reduce(f64::max)?;
     Some((least, greatest))
-}
-
-/// Where each number is from the least, 0, to the greatest, 1, or in the middle if all are the same.
-fn places(numbers: &[f64]) -> Option<Vec<f64>> {
-    let (least, greatest) = ends(numbers)?;
-    // In halves, because the difference of two very large numbers can be infinite.
-    let range = greatest / 2.0 - least / 2.0;
-    let place = |number: &f64| match range > 0.0 {
-        true => (number / 2.0 - least / 2.0) / range,
-        false => 0.5,
-    };
-    Some(numbers.iter().map(place).collect())
-}
-
-fn within(size: f64, place: f64) -> f64 {
-    let position = MARGIN + place * (size - 2.0 * MARGIN);
-    (position * 10.0).round() / 10.0
-}
-
-/// A day without a time counts from its start.
-fn minutes(measured_at: &str) -> f64 {
-    let whole = match measured_at.contains('T') {
-        true => measured_at.to_owned(),
-        false => format!("{measured_at}T00:00"),
-    };
-    let moment = NaiveDateTime::parse_from_str(&whole, "%Y-%m-%dT%H:%M");
-    moment.map_or(0.0, |moment| (moment.and_utc().timestamp() / 60) as f64)
 }
 
 #[cfg(test)]
@@ -159,5 +171,30 @@ mod tests {
             let outside = chart(&[value]).unwrap().outside;
             assert_eq!(outside, usize::from(expected.is_some()));
         }
+    }
+
+    #[test]
+    fn the_band_needs_the_same_limits_everywhere() {
+        let limited = |day, low, high| Value {
+            low,
+            high,
+            ..value("a", day)
+        };
+        // The axis is from 0.6 to 9.4.
+        for (low, high, expected) in [
+            (None, None, None),
+            (Some(5.0), Some(5.0), None),
+            (Some(5.0), None, Some((0.0, 50.0))),
+            (None, Some(5.0), Some((50.0, 50.0))),
+            (Some(-9.0), Some(99.0), Some((0.0, 100.0))),
+            (Some(50.0), Some(99.0), Some((0.0, 0.0))),
+        ] {
+            let values = [limited(9, low, high), limited(1, low, high)];
+            let band = chart(&values).unwrap().band;
+            let place = band.map(|band| (band.top, band.height));
+            assert_eq!(place, expected, "{low:?} {high:?}");
+        }
+        let mixed = [limited(1, Some(1.0), None), limited(2, Some(2.0), None)];
+        assert!(chart(&mixed).unwrap().band.is_none());
     }
 }

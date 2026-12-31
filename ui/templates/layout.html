@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="{{ crate::assets::url("app.css") }}">
     <script src="{{ crate::assets::url("htmx.min.js") }}" defer></script>
     <script src="{{ crate::assets::url("app.js") }}" defer></script>
+    {% block scripts %}{% endblock %}
   </head>
   <body class="min-h-dvh bg-canvas text-ink antialiased">
     {% block body %}{% endblock %}

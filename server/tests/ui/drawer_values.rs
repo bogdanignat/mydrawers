@@ -54,15 +54,31 @@ async fn the_chart_has_the_right_scale_for_any_values() {
     let first = km("2026-01-01", 100.0);
     save(&site, &drawer.id, &item.id, "Odometer", vec![first]).await;
     let page = site.page(&values_path, &site.member).await;
-    assert!(page.contains("<circle cx=\"300\" cy=\"100\""));
+    assert!(page.contains("<circle cx=\"50%\" cy=\"50%\""));
+    assert!(page.contains("text-anchor=\"middle\">1 Jan 2026</text>"));
+    let scripts = ["/static/chart-view.js?v=", "/static/chart.js?v="];
+    let scripts = scripts.map(|name| page.find(name));
+    assert!(scripts[0].is_some() && scripts[0] < scripts[1]);
     assert!(!page.contains("<polyline"));
 
     // The time between them is on the chart too.
     let more = vec![km("2026-01-02", 200.0), km("2026-01-04T00:00", 300.0)];
     save(&site, &drawer.id, &item.id, "Odometer", more).await;
     let page = site.page(&values_path, &site.member).await;
-    assert!(page.contains("points=\"594,6 202,100 6,194 \""), "{page}");
+    assert!(
+        page.contains("points=\"100,4.55 33.33,50 0,95.45 \""),
+        "{page}"
+    );
     assert!(page.contains("from 1 Jan 2026 to 4 Jan 2026, 00:00. Lowest 100, highest 300"));
+    for label in [
+        ">100<",
+        ">300<",
+        ">1 Jan 2026<",
+        ">2 Jan 2026<",
+        ">4 Jan 2026<",
+    ] {
+        assert!(page.contains(&format!("{label}/text>")), "{label}");
+    }
 
     let same = ["2026-01-01", "2026-01-02"].map(|day| NewValue {
         key: "tires".to_owned(),
@@ -72,7 +88,7 @@ async fn the_chart_has_the_right_scale_for_any_values() {
     let page = site
         .page(&format!("{values_path}?key=tires"), &site.member)
         .await;
-    assert!(page.contains("points=\"594,100 6,100 \""), "{page}");
+    assert!(page.contains("points=\"100,50 0,50 \""), "{page}");
     let largest = vec![NewValue {
         key: "tires".to_owned(),
         ..km("2026-01-03", 1e308)
@@ -81,7 +97,50 @@ async fn the_chart_has_the_right_scale_for_any_values() {
     let page = site
         .page(&format!("{values_path}?key=tires"), &site.member)
         .await;
-    assert!(page.contains("points=\"594,6 300,194 6,194 \""), "{page}");
+    assert!(
+        page.contains("points=\"100,4.55 50,95.45 0,95.45 \""),
+        "{page}"
+    );
+    assert!(page.contains("data-value=\"1e308\"") && page.contains(">-5e307</text>"));
+}
+
+#[tokio::test]
+async fn the_chart_tells_about_each_value() {
+    let site = Site::new().await;
+    let (drawer, car) = books(&site, Shared, "list").await;
+    let van = add(&site.family, &site.family.owner, &drawer.id, titled("Van")).await;
+    let path = format!("/drawers/{}/values", drawer.id);
+    let tires = |value, note: String| NewValue {
+        key: "tires".to_owned(),
+        unit: "bar".to_owned(),
+        low: Some(2.0),
+        note: Some(note),
+        ..km("2026-01-05T07:30", value)
+    };
+    let long = format!("Before the trip {}", "é".repeat(180));
+    save(&site, &drawer.id, &car.id, "Tires", vec![tires(1.5, long)]).await;
+    let page = site.page(&path, &site.member).await;
+    let shown = format!("Before the trip {}…", "é".repeat(64));
+    let about = format!("1.5 bar below\n5 Jan 2026, 07:30\nNormal: from 2\n{shown}");
+    assert!(page.contains(&format!("<title>{about}</title>")), "{page}");
+    // The normal values are above the chart.
+    assert!(page.contains("data-low=\"2\"") && page.contains(">Normal: from 2<"));
+    assert!(!page.contains("Shaded"));
+
+    // At the same time, but the name of the item is needed now, and one line joins them.
+    save(
+        &site,
+        &drawer.id,
+        &van.id,
+        "Tires",
+        vec![tires(2.0, "Cold".to_owned())],
+    )
+    .await;
+    let page = site.page(&path, &site.member).await;
+    assert!(page.contains("Normal: from 2\nVan\nCold</title>"), "{page}");
+    assert!(page.contains(">Shaded: normal values, from 2<"));
+    assert_eq!(page.matches("<polyline").count(), 1);
+    assert_eq!(page.matches("data-time=").count(), 2);
 }
 
 #[tokio::test]
@@ -231,6 +290,9 @@ async fn the_values_of_one_item_are_shown_alone() {
     let page = site.page(&odometer, &site.owner).await;
     assert_eq!(page.matches("<polyline").count(), 2);
     assert!(!page.contains("Show all items"));
+    assert_clean("all items", &page);
+    let about = "<title>500 km\n5 Jan 2026\n&#34;&#39;&#62;&#60;script&#62;";
+    assert!(page.contains(about), "{page}");
 
     let page = site
         .page(&format!("{odometer}&item={}", van.id), &site.owner)
@@ -292,7 +354,7 @@ async fn values_outside_their_limits_are_marked() {
             }
         }
         let page = site.page(&pages[0], &site.member).await;
-        assert_eq!(page.matches("<path class=\"text-danger\"").count(), outside);
+        assert_eq!(page.matches("<g class=\"text-danger\"").count(), outside);
         let told = page.contains(&format!("Outside their limits: {outside}."));
         assert_eq!(told, outside > 0);
     }

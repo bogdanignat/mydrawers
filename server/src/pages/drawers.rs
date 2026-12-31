@@ -2,6 +2,7 @@
 //! the trash and back, delete what is there and add files and comments; every other change is made from
 //! the AI apps.
 
+mod axis;
 mod chart;
 pub mod comments;
 mod delete;

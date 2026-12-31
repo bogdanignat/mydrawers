@@ -104,7 +104,7 @@ chat: "How many kilometers did I drive each month?"
   **Show all items** brings back the others.
 - On the chart, each item has its own line. If every item has only one value, such as one document for each year, a single
   line joins them all.
-- A value outside its limits is a red diamond on the chart, and the tables say `below` or `above`. The limits themselves
+- A value outside its limits is a red point on the chart, and the tables say `below` or `above`. The limits themselves
   are normal.
 - **Deleting a value is final**, also from the AI app: there is no trash for values. While an item is in the trash, its
   values are hidden, and they come back with it.

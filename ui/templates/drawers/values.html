@@ -3,6 +3,8 @@
 
 {% block title %}Values{% if let Some(item) = item %} of {{ item.content.title }}{% endif %} · {{ drawer.name }} · mydrawers{% endblock %}
 
+{% block scripts %}{% if chart.is_some() %}<script src="{{ crate::assets::url("chart-view.js") }}" defer></script><script src="{{ crate::assets::url("chart.js") }}" defer></script>{% endif %}{% endblock %}
+
 {% block width %}max-w-5xl{% endblock %}
 
 {% block content %}
@@ -21,24 +23,58 @@
   </form>
 </header>
 {% if let Some(chart) = chart %}
-<figure class="space-y-1 rounded-xl border border-line bg-surface p-4 text-sm text-muted">
-  <figcaption class="wrap-anywhere">{{ series.label }}, in {{ series.unit }}</figcaption>
-  <p class="wrap-anywhere tabular-nums">{{ crate::pages::drawers::values::number(chart.highest) }}</p>
-  <svg class="h-auto w-full overflow-visible border-y border-line text-accent" viewBox="0 0 {{ crate::pages::drawers::chart::WIDTH }} {{ crate::pages::drawers::chart::HEIGHT }}" fill="none" role="img" aria-label="Line chart from {{ crate::pages::drawers::values::moment(latest.values[latest.values.len() - 1].measured_at) }} to {{ crate::pages::drawers::values::moment(latest.values[0].measured_at) }}. Lowest {{ crate::pages::drawers::values::number(chart.lowest) }}, highest {{ crate::pages::drawers::values::number(chart.highest) }}, last {{ crate::pages::drawers::values::number(latest.values[0].value) }} {{ series.unit }}.{% if chart.outside > 0 %} Outside their limits: {{ chart.outside }}.{% endif %} All values are in the table below.">
-    {% for line in chart.lines %}<polyline points="{% for point in line %}{{ point.x }},{{ point.y }} {% endfor %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>{% endfor %}
-    {% for point in chart.points %}
-    {% if point.is_outside %}
-    <path class="text-danger" d="M{{ point.x }} {{ point.y }}m0-6 6 6-6 6-6-6z" fill="currentColor"/>
-    {% else %}
-    <circle cx="{{ point.x }}" cy="{{ point.y }}" r="3" fill="currentColor"/>
-    {% endif %}
-    {% endfor %}
-  </svg>
-  <p class="wrap-anywhere tabular-nums">{{ crate::pages::drawers::values::number(chart.lowest) }}</p>
-  <p class="flex flex-wrap justify-between gap-x-4">
-    <span>{{ crate::pages::drawers::values::moment(latest.values[latest.values.len() - 1].measured_at) }}</span>
-    {% if latest.values.len() > 1 %}<span>{{ crate::pages::drawers::values::moment(latest.values[0].measured_at) }}</span>{% endif %}
-  </p>
+<figure class="space-y-3 rounded-xl border border-line bg-surface p-4 text-sm text-muted" data-chart>
+  <figcaption class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+    <span class="min-w-0 wrap-anywhere">
+      {{ series.label }}, in {{ series.unit }}
+      {% if let Some(band) = chart.band %}{% if let Some(normal) = crate::pages::drawers::values::normal(latest.values[0]) %}<span class="block text-xs">{% if band.height > 0.0 %}Shaded: normal values, {{ normal }}{% else %}Normal: {{ normal }}{% endif %}</span>{% endif %}{% endif %}
+    </span>
+    {# `chart.js` shows the buttons, which need it. #}
+    <span class="ms-auto flex gap-1" data-zoom hidden>
+      {% for (action, name, text) in [("out", "Zoom out", "−"), ("in", "Zoom in", "+"), ("reset", "Reset zoom", "Reset")] %}
+      <button class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 font-medium hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-40 lg:min-h-9 lg:min-w-9" type="button" value="{{ action }}" aria-label="{{ name }}">{{ text }}</button>
+      {% endfor %}
+    </span>
+  </figcaption>
+  {# The labels of the axes are drawn over this padding. Places are percentages, so that texts and points have
+     the same size on any screen. #}
+  <div class="ps-14 pe-2 pb-6">
+    <svg class="h-56 w-full overflow-visible select-none data-zoomable:touch-pan-y data-zoomed:cursor-grab data-zoomed:active:cursor-grabbing" fill="none" role="img" aria-label="Line chart from {{ crate::pages::drawers::values::moment(latest.values[latest.values.len() - 1].measured_at) }} to {{ crate::pages::drawers::values::moment(latest.values[0].measured_at) }}. Lowest {{ crate::pages::drawers::values::number(chart.lowest) }}, highest {{ crate::pages::drawers::values::number(chart.highest) }}, last {{ crate::pages::drawers::values::number(latest.values[0].value) }} {{ series.unit }}.{% if chart.outside > 0 %} Outside their limits: {{ chart.outside }}.{% endif %} All values are in the table below.">
+      {% if let Some(band) = chart.band %}
+      <rect class="fill-accent/10" width="100%" y="{{ band.top }}%" height="{{ band.height }}%"{% if let Some(low) = band.low %} data-low="{{ crate::pages::drawers::values::number(low) }}"{% endif %}{% if let Some(high) = band.high %} data-high="{{ crate::pages::drawers::values::number(high) }}"{% endif %} data-band/>
+      {% endif %}
+      <g class="stroke-line" data-grid>
+        {% for (y, _) in chart.amounts %}<line x2="100%" y1="{{ y }}%" y2="{{ y }}%"/>{% endfor %}
+      </g>
+      <g class="fill-muted text-xs tabular-nums" text-anchor="end" data-amounts>
+        {% for (y, text) in chart.amounts %}<text x="-10" y="{{ y }}%" dy="0.32em">{{ text }}</text>{% endfor %}
+      </g>
+      <g class="fill-muted text-xs tabular-nums" data-dates>
+        {% for (x, anchor, text) in chart.dates %}<text x="{{ x }}%" y="100%" dy="20" text-anchor="{{ anchor }}">{{ text }}</text>{% endfor %}
+      </g>
+      {# Lines cannot have percentages, so they are stretched. What is outside is cut off. #}
+      <svg class="text-accent" width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+        {% for line in chart.lines %}<polyline points="{% for index in line %}{{ chart.points[*index].x }},{{ chart.points[*index].y }} {% endfor %}" data-line="{% for index in line %}{{ index }} {% endfor %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>{% endfor %}
+      </svg>
+      {# A click also focuses a point, and some browsers would then draw their own outline. #}
+      <g class="stroke-surface text-accent *:not-focus-visible:outline-none *:data-active:stroke-current" fill="currentColor" stroke-width="1.5">
+        {% for point in chart.points %}
+        <g{% if point.is_outside %} class="text-danger"{% endif %} data-time="{{ point.time }}" data-value="{{ crate::pages::drawers::values::number(point.value) }}">
+          <title>{{ crate::pages::drawers::values::about(latest.values[loop.index0], chart.has_many_items) }}</title>
+          <circle cx="{{ point.x }}%" cy="{{ point.y }}%" r="12" fill="transparent" stroke="none"/>
+          <circle cx="{{ point.x }}%" cy="{{ point.y }}%" r="{% if point.is_outside %}4{% else %}3.5{% endif %}"/>
+        </g>
+        {% endfor %}
+      </g>
+      <g class="pointer-events-none" aria-hidden="true" data-tooltip hidden>
+        <line class="stroke-control" y2="100%" stroke-dasharray="3 3"/>
+        <g>
+          <rect class="fill-surface stroke-line" rx="6"/>
+          <text class="fill-ink text-xs tabular-nums" y="3"/>
+        </g>
+      </g>
+    </svg>
+  </div>
 </figure>
 {% endif %}
 {% if latest.has_more %}<p class="text-sm text-muted">Only the newest {{ latest.values.len() }} values are shown. Ask your AI app for the others.</p>{% endif %}
