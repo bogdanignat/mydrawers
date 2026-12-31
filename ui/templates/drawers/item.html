@@ -73,6 +73,7 @@
         {% if file.image_type.is_some() %}<img class="max-h-96 max-w-full rounded-md" src="/files/{{ file.id }}/image" alt="{{ file.name }}" loading="lazy">{% endif %}
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
           <p class="min-w-0 flex-1 wrap-anywhere">{{ file.name }} <span class="text-sm whitespace-nowrap text-muted">{{ crate::pages::drawers::files::size(file.size_bytes) }}</span></p>
+          {% if crate::pages::drawers::files::is_pdf_name(file.name) %}<a class="inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-hover lg:min-h-9" href="/files/{{ file.id }}/pdf" target="_blank" rel="noopener" aria-label="View {{ file.name }} in a new tab">View</a>{% endif %}
           {{ ui::link(format!("/files/{}", file.id), "Download") }}
         </div>
         {{ ui::confirm(format!("/drawers/{}/items/{}/files/{}/delete", self.item.drawer_id, self.item.id, file.id), "Delete file", "It cannot be brought back.", "Delete this file forever") }}
