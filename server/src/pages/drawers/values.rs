@@ -8,9 +8,9 @@ use axum::{
 use serde::Deserialize;
 
 use super::{
-    Segments, Shell, WebActor, address,
-    chart::{self, Chart},
-    day, render,
+    Segments, Shell, WebActor, address, day,
+    figure::{self, Figure},
+    render,
 };
 use crate::{
     AppState,
@@ -19,7 +19,7 @@ use crate::{
         service,
         values::{
             self,
-            model::{LatestValues, NewestValue, Series, Value},
+            model::{NewestValue, Series, Value},
         },
     },
     error::AppError,
@@ -39,8 +39,8 @@ struct ValuesPage {
     series: Option<Series>,
     /// Only its values are shown.
     item: Option<Item>,
-    latest: LatestValues,
-    chart: Option<Chart>,
+    /// None if there are no values to show.
+    figure: Option<Figure>,
 }
 
 #[derive(Deserialize)]
@@ -64,14 +64,16 @@ pub async fn show(
     let choices = choices.map(|one| (one.key.clone(), name(one, of_all_items)));
     let mut shell = Shell::open(&state, &actor.user, &address(&id)).await?;
     shell.custom_drawer = Some((address(&id), drawer.name.clone()));
+    let series = found.shown;
+    let figure = series.as_ref();
+    let figure = figure.and_then(|series| figure::of_series(series, found.latest));
     render(&ValuesPage {
         shell,
         drawer,
         choices: choices.collect(),
-        series: found.shown,
+        series,
         item: found.item,
-        chart: chart::chart(&found.latest.values),
-        latest: found.latest,
+        figure,
     })
 }
 
@@ -121,7 +123,8 @@ pub fn about(value: &Value, with_item: &bool) -> String {
     let side = value.outside().map(|side| format!(" {side}"));
     let amount = format!("{} {}", number(&value.value), value.unit);
     let lines = [
-        Some(amount + &side.unwrap_or_default()),
+        // The unit of a field can be missing.
+        Some(amount.trim_end().to_owned() + &side.unwrap_or_default()),
         Some(moment(&value.measured_at)),
         normal(value).map(|normal| format!("Normal: {normal}")),
         with_item.then(|| value.item_title.clone()),

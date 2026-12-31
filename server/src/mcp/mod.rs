@@ -1,6 +1,7 @@
 //! The modules as an MCP server, over HTTP and over stdio.
 
 mod caller;
+mod chart_view;
 mod events;
 pub mod http;
 mod instructions;

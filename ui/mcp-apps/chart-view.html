@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Charts</title>
+{# Askama parses the included files too: they cannot contain "{{", "{%" or the start of a comment. #}
+<style>
+{% include "chart-view.css" %}
+</style>
+</head>
+<body>
+<main>
+  <p id="message" role="status">Loading the charts…</p>
+  <header id="drawer" hidden>
+    <h1 id="title"></h1>
+    <p id="open"></p>
+  </header>
+  <div id="charts"></div>
+</main>
+<script>
+"use strict";
+{% include "protocol.js" %}
+{% include "../static/chart-view.js" %}
+{% include "../static/chart.js" %}
+{% include "chart-view.js" %}
+</script>
+</body>
+</html>

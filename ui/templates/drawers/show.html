@@ -21,6 +21,8 @@
 
 {% block title %}{{ drawer.name }} · mydrawers{% endblock %}
 
+{% block scripts %}{% if !figures.is_empty() %}<script src="{{ crate::assets::url("chart-view.js") }}" defer></script><script src="{{ crate::assets::url("chart.js") }}" defer></script>{% endif %}{% endblock %}
+
 {% block width %}{% if drawer.view_spec.layout == crate::drawers::view_spec::Layout::Table %}max-w-5xl{% else %}max-w-3xl{% endif %}{% endblock %}
 
 {% block content %}
@@ -46,6 +48,11 @@
   </form>
   {% endif %}
 </header>
+{% if !figures.is_empty() %}
+<div class="space-y-4">
+  {% for figure in figures %}{% include "drawers/chart_figure.html" %}{% endfor %}
+</div>
+{% endif %}
 {% if error.is_some() %}
 {{ ui::failure(error) }}
 {% else if !items.is_empty() %}

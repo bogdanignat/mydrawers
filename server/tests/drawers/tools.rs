@@ -22,10 +22,11 @@ use crate::{
     },
     drawer, fields,
     files::Shelf,
-    state, titled,
+    new_drawer, spec, state, titled,
 };
 
-const READ_TOOLS: [&str; 9] = [
+const READ_TOOLS: [&str; 10] = [
+    "drawer_charts_read",
     "drawer_comments_list",
     "drawer_items_list",
     "drawer_items_read",
@@ -116,19 +117,30 @@ async fn every_tool_says_what_it_does() {
 async fn a_view_spec_has_all_that_its_schema_requires() {
     let family = Family::new().await;
     let client = Client::new(&family.app, &family.owner, "drawers:read").await;
-    let id = drawer(&family, &family.owner, Private).await.id;
-    let read = client.ok("drawers_read", json!({ "drawer_id": id })).await;
-
     let response = client.request("tools/list", json!({})).await;
     let mut tools = response["result"]["tools"].as_array().unwrap().iter();
     let tool = tools.find(|tool| tool["name"] == "drawers_read").unwrap();
     let schema = &tool["outputSchema"]["properties"]["view_spec"];
     // A client refuses the whole answer if one of them is missing.
-    for key in schema["required"].as_array().unwrap() {
-        assert!(
-            read["view_spec"].get(key.as_str().unwrap()).is_some(),
-            "{key}"
-        );
+    let has_all = |value: &Value, schema: &Value| {
+        for key in schema["required"].as_array().unwrap() {
+            assert!(value.get(key.as_str().unwrap()).is_some(), "{key}");
+        }
+    };
+    let mut with_charts = books();
+    with_charts["charts"] = json!([{ "series": "km" }, { "field": "pages", "by": "due_on" }]);
+    for (view_spec, count) in [(books(), 0), (with_charts, 2)] {
+        let drawer = new_drawer(&family, &family.owner, Private, spec(view_spec)).await;
+        let arguments = json!({ "drawer_id": drawer.id });
+        let read = client.ok("drawers_read", arguments).await;
+        has_all(&read["view_spec"], schema);
+        let charts = read["view_spec"]["charts"].as_array().unwrap();
+        assert_eq!(charts.len(), count);
+        let chart_schema = &schema["properties"]["charts"]["items"];
+        assert_eq!(chart_schema["required"].as_array().unwrap().len(), 5);
+        for chart in charts {
+            has_all(chart, chart_schema);
+        }
     }
 }
 

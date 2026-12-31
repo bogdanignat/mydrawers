@@ -1,5 +1,6 @@
 //! The tools of the drawers module.
 
+mod charts;
 mod comments;
 #[expect(
     clippy::module_inception,
@@ -42,6 +43,7 @@ pub fn tools() -> ToolRouter<Server> {
         + Server::drawer_trash_tools()
         + Server::drawer_value_find_tools()
         + Server::drawer_value_change_tools()
+        + Server::drawer_chart_tools()
 }
 
 #[derive(Deserialize, JsonSchema)]

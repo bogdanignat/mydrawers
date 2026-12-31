@@ -1,5 +1,6 @@
 use mydrawers::drawers::{
     accent::Accent,
+    chart_spec::ChartKind,
     items,
     model::{DrawerUpdate, ViewSpec, Visibility::Private},
     service,
@@ -32,6 +33,10 @@ fn choices(choices: Value) -> Value {
     with_field(json!({ "key": "x", "label": "x", "kind": "choice", "choices": choices }))
 }
 
+fn charts(charts: Value) -> Value {
+    with("charts", charts)
+}
+
 #[test]
 fn unknown_names_are_not_read() {
     for bad in [
@@ -42,12 +47,21 @@ fn unknown_names_are_not_read() {
         with_field(json!({ "key": "x", "label": "x", "kind": "url" })),
         with_field(json!({ "key": "x", "label": "x", "kind": "text", "style": "x" })),
         with_field(json!({ "key": "x", "label": "x" })),
+        charts(json!([{ "series": "x", "kind": "pie" }])),
+        charts(json!([{ "series": "x", "color": "red" }])),
     ] {
         assert!(from_value::<ViewSpec>(bad.clone()).is_err(), "{bad}");
     }
     let smallest = spec(json!({ "layout": "gallery" }));
     assert_eq!(smallest.layout, Layout::Gallery);
     assert_eq!(smallest.accent, Accent::Slate);
+}
+
+#[test]
+fn a_spec_saved_before_the_charts_has_none() {
+    let old = ViewSpec::try_from(books().to_string()).unwrap();
+    assert!(old.charts.is_empty());
+    assert_eq!(json!(old)["charts"], json!([]));
 }
 
 #[test]
@@ -102,6 +116,27 @@ async fn invalid_specs_are_refused() {
             (0..11).map(|one| one.to_string()).collect::<Vec<_>>()
         )),
         with_field(json!({ "key": "x", "label": "x", "kind": "text", "choices": ["a"] })),
+        charts(json!([{ "series": "a" }, { "series": "b" }, { "series": "c" }, { "series": "d" }])),
+        charts(json!([{}])),
+        charts(json!([{ "series": "a", "field": "pages", "by": "due_on" }])),
+        charts(json!([{ "series": "" }])),
+        charts(json!([{ "series": "Km" }])),
+        charts(json!([{ "series": "a".repeat(31) }])),
+        charts(json!([{ "series": "a", "by": "due_on" }])),
+        charts(json!([{ "series": "a", "unit": "km" }])),
+        charts(json!([{ "field": "missing", "by": "due_on" }])),
+        charts(json!([{ "field": "author", "by": "due_on" }])),
+        charts(json!([{ "field": "pages" }])),
+        charts(json!([{ "field": "pages", "by": "missing" }])),
+        charts(json!([{ "field": "pages", "by": "author" }])),
+        charts(json!([{ "field": "pages", "by": "due_on", "unit": " " }])),
+        charts(json!([{ "field": "pages", "by": "due_on", "unit": "x".repeat(21) }])),
+        charts(json!([{ "field": "pages", "by": "due_on", "unit": "a\tb" }])),
+        charts(json!([{ "series": "a" }, { "series": "a", "kind": "bar" }])),
+        charts(json!([
+            { "field": "pages", "by": "bought" },
+            { "field": "pages", "by": "bought", "kind": "bar", "unit": "p" },
+        ])),
     ] {
         let created = service::create(db, owner, "Books", Private, spec(bad.clone())).await;
         assert_eq!(outcome(created), "invalid", "{bad}");
@@ -120,6 +155,31 @@ async fn invalid_specs_are_refused() {
         let created = service::create(db, owner, "Books", Private, spec(good.clone())).await;
         assert_eq!(created.unwrap().view_spec, spec(good));
     }
+}
+
+#[tokio::test]
+async fn charts_show_series_and_number_fields() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    let new = spec(charts(json!([
+        { "series": "km" },
+        { "field": "pages", "by": "due_on", "kind": "bar" },
+        { "field": "pages", "by": "bought", "unit": " pages " },
+    ])));
+    assert_eq!(new.charts[0].kind, ChartKind::Line);
+    let created = service::create(db, owner, "Books", Private, new).await;
+    let id = created.unwrap().id;
+    let read = service::read(db, owner, &id).await.unwrap();
+    let expected = json!([
+        { "series": "km", "field": null, "by": null, "kind": "line", "unit": null },
+        { "series": null, "field": "pages", "by": "due_on", "kind": "bar", "unit": null },
+        { "series": null, "field": "pages", "by": "bought", "kind": "line", "unit": "pages" },
+    ]);
+    assert_eq!(json!(read.view_spec.charts), expected);
+
+    let bars = spec(charts(json!([{ "series": "km", "kind": "bar" }])));
+    let created = service::create(db, owner, "Books", Private, bars.clone()).await;
+    assert_eq!(created.unwrap().view_spec, bars);
 }
 
 #[tokio::test]

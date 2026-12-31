@@ -92,7 +92,11 @@ impl Server {
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         let capabilities = ServerCapabilities::builder().enable_tools();
-        let mut capabilities = match self.modules.contains(&Module::Notes) {
+        // Both have a page that shows them in the chat.
+        let has_pages = [Module::Notes, Module::Drawers]
+            .iter()
+            .any(|module| self.modules.contains(module));
+        let mut capabilities = match has_pages {
             true => capabilities
                 .enable_resources()
                 .enable_extensions_with(note_view::extension())

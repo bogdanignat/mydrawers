@@ -9,7 +9,11 @@ use axum::{
 use serde::Deserialize;
 use url::form_urlencoded::Serializer;
 
-use super::{Segments, Shell, WebActor, address, render, value};
+use super::{
+    Segments, Shell, WebActor, address,
+    figure::{self, Figure},
+    render, value,
+};
 use crate::{
     AppState,
     drawers::{
@@ -36,6 +40,8 @@ struct DrawerPage {
     drawer: Drawer,
     /// Only the items with these words are shown.
     query: String,
+    /// Only on the first page, and not in a search.
+    figures: Vec<Figure>,
     items: Vec<Item>,
     /// Of each item, by its id.
     files: HashMap<String, Vec<DrawerFile>>,
@@ -168,6 +174,10 @@ pub async fn show(
     let ids: Vec<_> = items.iter().map(|item| &*item.id).collect();
     let files = files::list_for_items(&state.db, &actor, &ids).await?;
     let has_values = values::has_any(&state.db, &actor, &id).await?;
+    let figures = match filter.query.is_empty() && page == 1 {
+        true => figure::of_drawer(&state.db, &actor, &drawer).await?,
+        false => Vec::new(),
+    };
     let mut shell = Shell::open(&state, &actor.user, &address(&id)).await?;
     shell.custom_drawer = Some((address(&id), drawer.name.clone()));
     let html = render(&DrawerPage {
@@ -175,6 +185,7 @@ pub async fn show(
         can_trash: access::check(&actor, &drawer, Operation::Trash).is_ok(),
         drawer,
         query: filter.query,
+        figures,
         items,
         files,
         has_storage: state.storage.is_some(),
