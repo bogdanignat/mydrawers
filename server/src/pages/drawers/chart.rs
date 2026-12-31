@@ -1,9 +1,10 @@
 //! Where everything is on the chart of a series, which the template draws.
 
-use std::collections::BTreeMap;
-
-use super::axis::{Scale, dates, label, minutes, percent};
-use crate::drawers::values::model::Value;
+use super::{
+    axis::{Scale, dates, label, minutes, percent},
+    lines::{self, LegendItem},
+};
+use crate::drawers::{chart_spec::ChartKind, values::model::Value};
 
 /// `x` and `y` are percentages of the chart, from its top left corner.
 pub struct Point {
@@ -18,11 +19,6 @@ pub struct Point {
     pub color: Option<u8>,
 }
 
-pub struct LegendItem {
-    pub label: String,
-    pub color: u8,
-}
-
 /// The normal values.
 pub struct Band {
     pub low: Option<f64>,
@@ -34,8 +30,10 @@ pub struct Band {
 pub struct Chart {
     /// One for each value, in the same order.
     pub points: Vec<Point>,
-    /// The color of each, and the indexes of at least two points.
+    /// The color of each, and the indexes of at least two points. Bars have none.
     pub lines: Vec<(Option<u8>, Vec<usize>)>,
+    /// The place of zero, from which the bars go up or down. Only for bars.
+    pub baseline: Option<f64>,
     /// Empty if the items have no colors.
     pub legend: Vec<LegendItem>,
     /// The place of each label of the vertical axis, and its text.
@@ -52,19 +50,18 @@ pub struct Chart {
 }
 
 /// None without values.
-pub fn chart(values: &[Value]) -> Option<Chart> {
+pub fn chart(values: &[Value], kind: ChartKind) -> Option<Chart> {
     let numbers: Vec<_> = values.iter().map(|value| value.value).collect();
     let times: Vec<_> = values.iter().map(|one| minutes(&one.measured_at)).collect();
     let (lowest, highest) = ends(&numbers)?;
     let (first, last) = ends(&times)?;
-    let scale = Scale::around(lowest, highest);
-    let items = values.iter().map(|one| (&one.item_id, &one.item_title));
-    let items: BTreeMap<_, _> = items.collect();
-    // Not if one line joins all items, or if they are more than the `--color-chart-*` in `app.css`.
-    let has_colors = items.len() < values.len() && (2..=6).contains(&items.len());
-    // Filtered before they are numbered, because a series can have more items than a `u8` can count.
-    let colors = items.keys().filter(|_| has_colors).zip(1..);
-    let colors: BTreeMap<_, u8> = colors.collect();
+    let (scale, lines) = match kind {
+        ChartKind::Line => (Scale::around(lowest, highest), lines::of(values)),
+        // Without zero, the lengths of the bars would not be in proportion to their values.
+        ChartKind::Bar => (Scale::around(lowest.min(0.0), highest.max(0.0)), Vec::new()),
+    };
+    let legend = lines::legend(values);
+    let color_of = |id: &str| legend.iter().find(|one| one.item_id == id);
     let points = values.iter().zip(times).map(|(value, time)| Point {
         x: match last > first {
             true => percent((time - first) / (last - first)),
@@ -74,18 +71,15 @@ pub fn chart(values: &[Value]) -> Option<Chart> {
         time,
         value: value.value,
         is_outside: value.outside().is_some(),
-        color: colors.get(&&value.item_id).copied(),
+        color: color_of(&value.item_id).map(|one| one.color),
     });
     let points: Vec<_> = points.collect();
-    let lines = lines(values).into_iter();
-    let legend = colors.iter().map(|(id, color)| LegendItem {
-        label: items[*id].clone(),
-        color: *color,
-    });
+    let lines = lines.into_iter();
     let amounts = scale.amounts().into_iter();
     Some(Chart {
         lines: lines.map(|line| (points[line[0]].color, line)).collect(),
-        legend: legend.collect(),
+        baseline: (kind == ChartKind::Bar).then(|| scale.down(0.0)),
+        legend,
         amounts: amounts.map(|one| (scale.down(one), label(one))).collect(),
         dates: dates(first, last),
         band: band(values, &scale),
@@ -93,23 +87,8 @@ pub fn chart(values: &[Value]) -> Option<Chart> {
         points,
         lowest,
         highest,
-        has_many_items: items.len() > 1,
+        has_many_items: values.iter().any(|one| one.item_id != values[0].item_id),
     })
-}
-
-/// Items with one value each, such as a document for each year, are one history, with one line. Otherwise
-/// each item has its own line, because a line between two cars would show changes that never happened.
-fn lines(values: &[Value]) -> Vec<Vec<usize>> {
-    let mut by_item: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for (index, value) in values.iter().enumerate() {
-        by_item.entry(&value.item_id).or_default().push(index);
-    }
-    let mut lines = match by_item.len() == values.len() {
-        true => vec![(0..values.len()).collect()],
-        false => by_item.into_values().collect(),
-    };
-    lines.retain(|line| line.len() > 1);
-    lines
 }
 
 fn band(values: &[Value], scale: &Scale) -> Option<Band> {
@@ -136,10 +115,10 @@ fn ends(numbers: &[f64]) -> Option<(f64, f64)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn value(item: &str, day: u32) -> Value {
+    pub fn value(item: &str, day: u32) -> Value {
         Value {
             id: String::new(),
             item_id: item.to_owned(),
@@ -156,40 +135,29 @@ mod tests {
     }
 
     #[test]
-    fn a_line_never_joins_items_that_have_their_own_history() {
-        // The items of the values, each a day after the other, the color and the size of each line, and how many
-        // colors the legend has.
-        for (items, expected, colors) in [
-            ("a", &[][..], 0),
-            ("abc", &[(None, 3)], 0),
-            ("aaa", &[(None, 3)], 0),
-            ("babab", &[(Some(1), 2), (Some(2), 3)], 2),
-            ("bab", &[(Some(2), 2)], 2),
-            ("abcdeff", &[(Some(6), 2)], 6),
-            ("abcdefgg", &[(None, 2)], 0),
+    fn bars_start_from_zero() {
+        for (numbers, baseline) in [
+            ([100.0, 200.0], 95.45),
+            ([-200.0, -100.0], 4.55),
+            ([-50.0, 100.0], 65.15),
+            ([0.0, 0.0], 50.0),
+            ([f64::MIN, f64::MAX], 50.0),
         ] {
-            let values = items.chars().zip(1..);
-            let values: Vec<_> = values
-                .map(|(id, day)| value(&id.to_string(), day))
-                .collect();
-            let chart = chart(&values).unwrap();
-            let lines = chart.lines.iter().map(|(color, line)| (*color, line.len()));
-            assert_eq!(lines.collect::<Vec<_>>(), expected, "{items}");
-            assert_eq!(chart.legend.len(), colors, "{items}");
-            let is_colored = |point: &Point| point.color.is_some() == (colors > 0);
-            assert!(chart.points.iter().all(is_colored), "{items}");
-            assert_eq!(chart.points.len(), items.len(), "{items}");
+            let values = numbers.map(|number| Value {
+                value: number,
+                ..value("a", 1)
+            });
+            let bars = chart(&values, ChartKind::Bar).unwrap();
+            assert_eq!(bars.baseline, Some(baseline), "{numbers:?}");
+            assert!(bars.lines.is_empty());
+            for (point, number) in bars.points.iter().zip(numbers) {
+                assert!((0.0..=100.0).contains(&point.y), "{numbers:?}");
+                assert_eq!(point.y < baseline, number > 0.0, "{numbers:?}");
+                assert_eq!(point.y > baseline, number < 0.0, "{numbers:?}");
+            }
+            let line = chart(&values, ChartKind::Line).unwrap();
+            assert!(line.baseline.is_none() && line.lines.len() == 1);
         }
-    }
-
-    #[test]
-    fn many_items_have_no_colors() {
-        let values: Vec<_> = (0..260).map(|id| value(&id.to_string(), 1)).collect();
-        let chart = chart(&values).unwrap();
-        assert_eq!(chart.points.len(), 260);
-        assert!(chart.points.iter().all(|point| point.color.is_none()));
-        assert!(chart.lines.iter().all(|(color, _)| color.is_none()));
-        assert!(chart.legend.is_empty());
     }
 
     #[test]
@@ -206,7 +174,7 @@ mod tests {
                 ..value("a", 5)
             };
             assert_eq!(value.outside(), expected, "{low:?} {high:?}");
-            let outside = chart(&[value]).unwrap().outside;
+            let outside = chart(&[value], ChartKind::Line).unwrap().outside;
             assert_eq!(outside, usize::from(expected.is_some()));
         }
     }
@@ -228,11 +196,11 @@ mod tests {
             (Some(50.0), Some(99.0), Some((0.0, 0.0))),
         ] {
             let values = [limited(9, low, high), limited(1, low, high)];
-            let band = chart(&values).unwrap().band;
+            let band = chart(&values, ChartKind::Line).unwrap().band;
             let place = band.map(|band| (band.top, band.height));
             assert_eq!(place, expected, "{low:?} {high:?}");
         }
         let mixed = [limited(1, Some(1.0), None), limited(2, Some(2.0), None)];
-        assert!(chart(&mixed).unwrap().band.is_none());
+        assert!(chart(&mixed, ChartKind::Line).unwrap().band.is_none());
     }
 }

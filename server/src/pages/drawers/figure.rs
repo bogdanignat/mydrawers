@@ -7,7 +7,9 @@ use super::{
     values::series_address,
 };
 use crate::drawers::{
-    Result, charts,
+    Result,
+    chart_spec::ChartKind,
+    charts,
     model::{Actor, Drawer},
     values::model::{LatestValues, Series, Value},
 };
@@ -32,7 +34,7 @@ pub fn of_series(series: &Series, latest: LatestValues) -> Option<Figure> {
     Some(Figure {
         label: series.label.clone(),
         unit: series.unit.clone(),
-        chart: chart::chart(&latest.values)?,
+        chart: chart::chart(&latest.values, ChartKind::Line)?,
         values: latest.values,
         has_more: latest.has_more,
         has_table: true,
@@ -48,7 +50,7 @@ pub async fn of_drawer(db: &SqlitePool, actor: &Actor, drawer: &Drawer) -> Resul
     let charts = charts::for_drawer(db, actor, &drawer.id).await?.into_iter();
     let figures = charts.filter_map(|one| {
         Some(Figure {
-            chart: chart::chart(&one.values)?,
+            chart: chart::chart(&one.values, one.kind)?,
             label: one.label,
             unit: one.unit,
             values: one.values,

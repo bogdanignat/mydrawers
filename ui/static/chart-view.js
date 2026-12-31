@@ -65,10 +65,15 @@ window.mydrawersChartView = (() => {
     for (const point of points) point.x = ((point.time - start) / span) * 100;
     const visible = points.filter(isVisible);
     // Between two distant points there is only their line.
-    const scale = scaleAround((visible.length ? visible : points).map((point) => point.value));
+    const values = (visible.length ? visible : points).map((point) => point.value);
+    const baseline = svg.querySelector("[data-baseline]");
+    const scale = scaleAround(baseline ? values.concat(0) : values);
+    const zero = `${scale.down(0)}%`;
+    if (baseline) change(baseline, { y1: zero, y2: zero });
     for (const point of points) {
       point.y = scale.down(point.value);
       for (const circle of point.circles) change(circle, { cx: `${point.x}%`, cy: `${point.y}%` });
+      if (point.bar) change(point.bar, { x1: `${point.x}%`, x2: `${point.x}%`, y1: zero, y2: `${point.y}%` });
       point.element.toggleAttribute("hidden", !isVisible(point));
       point.element.setAttribute("tabindex", point === visible[0] ? 0 : -1);
     }

@@ -14,10 +14,10 @@ function readPoint(element) {
   const about = title.textContent.split("\n");
   title.remove();
   change(element, { role: "img", "aria-label": about.join(", "), tabindex: -1 });
-  const circles = element.querySelectorAll("circle");
+  const [circles, bar] = [element.querySelectorAll("circle"), element.querySelector("[data-bar]")];
   const [x, y] = ["cx", "cy"].map((name) => parseFloat(circles[0].getAttribute(name)));
   const { time, value } = element.dataset;
-  return { element, circles, about, x, y, time: Number(time), value: Number(value) };
+  return { element, circles, bar, about, x, y, time: Number(time), value: Number(value) };
 }
 
 /** Shows what is known about a point, or nothing without one. */
@@ -135,14 +135,17 @@ function addDrag(svg, zoom, canPan) {
 }
 
 function addPointing(svg, points, tooltip) {
+  const isBar = svg.dataset.kind === "bar";
   let last = null;
+
   function nearest({ clientX, clientY }) {
     const chart = svg.getBoundingClientRect();
     let [found, least] = [null, REACH];
     for (const point of points.filter(isVisible)) {
-      const x = chart.left + (chart.width * point.x) / 100;
-      const y = chart.top + (chart.height * point.y) / 100;
-      const distance = Math.hypot(x - clientX, y - clientY);
+      const x = Math.abs(chart.left + (chart.width * point.x) / 100 - clientX);
+      const y = Math.abs(chart.top + (chart.height * point.y) / 100 - clientY);
+      // A bar is found at any height. Only those of the same time are told apart by their ends.
+      const distance = isBar ? x + y / 1e6 : Math.hypot(x, y);
       if (distance < least) [found, least] = [point, distance];
     }
     return found;

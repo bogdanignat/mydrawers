@@ -10,6 +10,7 @@ mod figure;
 pub mod files;
 mod history;
 mod item;
+mod lines;
 mod show;
 pub mod trash;
 mod values;

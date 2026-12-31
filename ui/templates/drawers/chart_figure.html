@@ -15,13 +15,14 @@
   {# The labels of the axes are drawn over this padding. Places are percentages, so that texts and points have
      the same size on any screen. #}
   <div class="ps-14 pe-2 pb-6">
-    <svg class="h-56 w-full overflow-visible select-none data-zoomable:touch-pan-y data-zoomed:cursor-grab data-zoomed:active:cursor-grabbing" fill="none" role="img" aria-label="Line chart from {{ crate::pages::drawers::values::moment(figure.values[figure.values.len() - 1].measured_at) }} to {{ crate::pages::drawers::values::moment(figure.values[0].measured_at) }}. Lowest {{ crate::pages::drawers::values::number(figure.chart.lowest) }}, highest {{ crate::pages::drawers::values::number(figure.chart.highest) }}, last {{ crate::pages::drawers::values::number(figure.values[0].value) }}{% if !figure.unit.is_empty() %} {{ figure.unit }}{% endif %}.{% if figure.chart.outside > 0 %} Outside their limits: {{ figure.chart.outside }}.{% endif %}{% if figure.has_table %} All values are in the table below.{% endif %}">
+    <svg class="h-56 w-full overflow-visible select-none data-zoomable:touch-pan-y data-zoomed:cursor-grab data-zoomed:active:cursor-grabbing" fill="none" role="img"{% if figure.chart.baseline.is_some() %} data-kind="bar"{% endif %} aria-label="{% if figure.chart.baseline.is_some() %}Bar{% else %}Line{% endif %} chart from {{ crate::pages::drawers::values::moment(figure.values[figure.values.len() - 1].measured_at) }} to {{ crate::pages::drawers::values::moment(figure.values[0].measured_at) }}. Lowest {{ crate::pages::drawers::values::number(figure.chart.lowest) }}, highest {{ crate::pages::drawers::values::number(figure.chart.highest) }}, last {{ crate::pages::drawers::values::number(figure.values[0].value) }}{% if !figure.unit.is_empty() %} {{ figure.unit }}{% endif %}.{% if figure.chart.outside > 0 %} Outside their limits: {{ figure.chart.outside }}.{% endif %}{% if figure.has_table %} All values are in the table below.{% endif %}">
       {% if let Some(band) = figure.chart.band %}
       <rect class="fill-accent/10" width="100%" y="{{ band.top }}%" height="{{ band.height }}%"{% if let Some(low) = band.low %} data-low="{{ crate::pages::drawers::values::number(low) }}"{% endif %}{% if let Some(high) = band.high %} data-high="{{ crate::pages::drawers::values::number(high) }}"{% endif %} data-band/>
       {% endif %}
       <g class="stroke-line" data-grid>
         {% for (y, _) in figure.chart.amounts %}<line x2="100%" y1="{{ y }}%" y2="{{ y }}%"/>{% endfor %}
       </g>
+      {% if let Some(zero) = figure.chart.baseline %}<line class="stroke-control" x2="100%" y1="{{ zero }}%" y2="{{ zero }}%" data-baseline/>{% endif %}
       <g class="fill-muted text-xs tabular-nums" text-anchor="end" data-amounts>
         {% for (y, text) in figure.chart.amounts %}<text x="-10" y="{{ y }}%" dy="0.32em">{{ text }}</text>{% endfor %}
       </g>
@@ -32,13 +33,20 @@
       <svg class="text-accent" width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
         {% for (color, line) in figure.chart.lines %}<polyline{% if let Some(color) = color %} class="text-chart-{{ color }}"{% endif %} points="{% for index in line %}{{ figure.chart.points[*index].x }},{{ figure.chart.points[*index].y }} {% endfor %}" data-line="{% for index in line %}{{ index }} {% endfor %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>{% endfor %}
       </svg>
-      {# A click also focuses a point, and some browsers would then draw their own outline. #}
-      <g class="stroke-surface text-accent *:not-focus-visible:outline-none *:data-active:stroke-current" fill="currentColor" stroke-width="1.5">
+      {# A click also focuses a point, and some browsers would then draw their own outline. Bars of the same time are
+         seen through each other. #}
+      <g class="stroke-surface text-accent *:not-focus-visible:outline-none *:data-active:stroke-current{% if figure.chart.baseline.is_some() %} *:opacity-80 *:data-active:opacity-100{% endif %}" fill="currentColor" stroke-width="1.5">
         {% for point in figure.chart.points %}
         <g{% if point.is_outside %} class="text-danger"{% else if let Some(color) = point.color %} class="text-chart-{{ color }}"{% endif %} data-time="{{ point.time }}" data-value="{{ crate::pages::drawers::values::number(point.value) }}">
           <title>{{ crate::pages::drawers::values::about(figure.values[loop.index0], figure.chart.has_many_items) }}</title>
           <circle cx="{{ point.x }}%" cy="{{ point.y }}%" r="12" fill="transparent" stroke="none"/>
+          {% if let Some(zero) = figure.chart.baseline %}
+          <line x1="{{ point.x }}%" x2="{{ point.x }}%" y1="{{ zero }}%" y2="{{ point.y }}%" stroke="currentColor" stroke-width="8" stroke-linecap="butt" data-bar/>
+          {# All that is seen of a bar without a height. #}
+          <circle cx="{{ point.x }}%" cy="{{ point.y }}%" r="2" stroke="none"/>
+          {% else %}
           <circle cx="{{ point.x }}%" cy="{{ point.y }}%" r="{% if point.is_outside %}4{% else %}3.5{% endif %}"/>
+          {% endif %}
         </g>
         {% endfor %}
       </g>
