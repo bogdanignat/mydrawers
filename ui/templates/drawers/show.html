@@ -13,7 +13,10 @@
 
 {# Above the link that covers the whole item. #}
 {% macro download(file) %}
-<a class="relative inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-4 lg:min-h-9" href="/files/{{ file.id }}" aria-label="Download {{ file.name }}">Download</a>
+<span class="inline-flex flex-wrap gap-x-3">
+  {% if crate::pages::drawers::files::is_pdf_name(file.name) %}<a class="relative inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-4 lg:min-h-9" href="/files/{{ file.id }}/pdf" target="_blank" rel="noopener" aria-label="View {{ file.name }} in a new tab">View</a>{% endif %}
+  <a class="relative inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-4 lg:min-h-9" href="/files/{{ file.id }}" aria-label="Download {{ file.name }}">Download</a>
+</span>
 {% endmacro %}
 
 {% block title %}{{ drawer.name }} · mydrawers{% endblock %}

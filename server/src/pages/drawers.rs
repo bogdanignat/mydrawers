@@ -81,6 +81,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/files/{id}", get(files::download))
         .route("/files/{id}/image", get(files::image))
+        .route("/files/{id}/pdf", get(files::pdf))
 }
 
 /// Every drawer that the actor sees, with the number of its items.

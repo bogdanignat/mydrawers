@@ -1,5 +1,5 @@
 //! Adding files to a drawer and getting them back. The browser is never told to show one, except the
-//! types of images that the server has recognized.
+//! types of images and the PDFs that the server has recognized by their first bytes.
 
 use axum::{
     extract::{Multipart, State, multipart::MultipartRejection},
@@ -92,6 +92,29 @@ pub async fn image(
         (CONTENT_DISPOSITION, "inline"),
     ];
     Ok((headers, content).into_response())
+}
+
+pub async fn pdf(
+    State(state): State<AppState>,
+    WebActor(actor): WebActor,
+    Segments(id): Segments<String>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let file = files::find(&state.db, &actor, &id).await?;
+    let content = content(&state, &actor, &headers, &file).await?;
+    if !content.starts_with(b"%PDF-") {
+        return Err(AppError::NotFound);
+    }
+    let headers = [
+        (CONTENT_TYPE, "application/pdf"),
+        (CONTENT_DISPOSITION, "inline"),
+    ];
+    Ok((headers, content).into_response())
+}
+
+/// Only for showing the link: `pdf` decides by the content.
+pub fn is_pdf_name(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".pdf")
 }
 
 /// The storage can take long to answer, so the user must still be signed in and see the file after it.

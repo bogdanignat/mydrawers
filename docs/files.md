@@ -8,7 +8,7 @@ Without a storage for them, drawers work the same, only without uploads and down
 - The **content** of a file is in an S3-compatible bucket: RustFS next to the app, Cloudflare R2 or another service.
   Its name, its size and the item it belongs to are in the database.
 - In the web app, files are added with **Add files** in a drawer, where each file becomes an item, or with **Upload** on
-  the page of an item. They are downloaded only there.
+  the page of an item. They are downloaded only there. A PDF also has **View**, which opens it in a new tab.
 - ChatGPT can add [a file that you attach in the chat](#files-attached-in-chatgpt) to an item. An AI app that can run
   commands or send HTTP requests can [send a file itself](#files-from-an-ai-app). The others give you the page where you
   can upload it.
@@ -109,10 +109,13 @@ Files come from people, so the browser is never trusted with them:
 
 - Every download goes through the app, which checks each time that you are signed in and may see the drawer. The bucket
   stays private, and there are no public links.
-- A download is always sent as an attachment of the type `application/octet-stream`, so the browser saves it and does
-  not open it.
+- **Download** always sends a file as an attachment of the type `application/octet-stream`, so the browser saves it and
+  does not open it.
 - Only JPEG, PNG, GIF and WebP pictures are shown in the page. The server recognizes them by their first bytes, not by
   their name or by what the browser says. SVG and HTML files are never shown, because they can contain scripts.
+- Only PDFs can be opened in a new tab, with **View**. The link is there for names that end in `.pdf`, but the server
+  sends the file only if it starts with `%PDF-`; otherwise the page is not found, and the file can still be downloaded.
+- All other files can only be downloaded.
 
 mydrawers does not check files for viruses and does not encrypt them. Whoever can read the bucket or the volume can
 read them.
