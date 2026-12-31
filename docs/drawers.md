@@ -55,6 +55,10 @@ The AI app chooses between what mydrawers can already show. It cannot send HTML 
 - **Order:** the last changed items come first. Ask your AI app for the newest first, by the date of the items or by a
   field of the kind `date`: "Show the newest documents first, by their date." It sets `newest_by`. Items without that
   date come last.
+- **Charts:** at most 3 on the page of the drawer, above its items, set in `view_spec.charts`. Each one shows a
+  [series](#values-over-time), `{ "series": "odometer" }`, or a field of the kind `number` by a date, which is a field of
+  the kind `date` or `due_on`: `{ "field": "cost", "by": "service_date", "unit": "EUR" }`. Its `kind` is `"line"` (the
+  default) or `"bar"`. A chart has the newest 200 values, from all the items, and is not shown while it has none.
 - **A field that is removed** from the drawer is only hidden. Its values come back if it is added again with the same
   key.
 
