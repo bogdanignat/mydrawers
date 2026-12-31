@@ -16,7 +16,7 @@
   {% else %}
   {{ ui::heading(series.label) }}
   {% endif %}
-  <form class="flex max-w-xl flex-wrap items-end gap-2" action="{{ crate::pages::drawers::address(drawer.id) }}/values" aria-label="Choose what to show">
+  <form class="flex max-w-xl flex-wrap items-end gap-2" action="{{ crate::pages::drawers::address(drawer.id) }}/values" aria-label="Choose what to show" data-autosubmit>
     {% if let Some(item) = item %}<input type="hidden" name="item" value="{{ item.id }}">{% endif %}
     <div class="min-w-0 flex-1">{{ ui::select("Series", "key", choices, series.key.as_str()) }}</div>
     {{ ui::button("Show") }}

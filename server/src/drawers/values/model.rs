@@ -11,6 +11,16 @@ pub struct Series {
     pub first_at: String,
     pub last_at: String,
     pub last_value: f64,
+    /// The limits of the last value.
+    pub last_low: Option<f64>,
+    pub last_high: Option<f64>,
+}
+
+impl Series {
+    /// Like `Value::outside`, for the last value.
+    pub fn last_outside(&self) -> Option<&'static str> {
+        side(self.last_value, self.last_low, self.last_high)
+    }
 }
 
 /// A series that may have values only in the trash.
@@ -59,13 +69,15 @@ pub struct Value {
 impl Value {
     /// On which side of its limits, which are themselves normal, or None if it is between them.
     pub fn outside(&self) -> Option<&'static str> {
-        if self.low.is_some_and(|low| self.value < low) {
-            return Some("below");
-        }
-        self.high
-            .is_some_and(|high| self.value > high)
-            .then_some("above")
+        side(self.value, self.low, self.high)
     }
+}
+
+fn side(value: f64, low: Option<f64>, high: Option<f64>) -> Option<&'static str> {
+    if low.is_some_and(|low| value < low) {
+        return Some("below");
+    }
+    high.is_some_and(|high| value > high).then_some("above")
 }
 
 /// The newest value that an item has in a series.

@@ -361,6 +361,55 @@ async fn values_outside_their_limits_are_marked() {
 }
 
 #[tokio::test]
+async fn series_with_the_last_value_outside_its_limits_are_marked() {
+    let site = Site::new().await;
+    let (drawer, item) = books(&site, Shared, "list").await;
+    let limits = (Some(10.0), Some(20.0));
+    let cases = [
+        ("below", [15.0, 9.0], limits, true),
+        ("above", [15.0, 21.0], limits, true),
+        ("inside", [9.0, 15.0], limits, false),
+        ("lowest", [21.0, 10.0], limits, false),
+        ("highest", [9.0, 20.0], limits, false),
+        // The older value has limits, but only those of the last one count.
+        ("unlimited", [9.0, 9.0], (None, None), false),
+    ];
+    for (key, [older, last], (low, high), _) in cases {
+        let older = NewValue {
+            key: key.to_owned(),
+            low: Some(10.0),
+            high: Some(20.0),
+            ..km("2026-01-05", older)
+        };
+        let last = NewValue {
+            key: key.to_owned(),
+            low,
+            high,
+            ..km("2026-01-06", last)
+        };
+        save(&site, &drawer.id, &item.id, key, vec![older, last]).await;
+    }
+
+    let path = format!("/drawers/{}/values", drawer.id);
+    let page = site.page(&path, &site.member).await;
+    assert_clean("series", &page);
+    assert!(page.contains(" data-autosubmit>") && page.contains(">Show</button>"));
+    for (key, _, _, is_outside) in cases {
+        let mark = if is_outside { " · outside limits" } else { "" };
+        let option = format!(">{key} (km){mark}</option>");
+        assert!(page.contains(&option), "{key}: {page}");
+    }
+
+    // The last value of a series can be from another item.
+    let filtered = format!("{path}?item={}", item.id);
+    let page = site.page(&filtered, &site.member).await;
+    for (key, ..) in cases {
+        let option = format!(">{key} (km)</option>");
+        assert!(page.contains(&option), "{key}: {page}");
+    }
+}
+
+#[tokio::test]
 async fn values_are_only_for_those_who_see_the_drawer() {
     let site = Site::new().await;
     let (drawer, item) = books(&site, Private, "list").await;
