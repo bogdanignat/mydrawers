@@ -73,6 +73,9 @@ The items are shown with the last changed first. When their dates matter more, s
 receipts, or when the user asks for the newest first, set `newest_by` in `view_spec`: the key of a \
 `date` field, or `due_on` for the date that every item has. In a drawer that already exists, send it \
 with drawers_update, together with the rest of its view_spec. \
+`charts` in `view_spec` shows at most 3 charts on the page of the drawer: `{ \"series\": \"...\" }` for \
+a series, or `{ \"field\": \"...\", \"by\": \"...\", \"unit\": \"...\" }` for a `number` field of its items, \
+where `by` is the key of a `date` field or `due_on`. `kind` is `line` or `bar`. \
 `shelf` is for books and other things with covers, `gallery` for pictures, `table` for comparing \
 items, one row for each, `list` for anything simple. For a table inside one item, use series for \
 numbers with a date and a Markdown table in its notes for the rest.\n\
