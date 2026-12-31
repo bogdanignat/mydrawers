@@ -59,7 +59,9 @@ pub async fn show(
     let drawer = service::read(&state.db, &actor, &id).await?;
     let (key, item) = (key.as_deref(), item.as_deref());
     let found = values::latest::of_series(&state.db, &actor, &id, key, item).await?;
-    let choices = found.all.iter().map(|one| (one.key.clone(), name(one)));
+    let of_all_items = found.item.is_none();
+    let choices = found.all.iter();
+    let choices = choices.map(|one| (one.key.clone(), name(one, of_all_items)));
     let mut shell = Shell::open(&state, &actor.user, &address(&id)).await?;
     shell.custom_drawer = Some((address(&id), drawer.name.clone()));
     render(&ValuesPage {
@@ -73,8 +75,11 @@ pub async fn show(
     })
 }
 
-fn name(series: &Series) -> String {
-    format!("{} ({})", series.label, series.unit)
+/// The last value of a series can be from any item, so it tells nothing about a single one.
+fn name(series: &Series, of_all_items: bool) -> String {
+    let is_outside = of_all_items && series.last_outside().is_some();
+    let outside = if is_outside { " · outside limits" } else { "" };
+    format!("{} ({}){outside}", series.label, series.unit)
 }
 
 pub fn series_address(drawer_id: &str, key: &str) -> String {

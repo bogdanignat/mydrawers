@@ -9,6 +9,7 @@ pub async fn visible(db: impl SqliteExecutor<'_>, drawer_id: &str) -> sqlx::Resu
     sqlx::query_as(
         "WITH active AS (
              SELECT drawer_values.series_id, drawer_values.measured_at, drawer_values.value,
+                    drawer_values.low, drawer_values.high,
                     ROW_NUMBER() OVER (PARTITION BY drawer_values.series_id
                                        ORDER BY drawer_values.measured_at DESC,
                                                 drawer_values.id DESC) AS place
@@ -17,7 +18,9 @@ pub async fn visible(db: impl SqliteExecutor<'_>, drawer_id: &str) -> sqlx::Resu
          SELECT drawer_series.key, drawer_series.label, drawer_series.unit,
                 COUNT(*) AS value_count, MIN(active.measured_at) AS first_at,
                 MAX(active.measured_at) AS last_at,
-                MAX(active.value) FILTER (WHERE active.place = 1) AS last_value
+                MAX(active.value) FILTER (WHERE active.place = 1) AS last_value,
+                MAX(active.low) FILTER (WHERE active.place = 1) AS last_low,
+                MAX(active.high) FILTER (WHERE active.place = 1) AS last_high
          FROM drawer_series JOIN active ON active.series_id = drawer_series.id
          WHERE drawer_series.drawer_id = ?1
          GROUP BY drawer_series.id ORDER BY drawer_series.id",
