@@ -12,6 +12,7 @@ mod history;
 mod item;
 mod lines;
 mod show;
+mod slots;
 pub mod trash;
 mod values;
 
@@ -59,7 +60,7 @@ pub fn upload_routes(state: AppState) -> Router<AppState> {
         // The body is already read, within the limits above.
         .route_layer(DefaultBodyLimit::disable())
         // Before the body is read, but after the check below: strangers take no slot.
-        .route_layer(from_fn_with_state(state.clone(), files::take_upload_slot))
+        .route_layer(from_fn_with_state(state.clone(), slots::take_for_upload))
         // Strangers must not make the server wait for so much. The handlers check the user again.
         .route_layer(from_extractor_with_state::<CurrentUser, _>(state))
 }
