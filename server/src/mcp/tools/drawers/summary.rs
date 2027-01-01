@@ -67,12 +67,14 @@ pub struct ItemSummary {
     remind_days_before: Option<i64>,
     /// Grows with every change. Needed by drawer_items_update.
     version: i64,
+    /// False if someone else made the last change, even to what you own. True does not mean all of it is yours.
+    changed_by_you: bool,
     /// The page of the item in the web app, where the user can add files.
     web_url: String,
 }
 
 impl ItemSummary {
-    pub fn new(public_url: &str, view_spec: &ViewSpec, item: Item) -> Self {
+    pub fn new(public_url: &str, actor: &Actor, view_spec: &ViewSpec, item: Item) -> Self {
         let web_url = item_url(public_url, &item);
         let mut fields = item.content.fields.0;
         // An item keeps the values of the fields that were removed from its drawer.
@@ -84,6 +86,7 @@ impl ItemSummary {
             due_on: item.content.due_on,
             remind_days_before: item.content.remind_days_before,
             version: item.version,
+            changed_by_you: item.last_actor.is_same_user(actor),
             web_url,
         }
     }
@@ -134,6 +137,7 @@ impl FileSummary {
 impl ItemDetails {
     pub fn new(
         public_url: &str,
+        actor: &Actor,
         view_spec: &ViewSpec,
         mut item: Item,
         files: Vec<DrawerFile>,
@@ -145,7 +149,7 @@ impl ItemDetails {
                 .collect(),
             drawer_id: item.drawer_id.clone(),
             notes: std::mem::take(&mut item.content.notes),
-            item: ItemSummary::new(public_url, view_spec, item),
+            item: ItemSummary::new(public_url, actor, view_spec, item),
         }
     }
 }

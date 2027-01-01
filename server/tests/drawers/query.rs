@@ -123,7 +123,7 @@ async fn without_a_drawer_all_the_visible_ones_are_searched() {
     let item = &found["items"][0];
     let expected = json!({
         "id": item["id"], "title": "Ion private", "fields": {}, "due_on": "2026-01-31",
-        "version": 1, "drawer_id": private, "drawer_name": "Books",
+        "version": 1, "changed_by_you": true, "drawer_id": private, "drawer_name": "Books",
         "web_url": format!("http://localhost:8080/drawers/{private}/items/{}",
                            item["id"].as_str().unwrap()),
     });

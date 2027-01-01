@@ -99,6 +99,8 @@ pub struct MemoryItem {
     owner_name: String,
     /// Name of the user or of the AI client that made this version.
     changed_by: String,
+    /// False if someone else made this version, even if you own it. True does not mean all of it is yours.
+    changed_by_you: bool,
     /// Grows with every change. Needed by memory_update and memory_delete.
     version: i64,
     /// False for an old version, which history_of returns: it was replaced and may no longer be true.
@@ -111,6 +113,7 @@ impl MemoryItem {
     pub fn new(actor: &Actor, memory: Memory) -> Self {
         Self {
             owned_by_you: memory.owner_id == actor.user.id,
+            changed_by_you: memory.last_actor.is_same_user(actor),
             id: memory.id,
             text: memory.text,
             topic: memory.topic,

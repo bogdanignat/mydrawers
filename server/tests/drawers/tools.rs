@@ -3,7 +3,7 @@ use mydrawers::{
         files::{self, NewFile},
         items,
         model::{
-            DrawerUpdate,
+            Actor, DrawerUpdate,
             Visibility::{Private, Shared},
         },
         service,
@@ -17,7 +17,7 @@ use crate::{
     common::{
         TestApp,
         drawers::{PNG, stored},
-        family::Family,
+        family::{Family, through_mcp},
         mcp::{Client, MEMORY_TOOLS, token},
     },
     drawer, fields,
@@ -254,7 +254,7 @@ async fn a_drawer_of_books_goes_through_the_tools() {
     let mut expected = json!({
         "id": book["id"], "drawer_id": id, "title": "Book 0", "notes": "Gift",
         "fields": { "author": "Rebreanu", "status": "Read" }, "due_on": "2027-03-01",
-        "version": 2, "web_url": book_url, "files": [],
+        "version": 2, "changed_by_you": true, "web_url": book_url, "files": [],
     });
     assert_eq!(client.ok("drawer_items_update", change).await, expected);
     // Only this one also has the comments and the links.
@@ -452,6 +452,44 @@ async fn members_change_only_the_items_of_a_shared_drawer() {
     assert_eq!(updated, json!({ "id": id, "version": 2 }));
     let gone = json!({ "drawer_id": id });
     refused(&maria, "drawers_read", &gone, "drawers_list").await;
+}
+
+#[tokio::test]
+async fn an_item_of_a_shared_drawer_tells_who_changed_it_last() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    let id = drawer(&family, owner, Shared).await.id;
+    let item = add(&family, owner, &id, titled("Ion")).await.id;
+    let ana = Client::new(&family.app, owner, "drawers:read").await;
+    let ion = Client::new(&family.app, &family.member, "drawers:write").await;
+    let in_drawer = json!({ "drawer_id": id });
+    let place = json!({ "drawer_id": id, "item_id": item });
+    let check = async |client: &Client<'_>, changed: bool| {
+        let listed = client.ok("drawer_items_list", in_drawer.clone()).await;
+        let found = client.ok("drawer_items_list", json!({})).await;
+        let read = client.ok("drawer_items_read", place.clone()).await;
+        for item in [&listed["items"][0], &found["items"][0], &read] {
+            assert_eq!(item["changed_by_you"], changed, "{item}");
+        }
+    };
+    check(&ana, true).await;
+    check(&ion, false).await;
+
+    let mut change = place.clone();
+    change["expected_version"] = json!(1);
+    change["notes"] = json!("New");
+    let updated = ion.ok("drawer_items_update", change).await;
+    assert_eq!(updated["changed_by_you"], true);
+    check(&ana, false).await;
+
+    let other_app = Actor {
+        label: "Other app".to_owned(),
+        ..through_mcp(owner)
+    };
+    let changed = items::update(db, &other_app, &item, 2, titled("Emma")).await;
+    changed.unwrap();
+    check(&ana, true).await;
+    check(&ion, false).await;
 }
 
 #[tokio::test]

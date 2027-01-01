@@ -136,6 +136,7 @@ async fn a_text_is_written_and_read_in_parts_through_the_tools() {
         let (about, text) = read_part(&client, part).await;
         assert_eq!(about["total_chars"], 14);
         assert_eq!(about["written_by"], "Assistant");
+        assert_eq!(about["changed_by_you"], true);
         assert!(about["updated_at"].is_string());
         assert_eq!(about["truncated"], about.get("next_offset").is_some());
         offset = about["next_offset"].clone();
@@ -145,6 +146,8 @@ async fn a_text_is_written_and_read_in_parts_through_the_tools() {
     let after = with(&place, json!({ "offset": 20 }));
     let (about, text) = read_part(&reader, after).await;
     assert_eq!((&about["truncated"], &*text), (&json!(false), ""));
+    // The reader owns the drawer, but a member wrote the text.
+    assert_eq!(about["changed_by_you"], false);
     let read = client.ok("drawer_items_read", item).await;
     assert_eq!(read["files"][0]["has_text"], true);
     assert_eq!(read["files"][0]["text_chars"], 14);
