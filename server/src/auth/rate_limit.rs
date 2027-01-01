@@ -14,6 +14,7 @@ const GOOGLE_STARTS_PER_IP: i64 = 30;
 const LONG_WINDOW: i64 = 60 * 60;
 const REGISTRATIONS_PER_IP: i64 = 10;
 const VERIFICATIONS_PER_USER: i64 = 20;
+const DOCUMENT_READS_PER_USER: i64 = 20;
 
 pub enum Reservation {
     /// Carries the id that `forgive` needs.
@@ -49,6 +50,14 @@ pub async fn reserve_registration(db: &SqlitePool, ip: &str) -> sqlx::Result<Res
 pub async fn reserve_verification(db: &SqlitePool, user_id: &str) -> sqlx::Result<Reservation> {
     let key = format!("webhook:{user_id}");
     let limits = [VERIFICATIONS_PER_USER; 3];
+    reserve_within(db, &key, &key, LONG_WINDOW, limits).await
+}
+
+/// Every read of the document of an OAuth client sends a request to an address that a stranger has
+/// chosen; also counted apart.
+pub async fn reserve_document_read(db: &SqlitePool, user_id: &str) -> sqlx::Result<Reservation> {
+    let key = format!("document:{user_id}");
+    let limits = [DOCUMENT_READS_PER_USER; 3];
     reserve_within(db, &key, &key, LONG_WINDOW, limits).await
 }
 

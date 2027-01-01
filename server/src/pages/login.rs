@@ -58,11 +58,13 @@ pub async fn show(
 pub async fn submit(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
+    headers: HeaderMap,
     form: Result<Form<LoginForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let Form(form) = form?;
     let next = safe_next(&form.next).unwrap_or("/");
-    match login(&state.db, &form.email, &form.password, &ip).await? {
+    let session = session::token_from_cookie(&state.config, &headers);
+    match login(&state.db, &form.email, &form.password, &ip, session).await? {
         Outcome::SignedIn(token) => {
             let cookie = session::cookie(&state.config, &token);
             Ok((cookie, Redirect::to(next)).into_response())

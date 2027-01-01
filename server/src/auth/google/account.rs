@@ -26,7 +26,7 @@ pub enum Outcome {
     LinkRefused,
 }
 
-/// `session` is the one the browser has now, needed only for linking.
+/// `session` is the one the browser has now: linking needs it, signing in replaces it.
 pub async fn enter(
     db: &SqlitePool,
     started: &OauthState,
@@ -52,7 +52,7 @@ pub async fn enter(
         },
     };
     // Refuses disabled users.
-    let Some(token) = session::create_in(&mut tx, &user_id, None).await? else {
+    let Some(token) = session::create_in(&mut tx, &user_id, None, session).await? else {
         return Ok(Outcome::Refused);
     };
     tx.commit().await?;

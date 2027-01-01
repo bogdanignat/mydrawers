@@ -1,7 +1,11 @@
 //! When the metadata document of a client is read, and what happens when that fails.
 
 use axum::http::StatusCode;
-use mydrawers::oauth::fetch::FetchError;
+use mydrawers::{
+    auth::session,
+    oauth::fetch::FetchError,
+    repo::users::{self, Role},
+};
 use serde_json::json;
 
 use crate::{
@@ -75,6 +79,50 @@ async fn old_copy_replaces_only_a_document_that_cannot_be_read() {
     documents.answer(Err(FetchError::Unavailable));
     let refused = connection.show(&[]).await;
     assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn reads_are_limited_for_each_user() {
+    let (mut connection, documents) = with_documents().await;
+    // Not an address, so nothing is read or counted.
+    connection.show(&[("client_id", "unknown")]).await;
+    for _ in 0..20 {
+        connection.show(&[]).await;
+    }
+    assert_eq!(documents.reads().len(), 20);
+    documents.answer(Ok(document(ID, "App")));
+    let limited = connection.show(&[]).await;
+    assert_eq!(limited.status(), StatusCode::BAD_REQUEST);
+    assert!(text(limited).await.contains("too many attempts"));
+    assert_eq!(documents.reads().len(), 20);
+
+    let db = &connection.app.state.db;
+    let maria = users::insert(db, "maria@example.com", "Maria", Role::Member, None, None);
+    let maria = session::create(db, &maria.await.unwrap(), None).await;
+    connection.session = format!("mydrawers_session={}", maria.unwrap().unwrap().expose());
+    assert_eq!(connection.show(&[]).await.status(), StatusCode::OK);
+    assert_eq!(documents.reads().len(), 21);
+}
+
+#[tokio::test]
+async fn saved_document_still_works_at_the_limit() {
+    let (connection, documents) = with_documents().await;
+    let app = &connection.app;
+    documents.answer(Ok(document(ID, "App")));
+    connection.show(&[]).await;
+    let other = [("client_id", "https://other.example/client.json")];
+    for _ in 0..19 {
+        connection.show(&other).await;
+    }
+    assert_eq!(connection.show(&[]).await.status(), StatusCode::OK);
+    app.execute("UPDATE oauth_clients SET fetched_at = unixepoch() - 6 * 86400")
+        .await;
+    assert_eq!(connection.show(&[]).await.status(), StatusCode::OK);
+    app.execute("UPDATE oauth_clients SET fetched_at = unixepoch() - 7 * 86400")
+        .await;
+    let limited = connection.show(&[]).await;
+    assert!(text(limited).await.contains("too many attempts"));
+    assert_eq!(documents.reads().len(), 20);
 }
 
 #[tokio::test]

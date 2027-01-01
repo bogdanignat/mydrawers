@@ -87,11 +87,13 @@ pub async fn find_valid(db: &SqlitePool, token: &str) -> sqlx::Result<Option<Inv
     invites::find_valid(db, token_hash(token)).await
 }
 
+/// `session` is the one the browser has now; the new user's session replaces it.
 pub async fn accept_with_password(
     db: &SqlitePool,
     token: &str,
     name: &str,
     password: &Secret,
+    session: Option<&str>,
 ) -> anyhow::Result<Acceptance> {
     // Before anything expensive: strangers do not have the token.
     let Some(Invite { id, email, .. }) = find_valid(db, token).await? else {
@@ -111,9 +113,9 @@ pub async fn accept_with_password(
     };
     let Invite { email, role, .. } = invite;
     let user_id = users::insert(&mut *tx, &email, &name, role, Some(&hash), None).await?;
-    let session = session::create_in(&mut tx, &user_id, Some(&hash))
+    let token = session::create_in(&mut tx, &user_id, Some(&hash), session)
         .await?
         .context("the new user cannot sign in")?;
     tx.commit().await?;
-    Ok(Acceptance::SignedIn(session))
+    Ok(Acceptance::SignedIn(token))
 }

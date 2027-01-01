@@ -72,6 +72,26 @@ async fn invited_person_gets_an_account_without_a_password() {
 }
 
 #[tokio::test]
+async fn signing_in_ends_the_session_that_the_browser_had() {
+    let google = Google::new().await;
+    let app = &google.app;
+    let is_signed_in =
+        async |session: &str| app.get("/account", session).await.status() == StatusCode::OK;
+    let ana = app.session().await;
+    assert_refused(google.sign_in("/auth/google", &ana, |_| {}).await).await;
+    assert!(is_signed_in(&ana).await);
+
+    let invite = format!(
+        "/auth/google?invite={}",
+        app.invite("ion@example.com").await
+    );
+    let invited = cookie(&google.sign_in(&invite, &ana, |_| {}).await);
+    assert!(is_signed_in(&invited).await && !is_signed_in(&ana).await);
+    let again = cookie(&google.sign_in("/auth/google", &invited, |_| {}).await);
+    assert!(is_signed_in(&again).await && !is_signed_in(&invited).await);
+}
+
+#[tokio::test]
 async fn invitation_is_only_for_the_invited_email() {
     let google = Google::new().await;
     let token = google.app.invite("maria@example.com").await;

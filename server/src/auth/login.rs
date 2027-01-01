@@ -17,11 +17,13 @@ pub enum Outcome {
     },
 }
 
+/// `session` is the one the browser has now; signing in replaces it.
 pub async fn login(
     db: &SqlitePool,
     email: &str,
     password: &Secret,
     ip: &str,
+    session: Option<&str>,
 ) -> anyhow::Result<Outcome> {
     // No account can have an invalid email, so refusing it early reveals nothing.
     let Ok(email) = input::email(email) else {
@@ -39,7 +41,8 @@ pub async fn login(
         return Ok(Outcome::Refused);
     };
     let mut tx = begin_write(db).await?;
-    let Some(token) = session::create_in(&mut tx, &user_id, Some(&password_hash)).await? else {
+    let created = session::create_in(&mut tx, &user_id, Some(&password_hash), session).await?;
+    let Some(token) = created else {
         return Ok(Outcome::Refused);
     };
     rate_limit::forgive(&mut tx, &email, ip, attempt_id).await?;
