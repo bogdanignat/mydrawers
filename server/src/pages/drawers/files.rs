@@ -1,14 +1,19 @@
 //! Adding files to a drawer and getting them back. The browser is never told to show one, except the
 //! types of images and the PDFs that the server has recognized by their first bytes.
 
+use std::time::Duration;
+
 use axum::{
-    extract::{Multipart, State, multipart::MultipartRejection},
+    body::Bytes,
+    extract::{Multipart, Request, State, multipart::MultipartRejection},
     http::{
         HeaderMap, StatusCode,
-        header::{CONTENT_DISPOSITION, CONTENT_TYPE},
+        header::{CONTENT_DISPOSITION, CONTENT_TYPE, RETRY_AFTER},
     },
+    middleware::Next,
     response::{IntoResponse, Redirect, Response},
 };
+use tokio::{sync::OwnedSemaphorePermit, time::timeout};
 
 use super::{Segments, WebActor, address};
 use crate::{
@@ -23,6 +28,34 @@ use crate::{
     pages::attachment,
     storage::Storage,
 };
+
+/// A page asks for all its pictures at once, so a download waits for its turn.
+const SLOT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Keeps its slot for as long as the content is in memory, which is until the client has it. A slow
+/// client can hold one for long: accepted, because the memory stays within its limit.
+struct Held {
+    content: Vec<u8>,
+    _slot: OwnedSemaphorePermit,
+}
+
+impl AsRef<[u8]> for Held {
+    fn as_ref(&self) -> &[u8] {
+        &self.content
+    }
+}
+
+/// For the whole request, whose files are in memory until the answer.
+pub async fn take_upload_slot(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let Ok(_slot) = state.browser_slots.uploads.try_acquire() else {
+        return busy();
+    };
+    next.run(request).await
+}
 
 pub async fn add(
     State(state): State<AppState>,
@@ -70,7 +103,9 @@ pub async fn download(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let file = files::find(&state.db, &actor, &id).await?;
-    let content = content(&state, &actor, &headers, &file).await?;
+    let Some(content) = content(&state, &actor, &headers, &file).await? else {
+        return Ok(busy());
+    };
     let headers = [
         (CONTENT_TYPE, "application/octet-stream".to_owned()),
         (CONTENT_DISPOSITION, attachment(&file.name)),
@@ -86,7 +121,9 @@ pub async fn image(
 ) -> Result<Response, AppError> {
     let file = files::find(&state.db, &actor, &id).await?;
     let image_type = file.image_type.ok_or(AppError::NotFound)?;
-    let content = content(&state, &actor, &headers, &file).await?;
+    let Some(content) = content(&state, &actor, &headers, &file).await? else {
+        return Ok(busy());
+    };
     let headers = [
         (CONTENT_TYPE, image_type.content_type()),
         (CONTENT_DISPOSITION, "inline"),
@@ -101,7 +138,9 @@ pub async fn pdf(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let file = files::find(&state.db, &actor, &id).await?;
-    let content = content(&state, &actor, &headers, &file).await?;
+    let Some(content) = content(&state, &actor, &headers, &file).await? else {
+        return Ok(busy());
+    };
     if !content.starts_with(b"%PDF-") {
         return Err(AppError::NotFound);
     }
@@ -117,13 +156,18 @@ pub fn is_pdf_name(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".pdf")
 }
 
-/// The storage can take long to answer, so the user must still be signed in and see the file after it.
+/// `None` if no slot was free in time. That and the storage can take long, so the user must still be
+/// signed in and see the file after them.
 async fn content(
     state: &AppState,
     actor: &Actor,
     headers: &HeaderMap,
     file: &DrawerFile,
-) -> Result<Vec<u8>, AppError> {
+) -> Result<Option<Bytes>, AppError> {
+    let slot = state.browser_slots.downloads.clone().acquire_owned();
+    let Ok(Ok(slot)) = timeout(SLOT_TIMEOUT, slot).await else {
+        return Ok(None);
+    };
     let content = files::content(storage(state)?, file).await?;
     let session = session::token_from_cookie(&state.config, headers);
     // Also `false` for a disabled user.
@@ -131,7 +175,17 @@ async fn content(
         return Err(AppError::Forbidden);
     }
     files::find(&state.db, actor, &file.id).await?;
-    Ok(content)
+    let held = Held {
+        content,
+        _slot: slot,
+    };
+    Ok(Some(Bytes::from_owner(held)))
+}
+
+fn busy() -> Response {
+    let message = "The server is busy with other files. Please try again in a few seconds.";
+    let page = AppError::Refused(StatusCode::SERVICE_UNAVAILABLE, message.to_owned());
+    ([(RETRY_AFTER, "10")], page).into_response()
 }
 
 /// A size as people read it.
