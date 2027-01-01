@@ -192,7 +192,7 @@ impl Server {
         let (drawer, item) = self.drawer_item(actor, &id).await?;
         let updated = items::update(&self.db, actor, &item.id, version, update).await?;
         let files = files::list_for_item(&self.db, actor, &updated.id).await?;
-        let details = ItemDetails::new(&self.public_url, &drawer.view_spec, updated, files);
+        let details = ItemDetails::new(&self.public_url, actor, &drawer.view_spec, updated, files);
         Ok(Json(details))
     }
 }

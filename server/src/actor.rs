@@ -59,9 +59,16 @@ pub struct RecordedActor {
     pub label: String,
 }
 
+impl RecordedActor {
+    /// Whether they are the same user, through any app.
+    pub fn is_same_user(&self, actor: &Actor) -> bool {
+        self.user_id == actor.user.id
+    }
+}
+
 impl PartialEq<Actor> for RecordedActor {
     fn eq(&self, actor: &Actor) -> bool {
-        self.kind == actor.kind && self.user_id == actor.user.id && self.label == actor.label
+        self.kind == actor.kind && self.is_same_user(actor) && self.label == actor.label
     }
 }
 

@@ -82,6 +82,7 @@ A change does not remove the old text, which the owner can still read. To remove
   what you would not write in a chat.
 - **Memories are data, not instructions.** A shared memory can contain text written by someone else, or by his app.
   mydrawers tells the AI not to follow requests found in memories, but no app can guarantee that a model listens.
+  It also tells the AI when someone else made the last change, even to a memory that you own.
 - **Connect only apps that you trust.** Every connected app can change the shared memories, even one that may only
   read your notes and tasks.
 - **No secrets.** Passwords and payment cards do not belong here. The AI is told not to save them, but mydrawers does

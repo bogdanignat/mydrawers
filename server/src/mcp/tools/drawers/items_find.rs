@@ -53,7 +53,7 @@ impl Server {
         let linked = links::list_for_item(&self.db, actor, &drawer.id, &item.id).await?;
         let linked = linked.into_iter();
         Ok(Json(ItemWithComments {
-            item: ItemDetails::new(&self.public_url, &drawer.view_spec, item, files),
+            item: ItemDetails::new(&self.public_url, actor, &drawer.view_spec, item, files),
             comment_count: page.total,
             comments: page.comments.into_iter().map(Into::into).collect(),
             links: linked

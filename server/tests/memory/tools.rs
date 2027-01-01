@@ -60,12 +60,14 @@ async fn memories_go_through_the_tools() {
     assert!(updated_at.as_str().unwrap().ends_with('Z'), "{page}");
     let expected = json!({
         "id": id, "text": "No peanuts", "topic": "Food", "visibility": "shared",
-        "owned_by_you": true, "owner_name": "Ion", "changed_by": TOKEN_NAME, "version": 2,
+        "owned_by_you": true, "owner_name": "Ion", "changed_by": TOKEN_NAME,
+        "changed_by_you": false, "version": 2,
         "is_current": true, "updated_at": updated_at,
     });
     assert_eq!(page, json!({ "memories": [expected], "has_more": false }));
     let seen = maria.ok("memory_list", json!({})).await;
     assert_eq!(seen["memories"][0]["owned_by_you"], false);
+    assert_eq!(seen["memories"][0]["changed_by_you"], true);
 
     let before = state(&family).await;
     let conflict = ion.refused("memory_update", change).await;
@@ -215,8 +217,12 @@ async fn only_the_owner_reads_every_version() {
 
     let history = ion.ok("memory_list", json!({ "history_of": id })).await;
     let versions = history["memories"].as_array().unwrap().iter();
-    let versions = versions.map(|one| json!([one["version"], one["is_current"], one["text"]]));
-    let expected = [json!([2, true, "No peanuts"]), json!([1, false, "No nuts"])];
+    let keys = ["version", "is_current", "changed_by_you", "text"];
+    let versions = versions.map(|one| json!(keys.map(|key| &one[key])));
+    let expected = [
+        json!([2, true, false, "No peanuts"]),
+        json!([1, false, true, "No nuts"]),
+    ];
     assert_eq!(versions.collect::<Vec<_>>(), expected);
     let refused = ana.refused("memory_list", json!({ "history_of": id }));
     assert!(refused.await.contains("only its owner"));

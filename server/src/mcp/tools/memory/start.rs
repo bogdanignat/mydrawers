@@ -34,6 +34,8 @@ struct Fact {
     text: String,
     /// False if the memory belongs to another member, who shared it.
     owned_by_you: bool,
+    /// False if someone else made the last change, even to what you own. True does not mean all of it is yours.
+    changed_by_you: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -49,6 +51,7 @@ impl Facts {
     fn new(actor: &Actor, page: MemoryPage) -> Self {
         let fact = |memory: Memory| Fact {
             owned_by_you: memory.owner_id == actor.user.id,
+            changed_by_you: memory.last_actor.is_same_user(actor),
             id: memory.id,
             version: memory.version,
             topic: memory.topic,
