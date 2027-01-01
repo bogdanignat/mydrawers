@@ -30,6 +30,12 @@
   --color-drawer-sky: light-dark(#afd8ec, #234a5e);
   --color-drawer-rose: light-dark(#eec1c4, #5c3339);
   --color-drawer-violet: light-dark(#d1c6e9, #463b60);
+  /* The old wooden drawers on the dashboard. */
+  --color-wood: light-dark(#8f5c33, #5f3c22);
+  --color-wood-deep: light-dark(#5a3519, #2f1c0f);
+  --color-brass: light-dark(#d9b566, #b8944a);
+  --color-brass-deep: light-dark(#94702b, #6d5220);
+  --color-paper: light-dark(#f6ecd2, #dccfae);
   /* The items on a chart. None is close to `danger`, which marks the values outside their limits. */
   --color-chart-1: var(--color-accent);
   --color-chart-2: light-dark(#a8740f, #e0b84f);
@@ -66,6 +72,29 @@
 /* A folder's place in the tree. */
 @utility depth-* {
   margin-inline-start: calc(--value(integer) * 1rem);
+}
+
+/* The hole of a drawer, in the dark wood of the cabinet. */
+@utility cabinet {
+  background-color: var(--color-wood-deep);
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.5);
+}
+
+/* The front of a drawer: the grain of the wood, then a raised panel. */
+@utility drawer-wood {
+  background-color: var(--color-wood);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.008 .16' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .16 0 0 0 0 .07 0 0 0 0 .02 1.6 0 0 0 -.55'/%3E%3C/filter%3E%3Crect width='400' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
+  box-shadow:
+    0 2px 4px rgb(0 0 0 / 0.45),
+    inset 0 0 0 1px var(--color-wood-deep),
+    inset 0 2px 0 1px rgb(255 255 255 / 0.22),
+    inset 0 0 0 5px rgb(0 0 0 / 0.08),
+    inset 0 0 0 6px rgb(0 0 0 / 0.28);
+}
+
+@utility brass {
+  background-image: linear-gradient(to bottom, var(--color-brass), var(--color-brass-deep));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
 }
 
 /* Rendered Markdown, on top of `prose`. */
