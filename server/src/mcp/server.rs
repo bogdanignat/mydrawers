@@ -8,9 +8,10 @@ use rmcp::{
     },
     model::{
         CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
-        CustomRequest, CustomResult, ErrorCode, Implementation, ListResourceTemplatesResult,
-        ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
-        ReadResourceResponse, ServerCapabilities, ServerConfig,
+        CustomRequest, CustomResult, ErrorCode, GetSkillRequestParams, GetSkillResult,
+        Implementation, ListResourceTemplatesResult, ListResourcesResult, ListSkillsResult,
+        ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
+        ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
 };
@@ -20,7 +21,7 @@ use tokio::sync::Semaphore;
 
 use super::{
     caller::{Caller, CallerSource},
-    events, instructions, note_view, resources,
+    events, instructions, note_view, resources, skill,
     tools::{self, ToolAccess},
 };
 use crate::{
@@ -93,17 +94,20 @@ impl Server {
 
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
-        let capabilities = ServerCapabilities::builder().enable_tools();
+        // The resources are also for the skill.
+        let capabilities = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources();
         // Both have a page that shows them in the chat.
         let has_pages = [Module::Notes, Module::Drawers]
             .iter()
             .any(|module| self.modules.contains(module));
         let mut capabilities = match has_pages {
             true => capabilities
-                .enable_resources()
                 .enable_extensions_with(note_view::extension())
+                .enable_skills()
                 .build(),
-            false => capabilities.build(),
+            false => capabilities.enable_skills().build(),
         };
         if self.post.is_some() {
             capabilities.extra.insert("events".to_owned(), json!({}));
@@ -178,6 +182,25 @@ impl ServerHandler for Server {
     ) -> Result<ReadResourceResponse, ErrorData> {
         let caller = self.caller(&context).await?;
         resources::read(&self.db, &caller, request.uri).await
+    }
+
+    async fn list_skills(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListSkillsResult, ErrorData> {
+        reject_cursor(request.as_ref())?;
+        let caller = self.caller(&context).await?;
+        skill::list(&caller)
+    }
+
+    async fn get_skill(
+        &self,
+        request: GetSkillRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<GetSkillResult, ErrorData> {
+        let caller = self.caller(&context).await?;
+        skill::get(&caller, &request.uri)
     }
 
     async fn on_custom_request(

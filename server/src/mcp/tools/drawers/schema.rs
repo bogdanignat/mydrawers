@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::drawers::accent::Accent;
 
-/// How the drawer is shown and which fields its items have.
+/// How the drawer is shown and which fields its items have. Never write HTML or styles.
 #[derive(JsonSchema)]
 #[schemars(inline, deny_unknown_fields)]
 pub struct ViewSpec {
@@ -33,7 +33,8 @@ pub struct ViewSpec {
     columns: Vec<String>,
     /// The order of the items, in the web app and in drawer_items_list. Key of a field of the kind
     /// `date`, or `due_on` for the date that every item has: the newest dates come first, the items
-    /// without one last. Without it, the last changed come first.
+    /// without one last. Without it, the last changed come first. Set it when the dates matter more, such
+    /// as for documents or receipts, or when the user asks for the newest first.
     #[schemars(skip_serializing_if = "Option::is_none")]
     newest_by: Option<String>,
     /// What the date of an item means in this drawer, such as `Expires`.
@@ -71,7 +72,8 @@ struct Field {
     #[schemars(default, length(max = 10), inner(length(min = 1, max = 40)))]
     choices: Vec<String>,
     /// Only for the kind `number`: the unit of all its values, such as `km` or `EUR`. Not together with
-    /// `unit_from`. A field needs one of them for the totals of drawer_items_list.
+    /// `unit_from`. A field needs one of them for the totals of drawer_items_list, so that units or
+    /// currencies are never mixed: set one for every field for amounts.
     #[schemars(length(min = 1, max = 20), skip_serializing_if = "Option::is_none")]
     unit: Option<String>,
     /// Only for the kind `number`: key of the field of the kind `text` or `choice` that has the unit of
@@ -102,6 +104,7 @@ struct ChartSpec {
     /// Required with `field`: the date of each point. Key of a field of the kind `date`, or
     /// `due_on` for the date that every item has.
     by: Option<String>,
+    /// The bars of `bar` start from zero. Values outside their limits are red in both.
     #[schemars(default)]
     kind: ChartKind,
     /// Only with `field`: the unit of its numbers, such as `km`. Without it, the `unit` of the field.

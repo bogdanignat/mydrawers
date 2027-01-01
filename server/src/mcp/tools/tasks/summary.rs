@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{reminder::Reminder, repeat::Repeat};
 use crate::{
+    actor::name_without_email,
     mcp::tools::summary::{Person, Visibility, iso_date},
     tasks::model::{self, Actor, List, Task},
 };
@@ -97,12 +98,12 @@ impl ListSummary {
             done: list.is_done(),
             id: list.id,
             name: list.name,
-            owner: list.owner_name,
+            owner: name_without_email(&list.owner_name),
             visibility: list.visibility.into(),
             archived: list.archived_at.is_some(),
             open_tasks: list.open_tasks,
             version: list.version,
-            last_changed_by: list.last_actor_name,
+            last_changed_by: name_without_email(&list.last_actor_name),
             updated_at: iso_date(list.updated_at),
         }
     }
@@ -183,10 +184,10 @@ impl From<Task> for TaskSummary {
             reminder: schedule.reminder.map(Reminder::from),
             assigned_to: assignee.map(Person::from),
             completed_at: task.completed_at.map(iso_date),
-            completed_by: task.completed_by_name,
+            completed_by: task.completed_by_name.as_deref().map(name_without_email),
             trashed_at: task.deleted_at.map(iso_date),
             version: task.version,
-            last_changed_by: task.last_actor_name,
+            last_changed_by: name_without_email(&task.last_actor_name),
             updated_at: iso_date(task.updated_at),
         }
     }

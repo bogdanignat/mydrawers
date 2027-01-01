@@ -10,8 +10,9 @@ you work with the notes by hand, see your to-dos and check off your lists.
 For anything else you collect, such as books, warranties or the boxes in the attic, ask for a
 [drawer](docs/drawers.md) with its own fields and layout. Its items can also have [files](docs/files.md).
 
-It also has a [family memory](docs/memory.md): short facts, such as allergies, sizes and routines, that your AI apps
-save and use in any chat. It works only from the chat and is included for every connected app.
+It also has a [memory](docs/memory.md): short facts about you and your group, a family or friends, such as birthdays,
+routines and allergies, that your AI apps read at the start of a chat and save by themselves. It works only from the chat
+and is included for every connected app.
 
 ![A note with a table and a checklist](docs/images/note.png)
 
@@ -59,8 +60,8 @@ mydrawers runs can use `http://localhost:8080/mcp`.
 When an app connects, you see its name and where it comes from, and you decide for each module (notes, tasks, drawers)
 if it gets no access, may only read, or may also write. It never gets more than it asked for, and an app connected
 before a module was added has to be connected again to use it. The
-[family memory](docs/memory.md) is not chosen separately: every connected app can read and change it. You can
-disconnect an app at any time.
+[memory](docs/memory.md) is not chosen separately: every connected app can read and change it, and sees the names of the
+members. You can disconnect an app at any time.
 
 What the AI can do:
 
@@ -95,9 +96,10 @@ What the AI can do:
 | `drawer_values_delete` | Delete such numbers **for good**: there is no trash for them. |
 | `drawer_comments_list`, `drawer_comments_add` | Read what the members say about an item, and add a comment. |
 | `drawer_comments_delete` | Delete a comment **for good**: there is no trash for them. Only its author or the owner of the drawer can. |
-| `memory_list` | Find your own memories and the shared ones of the family. |
-| `memory_save`, `memory_update` | Save a short fact, private or shared with **all** members, or change it. |
-| `memory_delete` | Delete a memory **for good**: there is no trash. Only an admin can delete a shared one. |
+| `memory_start` | At the start of a chat: who you and the members are, today's date, at most 30 shared facts about who each member is, and the last changed of the other memories, at most 10 private and 10 shared. |
+| `memory_list` | Find your own memories and the shared ones of the group, or see the old versions of one of your own. |
+| `memory_save`, `memory_update` | Save short facts, up to 20 at once, private or shared with **all** members, or change one. Only an admin can make a shared one private. |
+| `memory_delete` | Delete a memory **for good**, with its old versions: there is no trash. Only an admin can delete a shared one. |
 
 mydrawers sends nothing to your phone; your AI app does. Ask it for a scheduled check of your inbox and agenda.
 Apps that support MCP Events, such as ChatGPT, can also be told by the server when the inbox has something new; that

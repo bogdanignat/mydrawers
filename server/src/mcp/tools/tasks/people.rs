@@ -7,6 +7,7 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    actor::name_without_email,
     mcp::{
         caller::Caller,
         server::Server,
@@ -34,7 +35,7 @@ impl From<model::Profile> for Profile {
     fn from(profile: model::Profile) -> Self {
         Self {
             id: profile.id,
-            name: profile.name,
+            name: name_without_email(&profile.name),
             timezone: profile.timezone,
         }
     }

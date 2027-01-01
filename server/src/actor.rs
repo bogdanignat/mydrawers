@@ -87,6 +87,20 @@ pub fn fold_search(text: &str) -> String {
         .collect()
 }
 
+/// The name to show to AI apps. An account made without a name has its email address as one. Of every
+/// address in a name, only the part before the `@` is shown.
+pub fn name_without_email(name: &str) -> String {
+    let words = name.split(char::is_whitespace).map(|word| {
+        // `<ana@example.com>` is an address too, but `@ana` is not.
+        let address = word.trim_start_matches(['<', '(', '[', '"', '\'', ',', ';', '@']);
+        match address.split_once('@') {
+            Some((local, _)) => local.replace(['<', '(', '[', '"', ',', ';'], " "),
+            None => word.to_owned(),
+        }
+    });
+    words.collect::<Vec<_>>().join(" ").trim().to_owned()
+}
+
 /// The trimmed text, if it has between 1 and `max_chars` characters on one line.
 pub fn line(raw: &str, max_chars: usize) -> Option<String> {
     let text = raw.trim();
@@ -112,6 +126,30 @@ mod tests {
             // So the key of a row can be made from its old key.
             assert_eq!(fold_search(&fold(text)), folded, "{text:?}");
             assert_eq!(fold_search(folded), folded, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_never_shows_an_email_address() {
+        for (name, shown) in [
+            ("ana.pop@example.com", "ana.pop"),
+            (" ana@example.com ", "ana"),
+            // The address was too long for a name, so its end is missing.
+            ("ana@exam", "ana"),
+            ("ana@", "ana"),
+            ("Ana Pop", "Ana Pop"),
+            ("Ana @ home", "Ana @ home"),
+            ("@ana", "@ana"),
+            ("@ana@example.com", "ana"),
+            ("Ana <ana@example.com>", "Ana ana"),
+            ("Ana<ana@example.com>", "Ana ana"),
+            ("(ana@example.com) Pop", "ana Pop"),
+            ("'ana@example.com', \"ion@example.com\"", "ana ion"),
+            ("ana@example.com,ion@example.com", "ana"),
+            ("Assistant ana@example.com", "Assistant ana"),
+            ("Ana (home) <3", "Ana (home) <3"),
+        ] {
+            assert_eq!(name_without_email(name), shown, "{name:?}");
         }
     }
 

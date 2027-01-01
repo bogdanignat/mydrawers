@@ -8,6 +8,7 @@ mod instructions;
 mod note_view;
 mod resources;
 mod server;
+mod skill;
 pub mod stdio;
 mod tools;
 

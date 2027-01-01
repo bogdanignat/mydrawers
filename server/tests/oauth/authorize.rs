@@ -84,6 +84,7 @@ async fn page_shows_who_asks_for_what() {
         r#"value="write" selected"#,
         "Approve only if you started this connection yourself, just now.",
         "can also read and save your personal memory",
+        "at the start of conversations, and sees the names of the members",
     ] {
         assert!(page.contains(shown), "{shown}: {page}");
     }

@@ -66,6 +66,11 @@ impl Caller {
         self.actor.user.role == Role::Admin && self.writes_everything
     }
 
+    /// The memory, with its skill, is for everyone who has access to something.
+    pub fn may_use_memory(&self) -> bool {
+        !self.scopes.is_empty()
+    }
+
     /// A tool of a module or of the inbox needs the right to write in it unless it is marked as
     /// read-only.
     pub fn may_use(&self, access: ToolAccess, tool: &Tool) -> bool {
@@ -77,7 +82,7 @@ impl Caller {
         match access {
             ToolAccess::Module(module) => self.may(module, needed),
             ToolAccess::Inbox => !self.inbox_kinds(needed).is_empty(),
-            ToolAccess::AnyMember => !self.scopes.is_empty(),
+            ToolAccess::AnyMember => self.may_use_memory(),
             ToolAccess::ServerAdmin => self.may_use_server(),
         }
     }

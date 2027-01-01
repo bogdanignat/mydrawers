@@ -65,9 +65,13 @@ impl From<memory::Error> for Failure {
         use memory::Error::*;
         let advice = match &error {
             NotFound => " Use memory_list to find the right id.",
-            Forbidden => " Only an admin can delete a shared memory or make it private again.",
+            Forbidden => {
+                " Only an admin can delete a shared memory or make it private, and only its owner can \
+                 read its old versions."
+            }
             Conflict { .. } => " Read it again with memory_list before changing it.",
-            Invalid(_) => "",
+            Invalid(_) | Full { .. } => "",
+            At { .. } => " Nothing in this call was saved.",
             Internal(details) => log(details),
         };
         Self(format!("{error}{advice}"))

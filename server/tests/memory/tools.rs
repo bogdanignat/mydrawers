@@ -1,9 +1,6 @@
 use axum::http::{StatusCode, header};
 use mydrawers::{
-    memory::{
-        model::Visibility::{Private, Shared},
-        service,
-    },
+    memory::model::Visibility::{Private, Shared},
     repo::mcp_tokens,
 };
 use rmcp::serde_json::{Value, json};
@@ -14,8 +11,14 @@ use crate::{
         family::Family,
         mcp::{Client, LEGACY, TOKEN_NAME, body, message, post, token},
     },
-    state,
+    save_one, state,
 };
+
+/// Saves one memory and returns it.
+async fn save(client: &Client<'_>, memory: Value) -> Value {
+    let arguments = json!({ "memories": [memory] });
+    client.ok("memory_save", arguments).await["memories"][0].clone()
+}
 
 /// The texts that `memory_list` returns, in their order.
 async fn texts(client: &Client<'_>, arguments: Value) -> Vec<String> {
@@ -32,11 +35,11 @@ async fn memories_go_through_the_tools() {
     let ion = Client::new(&family.app, &family.member, "tasks:write").await;
 
     let secret = json!({ "text": "Ion likes short answers" });
-    let secret = ion.ok("memory_save", secret).await;
+    let secret = save(&ion, secret).await;
     assert_eq!(secret["visibility"], "private");
     assert_eq!(secret["topic"], "");
     let nuts = json!({ "text": "No nuts", "topic": "Food", "visibility": "shared" });
-    let nuts = ion.ok("memory_save", nuts).await;
+    let nuts = save(&ion, nuts).await;
     let id = &nuts["id"];
 
     assert_eq!(texts(&maria, json!({})).await, ["No nuts"]);
@@ -58,7 +61,7 @@ async fn memories_go_through_the_tools() {
     let expected = json!({
         "id": id, "text": "No peanuts", "topic": "Food", "visibility": "shared",
         "owned_by_you": true, "owner_name": "Ion", "changed_by": TOKEN_NAME, "version": 2,
-        "updated_at": updated_at,
+        "is_current": true, "updated_at": updated_at,
     });
     assert_eq!(page, json!({ "memories": [expected], "has_more": false }));
     let seen = maria.ok("memory_list", json!({})).await;
@@ -75,8 +78,8 @@ async fn memories_go_through_the_tools() {
 async fn the_access_rules_hold_through_the_tools() {
     let family = Family::new().await;
     let (db, owner) = (family.db(), &family.owner);
-    let shared = service::save(db, owner, None, "Common", Shared).await;
-    let private = service::save(db, owner, None, "Secret", Private).await;
+    let shared = save_one(db, owner, None, "Common", Shared).await;
+    let private = save_one(db, owner, None, "Secret", Private).await;
     let (shared, private) = (shared.unwrap().id, private.unwrap().id);
     let ion = Client::new(&family.app, &family.member, "notes:write").await;
 
@@ -85,7 +88,7 @@ async fn the_access_rules_hold_through_the_tools() {
         let unshare = json!({ "id": id, "expected_version": 1, "visibility": "private" });
         for (tool, arguments) in [
             ("memory_update", unshare),
-            ("memory_delete", json!({ "id": id })),
+            ("memory_delete", json!({ "id": id, "expected_version": 1 })),
         ] {
             let message = ion.refused(tool, arguments).await;
             assert!(message.contains(reason), "{tool}: {message}");
@@ -98,12 +101,13 @@ async fn the_access_rules_hold_through_the_tools() {
 async fn a_token_that_only_reads_notes_can_use_every_tool() {
     let family = Family::new().await;
     let client = Client::new(&family.app, &family.owner, "notes:read").await;
-    let saved = client.ok("memory_save", json!({ "text": "Fact" })).await;
+    let saved = save(&client, json!({ "text": "Fact" })).await;
     let id = &saved["id"];
     let change = json!({ "id": id, "expected_version": 1, "text": "New fact" });
     client.ok("memory_update", change).await;
     assert_eq!(texts(&client, json!({})).await, ["New fact"]);
-    client.ok("memory_delete", json!({ "id": id })).await;
+    let delete = json!({ "id": id, "expected_version": 2 });
+    client.ok("memory_delete", delete).await;
     assert!(texts(&client, json!({})).await.is_empty());
 }
 
@@ -116,8 +120,9 @@ async fn a_token_without_access_to_an_enabled_module_is_refused() {
         let client = Client::with_token(&app, &token);
         assert!(client.tool_names().await.is_empty(), "{scopes}");
         for (tool, arguments) in [
+            ("memory_start", json!({})),
             ("memory_list", json!({})),
-            ("memory_save", json!({ "text": "Fact" })),
+            ("memory_save", json!({ "memories": [{ "text": "Fact" }] })),
         ] {
             let message = client.refused(tool, arguments).await;
             assert!(message.contains("no access to anything"), "{message}");
@@ -134,7 +139,7 @@ async fn a_revoked_token_is_refused() {
     let family = Family::new().await;
     let (db, user_id) = (family.db(), &family.owner.user.id);
     let token = token(db, user_id, "notes:write").await;
-    let save = json!({ "name": "memory_save", "arguments": { "text": "Fact" } });
+    let save = json!({ "name": "memory_save", "arguments": { "memories": [{ "text": "Fact" }] } });
     let save = message(LEGACY, "tools/call", save);
     let status = async || {
         let request = post()
@@ -154,19 +159,32 @@ async fn a_revoked_token_is_refused() {
 async fn invalid_input_is_refused() {
     let family = Family::new().await;
     let client = Client::new(&family.app, &family.owner, "notes:write").await;
-    let saved = client.ok("memory_save", json!({ "text": "Fact" })).await;
+    let saved = save(&client, json!({ "text": "Fact" })).await;
     let id = &saved["id"];
     let before = state(&family).await;
     let unknown = "unknown field `owner`";
     for (tool, arguments, reason) in [
         ("memory_list", json!({ "owner": "x" }), unknown),
-        ("memory_save", json!({ "text": "x", "owner": "x" }), unknown),
+        (
+            "memory_save",
+            json!({ "memories": [{ "text": "x", "owner": "x" }] }),
+            unknown,
+        ),
         (
             "memory_update",
             json!({ "id": id, "expected_version": 1, "text": "x", "owner": "x" }),
             unknown,
         ),
-        ("memory_delete", json!({ "id": id, "owner": "x" }), unknown),
+        (
+            "memory_delete",
+            json!({ "id": id, "expected_version": 1, "owner": "x" }),
+            unknown,
+        ),
+        (
+            "memory_list",
+            json!({ "history_of": id, "query": "Fact" }),
+            "cannot be used together",
+        ),
         (
             "memory_list",
             json!({ "visibility": "all" }),
@@ -174,12 +192,32 @@ async fn invalid_input_is_refused() {
         ),
         (
             "memory_save",
-            json!({ "text": "two\nlines" }),
-            "on one line",
+            json!({ "memories": [{ "text": "Good" }, { "text": "two\nlines" }] }),
+            "memories[1]: The text must have between 1 and 300 characters, on one line. Nothing in \
+             this call was saved.",
         ),
     ] {
         let message = client.refused(tool, arguments).await;
         assert!(message.contains(reason), "{tool}: {message}");
     }
     assert_eq!(state(&family).await, before);
+}
+
+#[tokio::test]
+async fn only_the_owner_reads_every_version() {
+    let family = Family::new().await;
+    let ion = Client::new(&family.app, &family.member, "notes:read").await;
+    let ana = Client::new(&family.app, &family.owner, "notes:read").await;
+    let shared = json!({ "text": "No nuts", "visibility": "shared" });
+    let id = &save(&ion, shared).await["id"];
+    let change = json!({ "id": id, "expected_version": 1, "text": "No peanuts" });
+    ana.ok("memory_update", change).await;
+
+    let history = ion.ok("memory_list", json!({ "history_of": id })).await;
+    let versions = history["memories"].as_array().unwrap().iter();
+    let versions = versions.map(|one| json!([one["version"], one["is_current"], one["text"]]));
+    let expected = [json!([2, true, "No peanuts"]), json!([1, false, "No nuts"])];
+    assert_eq!(versions.collect::<Vec<_>>(), expected);
+    let refused = ana.refused("memory_list", json!({ "history_of": id }));
+    assert!(refused.await.contains("only its owner"));
 }

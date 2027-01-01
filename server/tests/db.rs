@@ -452,6 +452,36 @@ async fn links_are_added_to_a_database_that_has_items() {
 }
 
 #[tokio::test]
+async fn memories_from_before_versions_stay_as_they_were() {
+    let (_directory, path, old) = with_drawer(18).await;
+    let data = "INSERT INTO memories (id, owner_id, visibility, topic, text, search_key, version,
+                              last_actor_type, last_actor_id, last_actor_label, created_at,
+                              updated_at)
+            VALUES ('bus', 'ana', 'private', 'Școală', 'Bea takes the BUS', 'școală bea takes the bus',
+                    7, 'mcp', 'ion', 'Assistant', 5, 6),
+                   ('nuts', 'ana', 'shared', '', 'No nuts', ' no nuts', 1, 'user', 'ana', 'Ana', 7, 7)";
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    let before =
+        "SELECT group_concat(concat_ws('|', id, owner_id, visibility, topic, text, search_key,
+            version, last_actor_type, last_actor_id, last_actor_label, created_at, updated_at), ' '
+            ORDER BY id)
+        FROM memories";
+    let before = pragma(&old, before).await;
+    old.close().await;
+
+    let new = db::open(&path).await.unwrap();
+    // One row for each memory: lost versions are not made up.
+    let after =
+        "SELECT group_concat(concat_ws('|', id, owner_id, visibility, topic, text, search_key,
+            version, last_actor_type, last_actor_id, last_actor_label, created_at, updated_at), ' '
+            ORDER BY id)
+        FROM memories JOIN memory_versions ON memory_id = id";
+    assert_eq!(pragma(&new, after).await, before);
+    let broken = "SELECT COUNT(*) || '' FROM pragma_foreign_key_check";
+    assert_eq!(pragma(&new, broken).await, "0");
+}
+
+#[tokio::test]
 async fn connections_use_the_expected_settings() {
     let app = TestApp::without_users(&[]).await;
     assert_eq!(pragma(&app.state.db, "PRAGMA journal_mode").await, "wal");

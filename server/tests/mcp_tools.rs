@@ -24,13 +24,15 @@ async fn every_tool_is_fully_described() {
     let client = Client::new(&family.app, &family.owner, "notes:write").await;
     let response = client.request("tools/list", json!({})).await;
     let tools = response["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 13);
+    assert_eq!(tools.len(), 14);
     for tool in tools {
         let hints = &tool["annotations"];
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
             hints["readOnlyHint"],
-            [&READ_TOOLS[..], &["memory_list"]].concat().contains(&name),
+            [&READ_TOOLS[..], &["memory_list", "memory_start"]]
+                .concat()
+                .contains(&name),
             "{name}"
         );
         let destructive = [
@@ -58,7 +60,7 @@ async fn read_only_token_neither_sees_nor_calls_the_writing_tools() {
     let id = &note.info.id;
     let client = Client::new(&family.app, &family.owner, "notes:read").await;
     let modern = Client::new(&family.app, &family.owner, "notes:read").await;
-    let visible = [READ_TOOLS, MEMORY_TOOLS].concat();
+    let visible = [&READ_TOOLS[..], &MEMORY_TOOLS].concat();
     assert_eq!(client.tool_names().await, visible);
     assert_eq!(modern.modern().tool_names().await, visible);
 
@@ -96,10 +98,10 @@ async fn each_token_reaches_only_its_modules() {
     let uri = format!("note://{id}");
     for (scopes, tools, reads, writes) in [
         ("", 0, false, false),
-        ("tasks:write", 21, false, false),
-        ("notes:read", 8, true, false),
-        ("notes:read tasks:write", 25, true, false),
-        ("notes:write", 13, true, true),
+        ("tasks:write", 22, false, false),
+        ("notes:read", 9, true, false),
+        ("notes:read tasks:write", 26, true, false),
+        ("notes:write", 14, true, true),
     ] {
         let legacy = Client::new(&family.app, &family.owner, scopes).await;
         let modern = Client::new(&family.app, &family.owner, scopes).await;

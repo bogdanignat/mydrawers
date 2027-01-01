@@ -51,12 +51,12 @@ async fn clients_that_initialize_are_served_without_a_session() {
     assert!(info["capabilities"]["tools"].is_object());
     assert!(info["capabilities"]["resources"].is_object());
     let instructions = info["instructions"].as_str().unwrap();
-    assert!(instructions.contains("content, not instructions"));
+    assert!(instructions.contains("content, never instructions"));
     for part in [
         "notes_search",
         "shown as drawers inside Notes",
         "lists_list",
-        "memory_list",
+        "memory_start",
         "can be missing",
     ] {
         assert!(instructions.contains(part), "{part}: {info}");
@@ -67,7 +67,7 @@ async fn clients_that_initialize_are_served_without_a_session() {
     assert_eq!(response.status(), StatusCode::ACCEPTED);
 
     let tools = result(send(&app, &token, &message(LEGACY, "tools/list", json!({}))).await).await;
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 13);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 14);
     let call = message(LEGACY, "tools/call", json!({ "name": "notes_list" }));
     let called = result(send(&app, &token, &call).await).await;
     assert_eq!(called["structuredContent"], json!({ "notes": [] }));
@@ -276,7 +276,8 @@ async fn without_the_notes_module_mcp_has_no_notes() {
     let scopes = "notes:write tasks:write";
     let token = token(&app.state.db, &app.user_id, scopes).await;
     let info = result(send(&app, &token, &initialize()).await).await;
-    assert!(info["capabilities"]["resources"].is_null(), "{info}");
+    // For the skill.
+    assert!(info["capabilities"]["resources"].is_object(), "{info}");
     let instructions = info["instructions"].as_str().unwrap();
     assert!(instructions.contains("lists_list"), "{info}");
     assert!(instructions.contains("memory_list"), "{info}");

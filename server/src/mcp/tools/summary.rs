@@ -3,6 +3,7 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    actor::name_without_email,
     notes::model::{self, Actor, NoteInfo},
     repo::members,
 };
@@ -45,14 +46,14 @@ impl From<members::Person> for Person {
     fn from(person: members::Person) -> Self {
         Self {
             id: person.id,
-            name: person.name,
+            name: name_without_email(&person.name),
         }
     }
 }
 
 impl From<(String, String)> for Person {
     fn from((id, name): (String, String)) -> Self {
-        Self { id, name }
+        members::Person { id, name }.into()
     }
 }
 
@@ -85,11 +86,11 @@ impl NoteSummary {
             tags: note.tags().into_iter().map(str::to_owned).collect(),
             id: note.id,
             title: note.title,
-            owner: note.owner_name,
+            owner: name_without_email(&note.owner_name),
             visibility: note.visibility.into(),
             folder_id: note.folder_id,
             version: note.version,
-            last_changed_by: note.last_actor.label,
+            last_changed_by: name_without_email(&note.last_actor.label),
             updated_at: iso_date(note.updated_at),
         }
     }

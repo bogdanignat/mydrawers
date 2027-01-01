@@ -23,8 +23,11 @@ One Rust binary, one SQLite file, one container.
   drawers, for users.
 - `server/src/storage/`: the optional S3 bucket with the content of the files in drawers, used only through
   `drawers::files`. `docs/files.md`: setup, limits and backup.
-- `server/src/memory/`: short, durable facts about the family. Only through MCP, without web pages; not a module, so
-  it is always on. `docs/memory.md`: how it works, for users, with a skill to copy.
+- `server/src/memory/`: short, durable facts about the group (a family or friends). Only through MCP, without web
+  pages; not a module, so it is always on. `start.rs`: what `memory_start` gives at the start of a conversation.
+  `docs/memory.md`: how it works, for users.
+- `server/skills/memory/SKILL.md`: the skill about the memory, served by `mcp/skill.rs`. Its frontmatter has only a name
+  and a description, each on one line. No data of the group goes in it.
 - `server/src/tasks/inbox/`: what each user has to be told, on if `tasks` or `drawers` is enabled. Changes of lists and
   tasks write to it in their own transaction (`events.rs`); reminders, also those of items in drawers
   (`drawers/reminders.rs`), are added when it is read (`collect`, safe to repeat).
@@ -90,10 +93,14 @@ docker compose exec mydrawers mydrawers admin reset-password --email <email>
   `may_use` for tools, by the `ToolAccess` declared in `mcp::tools::by_module`. `Module(m)` needs `read` on the
   module if the tool has `read_only_hint = true`, otherwise `write`. `Inbox` needs the same on at least one of `tasks`
   and `drawers`, and gives only the kinds of the modules where the token has it (`Caller::inbox_kinds`). `AnyMember`
-  (`memory`) needs any active token with access to at least one enabled module, even if only to read. `ServerAdmin`
+  (`memory`) needs any active token with access to at least one enabled module, even if only to read; so does the skill
+  (`Caller::may_use_memory`). `ServerAdmin`
   works on the whole server: only an admin may use it, with `write` on all enabled modules. The only exceptions are for what an app does without its
   token, so its rights are read again each time: `events::access` before each webhook, and `auth::credential`
   for the files that it sends to `/uploads`.
+- The instructions of the server (`mcp/instructions.rs`) stay under 4,000 characters, with the memory first: Claude Code
+  cuts them at 4,096. Details about a tool go in its description or in those of its fields.
+- Names of members go to an app only through `actor::name_without_email`.
 - What events send has only ids, kinds and times, never titles or names, and the log never has the secret or
   the full address of a webhook.
 - Scopes are `<module>:read` and `<module>:write` (`auth/scopes.rs`). `write` includes `read` only in the

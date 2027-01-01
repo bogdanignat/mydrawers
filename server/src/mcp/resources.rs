@@ -1,5 +1,5 @@
 //! Notes as `note://{id}` resources, next to the pages that show notes and charts in a chat. Each needs
-//! the right to read its module.
+//! the right to read its module. The skill, which is found with `skills/list`, needs what the memory needs.
 
 use rmcp::{
     ErrorData,
@@ -10,8 +10,9 @@ use rmcp::{
 };
 use sqlx::SqlitePool;
 
-use super::{caller::Caller, chart_view, internal_error, note_view};
+use super::{caller::Caller, chart_view, internal_error, note_view, skill};
 use crate::{
+    actor::name_without_email,
     auth::scopes::Access,
     config::Module,
     notes::{Error, model::NoteFilter, service},
@@ -29,7 +30,7 @@ pub async fn list(db: &SqlitePool, caller: &Caller) -> Result<ListResourcesResul
         let notes = page.map_err(protocol_error)?.notes.into_iter();
         resources.extend(notes.map(|note| {
             Resource::new(format!("{SCHEME}{}", note.id), note.title)
-                .with_description(format!("Note of {}", note.owner_name))
+                .with_description(format!("Note of {}", name_without_email(&note.owner_name)))
                 .with_mime_type(MIME_TYPE)
         }));
         resources.push(note_view::resource());
@@ -60,6 +61,9 @@ pub async fn read(
     caller: &Caller,
     uri: String,
 ) -> Result<ReadResourceResponse, ErrorData> {
+    if uri == skill::URI {
+        return Ok(answer(skill::read(caller)?));
+    }
     let module = match uri.as_str() {
         chart_view::URI => Module::Drawers,
         _ => Module::Notes,
@@ -80,8 +84,12 @@ pub async fn read(
             ResourceContents::text(note.content_md, uri).with_mime_type(MIME_TYPE)
         }
     };
+    Ok(answer(contents))
+}
+
+fn answer(contents: ResourceContents) -> ReadResourceResponse {
     let result = ReadResourceResult::new(vec![contents]);
-    Ok(result.with_cache_scope(CacheScope::Private).into())
+    result.with_cache_scope(CacheScope::Private).into()
 }
 
 fn protocol_error(error: Error) -> ErrorData {

@@ -109,7 +109,7 @@
         <p class="text-sm text-muted">{{ field.explanation }}</p>
       </div>
       {% endfor %}
-      <p class="text-sm text-muted">Every token can also read and save your personal memory and the shared memory of your family.</p>
+      <p class="text-sm text-muted">Every token can also read and save your personal memory and the shared memory of your group. The app reads some of it at the start of conversations, and sees the names of the members.</p>
     </fieldset>
     {{ ui::select("Expires after", "lifetime", crate::pages::connect::LIFETIMES, form.lifetime) }}
     {{ ui::primary("Create token") }}

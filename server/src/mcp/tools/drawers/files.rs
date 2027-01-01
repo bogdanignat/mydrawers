@@ -47,8 +47,9 @@ struct CreatedLink {
 #[tool_router(router = drawer_file_tools, vis = "pub(super)")]
 impl Server {
     /// Get a link with which you can add one file, such as a PDF or a picture, to an item. Use it only if
-    /// you can run a command or send an HTTP request yourself: send the file to the link with PUT. It
-    /// works once, for 10 minutes, and only for a file of exactly this size. If the answer says that the
+    /// you can run a command or send an HTTP request yourself: send the file to the link with PUT, never
+    /// through a tool. Otherwise give the user the `web_url` of the item, where he can upload it himself.
+    /// It works once, for 10 minutes, and only for a file of exactly this size. If the answer says that the
     /// link was not used, wait a few seconds and try the same one again; after any other failure, ask for
     /// another one. After the upload, read the item with drawer_items_read to confirm that the file is
     /// there.
