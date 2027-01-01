@@ -18,7 +18,7 @@ pub fn title(raw: &str) -> Result<String> {
 
 pub fn folder_name(raw: &str) -> Result<String> {
     line(raw, 100).ok_or(Error::Invalid(
-        "The drawer name must have between 1 and 100 characters, on one line.",
+        "The folder name must have between 1 and 100 characters, on one line.",
     ))
 }
 

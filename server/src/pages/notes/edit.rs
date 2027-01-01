@@ -87,7 +87,7 @@ pub async fn create(
     };
     let error = match created {
         Ok(note) => return Ok(back_to(&note.info)),
-        Err(Error::NotFound) => "This drawer does not exist anymore.",
+        Err(Error::NotFound) => "This folder does not exist anymore.",
         Err(Error::Invalid(error)) => error,
         Err(error) => return Err(error.into()),
     };
@@ -142,7 +142,7 @@ pub async fn save(
         Err(Error::Invalid(error)) => error,
         // Either the note or the folder.
         Err(Error::NotFound) => match service::read(&state.db, &actor, &id).await {
-            Ok(_) => "This drawer does not exist anymore.",
+            Ok(_) => "This folder does not exist anymore.",
             Err(Error::NotFound) => return gone(&state, &actor, form).await,
             Err(error) => return Err(error.into()),
         },

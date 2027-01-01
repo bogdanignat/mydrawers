@@ -160,14 +160,14 @@ async fn a_conflict_does_not_undo_a_move() {
         let page = send(&site.owner, &[("folder", chosen), ("original_folder", "")]).await;
         assert!(page.contains(&format!("<option value=\"{selected}\" selected>")));
         assert!(page.contains(&format!("name=\"original_folder\" value=\"{kitchen}\"")));
-        assert!(page.contains("Drawer: Kitchen</p>") && page.contains("Visibility: shared</p>"));
+        assert!(page.contains("Folder: Kitchen</p>") && page.contains("Visibility: shared</p>"));
     }
     let unmoved = [("folder", kitchen.as_str()), ("original_folder", &kitchen)];
     let page = send(&site.owner, &unmoved).await;
-    assert!(!page.contains("Drawer: "));
+    assert!(!page.contains("Folder: "));
     for fields in [&[][..], &[("folder", "")]] {
         let page = send(&site.member, fields).await;
-        assert!(!page.contains("Drawer: ") && !page.contains("Kitchen"));
+        assert!(!page.contains("Folder: ") && !page.contains("Kitchen"));
         assert!(page.contains("Visibility: shared</p>"));
     }
 

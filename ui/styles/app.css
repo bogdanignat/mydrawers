@@ -1,7 +1,6 @@
 @import "tailwindcss" source(none);
 @plugin "@tailwindcss/typography";
 @source "../templates";
-@source inline("depth-{0..7}");
 @source inline("bg-drawer-{sage,ochre,slate,amber,emerald,sky,rose,violet}");
 @source inline("text-chart-{1..6}");
 
@@ -36,6 +35,9 @@
   --color-brass: light-dark(#d9b566, #b8944a);
   --color-brass-deep: light-dark(#94702b, #6d5220);
   --color-paper: light-dark(#f6ecd2, #dccfae);
+  /* The cardboard folders of notes. */
+  --color-manila: light-dark(#ecd5a3, #5f4b2c);
+  --color-manila-deep: light-dark(#d0ad6c, #43351e);
   /* The items on a chart. None is close to `danger`, which marks the values outside their limits. */
   --color-chart-1: var(--color-accent);
   --color-chart-2: light-dark(#a8740f, #e0b84f);
@@ -69,11 +71,6 @@
   }
 }
 
-/* A folder's place in the tree. */
-@utility depth-* {
-  margin-inline-start: calc(--value(integer) * 1rem);
-}
-
 /* The hole of a drawer, in the dark wood of the cabinet. */
 @utility cabinet {
   background-color: var(--color-wood-deep);
@@ -95,6 +92,16 @@
 @utility brass {
   background-image: linear-gradient(to bottom, var(--color-brass), var(--color-brass-deep));
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+}
+
+/* The front of a folder, over the paper in it. */
+@utility cardboard {
+  background-color: var(--color-manila);
+  background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.1), rgb(0 0 0 / 0.05));
+  box-shadow:
+    0 -1px 2px rgb(0 0 0 / 0.2),
+    0 1px 3px rgb(0 0 0 / 0.3),
+    inset 0 1px 0 rgb(255 255 255 / 0.2);
 }
 
 /* Rendered Markdown, on top of `prose`. */

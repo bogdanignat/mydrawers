@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use askama::Template;
 use axum::{
     extract::{Form, State, rejection::FormRejection},
@@ -24,6 +26,8 @@ const PATH: &str = "/folders";
 struct FoldersPage {
     shell: Shell,
     folders: Vec<FolderRow>,
+    /// How many notes are in a folder, by its id.
+    counts: HashMap<String, i64>,
     /// What the user typed for the new folder.
     form: CreateForm,
     error: Option<&'static str>,
@@ -70,6 +74,7 @@ pub async fn list(
     render(&FoldersPage {
         shell: Shell::open(&state, &actor.user, PATH).await?,
         folders: folder_rows(&state.db, &actor).await?,
+        counts: folders::note_counts(&state.db, &actor).await?,
         form: CreateForm::default(),
         error: None,
     })
@@ -87,6 +92,7 @@ pub async fn create(
             let page = render(&FoldersPage {
                 shell: Shell::open(&state, &actor.user, PATH).await?,
                 folders: folder_rows(&state.db, &actor).await?,
+                counts: folders::note_counts(&state.db, &actor).await?,
                 form,
                 error: Some(error),
             })?;

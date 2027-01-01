@@ -5,10 +5,16 @@
 
 {% block content %}
 <div class="flex flex-wrap items-center justify-between gap-3">
-  {{ ui::heading(heading) }}
+  {# Without `min-w-0`, a long name would make the page wider than the screen. #}
+  <div class="min-w-0">
+    {% if let Some((href, name)) = parent %}
+    <a class="inline-flex min-h-11 max-w-full items-center gap-1 text-sm text-muted underline-offset-4 hover:text-ink hover:underline lg:min-h-9" href="{{ href }}">{{ icons::icon("chevron", "size-4 rotate-90") }}<span class="sr-only">Up to</span> <span class="truncate">{{ name }}</span></a>
+    {% endif %}
+    {{ ui::heading(heading) }}
+  </div>
   <div class="flex gap-2">
     {% if let Some(id) = folder_id %}
-    {{ ui::link(format!("/folders/{id}"), "Edit drawer") }}
+    {{ ui::link(format!("/folders/{id}"), "Edit folder") }}
     {{ ui::primary_link(format!("/notes/new?folder={id}"), "New note") }}
     {% else %}
     {{ ui::primary_link("/notes/new", "New note") }}
@@ -16,6 +22,13 @@
   </div>
 </div>
 {% include "notes/nav.html" %}
+{% if !folders.is_empty() %}
+<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Folders">
+  {% for folder in folders %}
+  {{ notes::folder_card(crate::pages::notes::links::folder(folder.id), folder, counts) }}
+  {% endfor %}
+</ul>
+{% endif %}
 {% if notes.is_empty() %}
 <p class="py-10 text-center text-muted">There are no notes here.</p>
 {% else %}

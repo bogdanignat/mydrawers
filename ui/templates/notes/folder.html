@@ -1,6 +1,6 @@
 {% extends "shell.html" %}
 
-{% block title %}Drawer {{ path }} · mydrawers{% endblock %}
+{% block title %}Folder {{ path }} · mydrawers{% endblock %}
 
 {% block content %}
 {{ ui::heading(path) }}
@@ -15,9 +15,9 @@
     {{ ui::primary("Move") }}
   </form>
   <form class="space-y-3 border-t border-line pt-6" method="post" action="/folders/{{ id }}/delete">
-    <p class="text-sm text-muted">Only an empty drawer can be deleted.</p>
-    {{ ui::danger("Delete drawer") }}
+    <p class="text-sm text-muted">Only an empty folder can be deleted.</p>
+    {{ ui::danger("Delete folder") }}
   </form>
 </div>
-{{ ui::link("/folders", "All drawers") }}
+{{ ui::link("/folders", "All folders") }}
 {% endblock %}

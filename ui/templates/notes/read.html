@@ -27,9 +27,9 @@
       {% if can_trash %}{{ ui::post(format!("/notes/{}/trash", self.note.id), "Move to trash") }}{% endif %}
       {% if can_move && !folders.is_empty() %}
       <details class="group open:w-full">
-        <summary class="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md border border-line bg-surface ps-3 pe-2 text-sm font-medium hover:bg-hover lg:min-h-9">Move to a drawer<span class="group-open:rotate-180">{{ icons::icon("chevron") }}</span></summary>
+        <summary class="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md border border-line bg-surface ps-3 pe-2 text-sm font-medium hover:bg-hover lg:min-h-9">Move to a folder<span class="group-open:rotate-180">{{ icons::icon("chevron") }}</span></summary>
         <form class="mt-2 flex max-w-md flex-wrap items-end gap-3" method="post" action="/notes/{{ note.id }}/move">
-          <div class="min-w-48 flex-1">{{ ui::folder_select("Drawer", "folder", folders, note.folder_id.as_deref().unwrap_or_default(), "No drawer") }}</div>
+          <div class="min-w-48 flex-1">{{ ui::folder_select("Folder", "folder", folders, note.folder_id.as_deref().unwrap_or_default(), "No folder") }}</div>
           {{ ui::primary("Move") }}
         </form>
       </details>

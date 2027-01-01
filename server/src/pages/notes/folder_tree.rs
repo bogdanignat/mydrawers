@@ -1,6 +1,6 @@
 use crate::notes::model::Folder;
 
-/// A folder as a line in a list that shows the tree by indentation.
+/// A folder with its place in the tree.
 pub struct FolderRow {
     pub id: String,
     pub parent_id: Option<String>,
@@ -8,6 +8,15 @@ pub struct FolderRow {
     /// The name after those of its parents.
     pub path: String,
     pub depth: usize,
+    /// How many folders are directly in it.
+    pub subfolders: usize,
+}
+
+impl FolderRow {
+    /// The part of `path` before the name, empty at the top level.
+    pub fn parents(&self) -> &str {
+        self.path.strip_suffix(&self.name).unwrap_or_default()
+    }
 }
 
 /// Every folder right after its parent, otherwise in the order of `folders`.
@@ -42,12 +51,15 @@ fn append(
         }
         let path = format!("{prefix}{}", folder.name);
         let children_prefix = format!("{path} / ");
+        let is_inside = |child: &&Folder| child.parent_id.as_ref() == Some(&folder.id);
+        let subfolders = folders.iter().filter(is_inside);
         rows.push(FolderRow {
             id: folder.id.clone(),
             parent_id: folder.parent_id.clone(),
             name: folder.name.clone(),
             path,
             depth,
+            subfolders: subfolders.count(),
         });
         append(rows, folders, Some(&folder.id), &children_prefix, depth + 1);
     }

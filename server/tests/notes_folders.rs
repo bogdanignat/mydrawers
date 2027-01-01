@@ -3,7 +3,10 @@ mod common;
 use common::family::{Family, new_note, outcome};
 use mydrawers::notes::{
     folders,
-    model::{NewNote, NoteFilter, Visibility::Private},
+    model::{
+        NewNote, NoteFilter,
+        Visibility::{Private, Shared},
+    },
     service, trash,
 };
 
@@ -22,6 +25,41 @@ impl Family {
         }
         ids
     }
+}
+
+#[tokio::test]
+async fn only_the_active_notes_of_the_owner_are_counted() {
+    let family = Family::new().await;
+    let db = family.db();
+    let chain = family.chain("Folder", 2).await;
+    let create = async |actor, folder: &str, visibility| {
+        let note = NewNote {
+            folder_id: Some(folder.to_owned()),
+            ..new_note("Note", "text", visibility)
+        };
+        service::create(db, actor, note).await.unwrap().info.id
+    };
+    create(&family.owner, &chain[0], Private).await;
+    create(&family.owner, &chain[0], Shared).await;
+    let trashed = create(&family.owner, &chain[0], Private).await;
+    trash::put(db, &family.owner, &trashed).await.unwrap();
+    let inner = create(&family.owner, &chain[1], Private).await;
+    family.note("Loose", "text", Private).await;
+    let own = folders::create(db, &family.member, None, "Folder").await;
+    let own = own.unwrap().id;
+    create(&family.member, &own, Shared).await;
+
+    let counts = folders::note_counts(db, &family.owner).await.unwrap();
+    let expected = [(chain[0].clone(), 2), (chain[1].clone(), 1)];
+    assert_eq!(counts, expected.into());
+    let counts = folders::note_counts(db, &family.member).await.unwrap();
+    assert_eq!(counts, [(own, 1)].into());
+    let counts = folders::note_counts(db, &family.admin).await.unwrap();
+    assert!(counts.is_empty());
+
+    trash::put(db, &family.owner, &inner).await.unwrap();
+    let counts = folders::note_counts(db, &family.owner).await.unwrap();
+    assert_eq!(counts.get(&chain[1]), None);
 }
 
 #[tokio::test]
