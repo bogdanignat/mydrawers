@@ -1,20 +1,44 @@
 //! All SQL about memories. In every query that reads them for a user, `?1` is that user.
 
-use sqlx::SqliteExecutor;
+use sqlx::{SqliteConnection, SqliteExecutor};
 use uuid::Uuid;
 
-use super::model::{Actor, Memory, Visibility};
+use super::model::{Actor, Content, Memory, Visibility};
 use crate::{actor::fold, db::now};
 
-/// The columns of `Memory`, only for what a user can see: his own memories and the shared ones.
+/// The number of the current version of the row of `memories`.
+macro_rules! current_version {
+    () => {
+        "(SELECT MAX(version) FROM memory_versions WHERE memory_id = memories.id)"
+    };
+}
+
+/// The columns of `Memory`, for every version of every memory.
+macro_rules! select_versions {
+    () => {
+        concat!(
+            "SELECT memories.id, memories.owner_id, users.name AS owner_name, versions.visibility,
+                    versions.topic, versions.text, versions.version, versions.version = ",
+            current_version!(),
+            " AS is_current, versions.last_actor_type AS actor_type,
+                    versions.last_actor_id AS actor_id, versions.last_actor_label AS actor_label,
+                    memories.created_at, versions.updated_at
+             FROM memories JOIN users ON users.id = memories.owner_id
+                 JOIN memory_versions AS versions ON versions.memory_id = memories.id"
+        )
+    };
+}
+
+/// Only the current versions, and of them only what a user can see: his own memories and the shared
+/// ones. An old version never decides who sees a memory.
 macro_rules! select_visible {
     () => {
-        "SELECT memories.id, memories.owner_id, users.name AS owner_name, memories.visibility,
-                memories.topic, memories.text, memories.version,
-                memories.last_actor_type AS actor_type, memories.last_actor_id AS actor_id,
-                memories.last_actor_label AS actor_label, memories.created_at, memories.updated_at
-         FROM memories JOIN users ON users.id = memories.owner_id
-         WHERE (memories.owner_id = ?1 OR memories.visibility = 'shared')"
+        concat!(
+            select_versions!(),
+            " WHERE versions.version = ",
+            current_version!(),
+            " AND (memories.owner_id = ?1 OR versions.visibility = 'shared')"
+        )
     };
 }
 
@@ -42,9 +66,9 @@ pub async fn matching(
     sqlx::query_as(concat!(
         select_visible!(),
         " AND NOT EXISTS (SELECT 1 FROM json_each(?2) AS word
-                          WHERE instr(memories.search_key, word.value) = 0)
-          AND (?3 IS NULL OR memories.visibility = ?3)
-          ORDER BY memories.updated_at DESC, memories.id DESC LIMIT ?4"
+                          WHERE instr(versions.search_key, word.value) = 0)
+          AND (?3 IS NULL OR versions.visibility = ?3)
+          ORDER BY versions.updated_at DESC, memories.id DESC LIMIT ?4"
     ))
     .bind(user_id)
     .bind(serde_json::json!(words).to_string())
@@ -54,60 +78,94 @@ pub async fn matching(
     .await
 }
 
+/// Those that the user can see with the visibility and the search key of `content`. The last changed
+/// last.
+pub async fn with_key_of(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+    content: &Content,
+) -> sqlx::Result<Vec<Memory>> {
+    sqlx::query_as(concat!(
+        select_visible!(),
+        " AND versions.visibility = ?2 AND versions.search_key = ?3
+          ORDER BY versions.updated_at, memories.id"
+    ))
+    .bind(user_id)
+    .bind(content.visibility)
+    .bind(search_key(content))
+    .fetch_all(db)
+    .await
+}
+
+/// All versions of a memory that the user owns, the newest first.
+pub async fn versions(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+    id: &str,
+    limit: u32,
+) -> sqlx::Result<Vec<Memory>> {
+    sqlx::query_as(concat!(
+        select_versions!(),
+        " WHERE memories.owner_id = ?1 AND memories.id = ?2
+          ORDER BY versions.version DESC LIMIT ?3"
+    ))
+    .bind(user_id)
+    .bind(id)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
+fn search_key(content: &Content) -> String {
+    fold(&format!("{} {}", content.topic, content.text))
+}
+
 /// Version 1 of a memory owned by the actor. Returns its id.
 pub async fn insert(
-    db: impl SqliteExecutor<'_>,
+    db: &mut SqliteConnection,
     actor: &Actor,
-    topic: &str,
-    text: &str,
-    visibility: Visibility,
+    content: &Content,
 ) -> sqlx::Result<String> {
     let id = Uuid::now_v7().to_string();
+    sqlx::query("INSERT INTO memories (id, owner_id, created_at) VALUES (?, ?, ?)")
+        .bind(&id)
+        .bind(&actor.user.id)
+        .bind(now())
+        .execute(&mut *db)
+        .await?;
+    insert_version(db, actor, &id, 1, content).await?;
+    Ok(id)
+}
+
+pub async fn insert_version(
+    db: impl SqliteExecutor<'_>,
+    actor: &Actor,
+    id: &str,
+    version: i64,
+    content: &Content,
+) -> sqlx::Result<()> {
     sqlx::query(
-        "INSERT INTO memories
-             (id, owner_id, visibility, topic, text, search_key, version, last_actor_type,
-              last_actor_id, last_actor_label, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?2, ?8, ?9, ?9)",
+        "INSERT INTO memory_versions
+             (memory_id, version, visibility, topic, text, search_key, last_actor_type,
+              last_actor_id, last_actor_label, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(&id)
-    .bind(&actor.user.id)
-    .bind(visibility)
-    .bind(topic)
-    .bind(text)
-    .bind(search_key(topic, text))
+    .bind(id)
+    .bind(version)
+    .bind(content.visibility)
+    .bind(&content.topic)
+    .bind(&content.text)
+    .bind(search_key(content))
     .bind(actor.kind)
+    .bind(&actor.user.id)
     .bind(&actor.label)
     .bind(now())
     .execute(db)
     .await?;
-    Ok(id)
+    Ok(())
 }
 
-/// Writes what can be changed in a memory as its next version, which it returns.
-pub async fn update(
-    db: impl SqliteExecutor<'_>,
-    actor: &Actor,
-    memory: &Memory,
-) -> sqlx::Result<i64> {
-    sqlx::query_scalar(
-        "UPDATE memories SET visibility = ?, topic = ?, text = ?, search_key = ?,
-             version = version + 1, updated_at = ?, last_actor_type = ?, last_actor_id = ?,
-             last_actor_label = ?
-         WHERE id = ? RETURNING version",
-    )
-    .bind(memory.visibility)
-    .bind(&memory.topic)
-    .bind(&memory.text)
-    .bind(search_key(&memory.topic, &memory.text))
-    .bind(now())
-    .bind(actor.kind)
-    .bind(&actor.user.id)
-    .bind(&actor.label)
-    .bind(&memory.id)
-    .fetch_one(db)
-    .await
-}
-
+/// With all its versions.
 pub async fn delete(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM memories WHERE id = ?")
         .bind(id)
@@ -123,6 +181,10 @@ pub async fn count(db: impl SqliteExecutor<'_>, owner_id: &str) -> sqlx::Result<
         .await
 }
 
-fn search_key(topic: &str, text: &str) -> String {
-    fold(&format!("{topic} {text}"))
+/// Not the same as the number of the last version: older ones may be lost.
+pub async fn count_versions(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM memory_versions WHERE memory_id = ?")
+        .bind(id)
+        .fetch_one(db)
+        .await
 }

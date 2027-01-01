@@ -14,7 +14,11 @@ one can use it.
   a new token in **Connect AI** say so.
 - **One fact, one line.** A memory has at most 300 characters and, if useful, a topic of at most 40, such as `Food`.
   Each user can own at most 500 memories.
-- **No silent overwriting.** An app that has read an old version of a memory cannot overwrite the new one.
+- **No silent overwriting.** An app that has read an old version of a memory cannot change or delete the new one.
+- **Every change is kept.** A change adds a new version and leaves the old ones as they were, at most 100 for each
+  memory. At that limit its text and topic can no longer change, but an admin can still make a shared memory private,
+  which adds one more version. Apps use only the current one. To see the others, the owner can ask: "What did this
+  memory say before?"
 
 ## Who sees a memory
 
@@ -22,20 +26,26 @@ one can use it.
 | --- | --- | --- |
 | See it | Everyone on your server | Only its owner |
 | Change its text or topic | Everyone on your server | Only its owner |
-| Change who sees it | Only an admin can make it `private` again | Only its owner can make it `shared` |
+| See its old versions | Only its owner | Only its owner |
+| Change who sees it | Only an admin can make it `private` | Nobody: it stays private |
 | Delete it | Only an admin | Only its owner |
 
-The owner is the user whose app saved the memory. Sharing is hard to take back: after it, the owner also needs an
-admin to delete the memory or to make it private. A memory made private again is seen only by its owner, not by the
-admin who changed it.
+The owner is the user whose app saved the memory, also after someone else changes it. Sharing is hard to take back:
+the owner also needs an admin to delete a shared memory or to make it private. A memory made private is seen only by
+its owner, not by the admin who changed it.
+
+To share a fact that is private, ask the app to save it again as a new shared memory. The private one and its old
+versions stay private.
 
 No tool shows an admin the private memories of others. They are still in the database and in its copies, so whoever
 has those files can read them.
 
 ## Deleting is final
 
-There is no trash and no history: a deleted memory is gone, and an update replaces the old text. The only safety net
-is a backup of the whole database: [single copies](backup.md) or [Litestream](litestream.md).
+There is no trash: a deleted memory is gone, with all its versions. The only safety net is a backup of the whole
+database: [single copies](backup.md) or [Litestream](litestream.md).
+
+A change does not remove the old text, which the owner can still read. To remove it from mydrawers, delete the memory.
 
 ## Privacy and safety
 

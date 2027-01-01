@@ -452,6 +452,63 @@ async fn links_are_added_to_a_database_that_has_items() {
 }
 
 #[tokio::test]
+async fn memories_from_before_versions_stay_as_they_were() {
+    let (_directory, path, old) = with_drawer(18).await;
+    let data = "INSERT INTO memories (id, owner_id, visibility, topic, text, search_key, version,
+                              last_actor_type, last_actor_id, last_actor_label, created_at,
+                              updated_at)
+            VALUES ('bus', 'ana', 'private', 'Școală', 'Bea takes the BUS', 'școală bea takes the bus',
+                    7, 'mcp', 'ion', 'Assistant', 5, 6),
+                   ('nuts', 'ana', 'shared', '', 'No nuts', ' no nuts', 1, 'user', 'ana', 'Ana', 7, 7)";
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    let before =
+        "SELECT group_concat(concat_ws('|', id, owner_id, visibility, topic, text, search_key,
+            version, last_actor_type, last_actor_id, last_actor_label, created_at, updated_at), ' '
+            ORDER BY id)
+        FROM memories";
+    let before = pragma(&old, before).await;
+    old.close().await;
+
+    let new = db::open(&path).await.unwrap();
+    // One row for each memory: lost versions are not made up.
+    let after =
+        "SELECT group_concat(concat_ws('|', id, owner_id, visibility, topic, text, search_key,
+            version, last_actor_type, last_actor_id, last_actor_label, created_at, updated_at), ' '
+            ORDER BY id)
+        FROM memories JOIN memory_versions ON memory_id = id";
+    assert_eq!(pragma(&new, after).await, before);
+    let broken = "SELECT COUNT(*) || '' FROM pragma_foreign_key_check";
+    assert_eq!(pragma(&new, broken).await, "0");
+    let indexes = "SELECT group_concat(name, ' ' ORDER BY name) FROM sqlite_schema
+        WHERE type = 'index' AND tbl_name = 'memories' AND sql IS NOT NULL";
+    assert_eq!(pragma(&new, indexes).await, "idx_memories_owner");
+
+    for (memory, version, visibility, actor, valid) in [
+        ("bus", 8, "private", "user", true),
+        ("bus", 7, "private", "user", false),
+        ("bus", 9, "public", "user", false),
+        ("bus", 9, "private", "system", false),
+        ("missing", 1, "private", "user", false),
+    ] {
+        let insert =
+            "INSERT INTO memory_versions (memory_id, version, visibility, text, search_key,
+                last_actor_type, last_actor_id, last_actor_label, updated_at)
+            VALUES (?, ?, ?, 'Text', ' text', ?, 'ana', 'Ana', 0)";
+        let query = sqlx::query(insert).bind(memory).bind(version);
+        let inserted = query.bind(visibility).bind(actor).execute(&new).await;
+        assert_eq!(
+            inserted.is_ok(),
+            valid,
+            "{memory} {version} {visibility} {actor}"
+        );
+    }
+    let delete = sqlx::query("DELETE FROM memories WHERE id = 'bus'");
+    delete.execute(&new).await.unwrap();
+    let left = "SELECT group_concat(memory_id, ' ') FROM memory_versions";
+    assert_eq!(pragma(&new, left).await, "nuts");
+}
+
+#[tokio::test]
 async fn connections_use_the_expected_settings() {
     let app = TestApp::without_users(&[]).await;
     assert_eq!(pragma(&app.state.db, "PRAGMA journal_mode").await, "wal");

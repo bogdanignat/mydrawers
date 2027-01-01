@@ -95,9 +95,9 @@ What the AI can do:
 | `drawer_values_delete` | Delete such numbers **for good**: there is no trash for them. |
 | `drawer_comments_list`, `drawer_comments_add` | Read what the members say about an item, and add a comment. |
 | `drawer_comments_delete` | Delete a comment **for good**: there is no trash for them. Only its author or the owner of the drawer can. |
-| `memory_list` | Find your own memories and the shared ones of the family. |
-| `memory_save`, `memory_update` | Save a short fact, private or shared with **all** members, or change it. |
-| `memory_delete` | Delete a memory **for good**: there is no trash. Only an admin can delete a shared one. |
+| `memory_list` | Find your own memories and the shared ones of the family, or see the old versions of one of your own. |
+| `memory_save`, `memory_update` | Save short facts, up to 20 at once, private or shared with **all** members, or change one. |
+| `memory_delete` | Delete a memory **for good**, with its old versions: there is no trash. Only an admin can delete a shared one. |
 
 mydrawers sends nothing to your phone; your AI app does. Ask it for a scheduled check of your inbox and agenda.
 Apps that support MCP Events, such as ChatGPT, can also be told by the server when the inbox has something new; that

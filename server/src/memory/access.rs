@@ -12,12 +12,12 @@ use crate::repo::users::Role;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Operation {
-    Share,
     Unshare,
     Delete,
+    ReadHistory,
 }
 
-/// The memory, if the actor may see it. Not even an admin sees the private ones of others.
+/// The current version of the memory, if the actor may see it. Not even an admin sees the private ones of others.
 pub async fn find(db: impl SqliteExecutor<'_>, actor: &Actor, id: &str) -> Result<Memory> {
     let memory = repository::find(db, &actor.user.id, id).await?;
     memory.ok_or(Error::NotFound)
@@ -28,7 +28,8 @@ pub fn check(actor: &Actor, memory: &Memory, operation: Operation) -> Result<()>
     let owns = memory.owner_id == actor.user.id;
     let is_admin = actor.user.role == Role::Admin;
     let allowed = match (operation, memory.visibility) {
-        (Operation::Share, _) | (Operation::Delete, Visibility::Private) => owns,
+        // Also for shared ones: the old versions are for the owner only.
+        (Operation::ReadHistory, _) | (Operation::Delete, Visibility::Private) => owns,
         // Not the owner: what is shared belongs to the family, and he could hide it, then delete it.
         (Operation::Unshare, _) | (Operation::Delete, Visibility::Shared) => is_admin,
     };

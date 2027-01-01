@@ -2,6 +2,7 @@
 //! which decides what the actor may see and do.
 
 mod access;
+mod input;
 pub mod model;
 mod repository;
 pub mod service;
@@ -22,6 +23,15 @@ pub enum Error {
     Conflict { current_version: i64 },
     #[error("{0}")]
     Invalid(&'static str),
+    /// `free`: how many more memories the user can have. Nothing of the batch is written.
+    #[error(
+        "A user can have at most 500 memories, and only {free} more will fit. Nothing in this \
+         call was saved: send fewer, update a memory, or delete one that is no longer needed."
+    )]
+    Full { free: i64 },
+    /// Which memory of a batch was refused. Nothing of the batch is written.
+    #[error("memories[{index}]: {error}")]
+    At { index: usize, error: Box<Error> },
     #[error("Something went wrong. Please try again.")]
     Internal(#[from] anyhow::Error),
 }
