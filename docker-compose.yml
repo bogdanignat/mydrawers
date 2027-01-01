@@ -85,6 +85,24 @@ services:
       start_period: 60s
       start_interval: 1s
 
+  # Optional public address, only with `docker compose --profile tunnel up`: see docs/install.md.
+  cloudflared:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    platform: linux/amd64
+    command: tunnel --no-autoupdate run
+    environment:
+      # Not in the command, where every user of the host could see it in the list of processes.
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    networks:
+      - default
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
 networks:
   # Without a way out: only the app reaches the storage.
   files:

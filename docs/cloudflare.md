@@ -1,5 +1,8 @@
 # Deploy on Cloudflare
 
+Here the app itself runs at Cloudflare. To run it on your own computer, with only a tunnel at Cloudflare, see
+[Install mydrawers](install.md).
+
 `cloudflare/` runs mydrawers on Cloudflare Containers. The container starts at the first request and stops
 after 10 minutes without requests. Its disk is empty at every start, so the database lives in an R2 bucket:
 Litestream restores it at startup and copies every change back ([details](litestream.md)).
