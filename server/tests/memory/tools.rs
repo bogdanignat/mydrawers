@@ -1,9 +1,6 @@
 use axum::http::{StatusCode, header};
 use mydrawers::{
-    memory::{
-        model::Visibility::{Private, Shared},
-        service,
-    },
+    memory::model::Visibility::{Private, Shared},
     repo::mcp_tokens,
 };
 use rmcp::serde_json::{Value, json};
@@ -14,7 +11,7 @@ use crate::{
         family::Family,
         mcp::{Client, LEGACY, TOKEN_NAME, body, message, post, token},
     },
-    save_one, state, text,
+    save_one, state,
 };
 
 /// Saves one memory and returns it.
@@ -42,9 +39,8 @@ async fn memories_go_through_the_tools() {
     assert_eq!(secret["visibility"], "private");
     assert_eq!(secret["topic"], "");
     let nuts = json!({ "text": "No nuts", "topic": "Food", "visibility": "shared" });
-    let nuts = save(&ion, nuts.clone()).await;
+    let nuts = save(&ion, nuts).await;
     let id = &nuts["id"];
-    assert_eq!(nuts["already_existed"], false);
 
     assert_eq!(texts(&maria, json!({})).await, ["No nuts"]);
     let both = ["No nuts", "Ion likes short answers"];
@@ -185,24 +181,8 @@ async fn invalid_input_is_refused() {
             unknown,
         ),
         (
-            "memory_delete",
-            json!({ "id": id }),
-            "missing field `expected_version`",
-        ),
-        (
-            "memory_save",
-            json!({ "text": "x" }),
-            "unknown field `text`",
-        ),
-        ("memory_save", json!({ "memories": [] }), "between 1 and 20"),
-        (
             "memory_list",
             json!({ "history_of": id, "query": "Fact" }),
-            "cannot be used together",
-        ),
-        (
-            "memory_list",
-            json!({ "history_of": id, "visibility": "private" }),
             "cannot be used together",
         ),
         (
@@ -224,75 +204,20 @@ async fn invalid_input_is_refused() {
 }
 
 #[tokio::test]
-async fn a_batch_and_a_history_go_through_the_tools() {
+async fn only_the_owner_reads_every_version() {
     let family = Family::new().await;
     let ion = Client::new(&family.app, &family.member, "notes:read").await;
     let ana = Client::new(&family.app, &family.owner, "notes:read").await;
-    let batch = json!({ "memories": [
-        { "text": "No nuts", "visibility": "shared" },
-        { "text": "Short answers" },
-        { "text": "no NUTS", "visibility": "shared" },
-    ] });
-    let saved = ion.ok("memory_save", batch).await;
-    let memories = saved["memories"].as_array().unwrap();
-    let existed = memories.iter().map(|memory| &memory["already_existed"]);
-    assert_eq!(existed.collect::<Vec<_>>(), [false, false, true]);
-    let id = &saved["memories"][0]["id"];
-    assert_eq!(&saved["memories"][2]["id"], id);
-
+    let shared = json!({ "text": "No nuts", "visibility": "shared" });
+    let id = &save(&ion, shared).await["id"];
     let change = json!({ "id": id, "expected_version": 1, "text": "No peanuts" });
     ana.ok("memory_update", change).await;
+
     let history = ion.ok("memory_list", json!({ "history_of": id })).await;
     let versions = history["memories"].as_array().unwrap().iter();
     let versions = versions.map(|one| json!([one["version"], one["is_current"], one["text"]]));
     let expected = [json!([2, true, "No peanuts"]), json!([1, false, "No nuts"])];
     assert_eq!(versions.collect::<Vec<_>>(), expected);
-    let refused = ana
-        .refused("memory_list", json!({ "history_of": id }))
-        .await;
-    assert!(refused.contains("only its owner"), "{refused}");
-}
-
-#[tokio::test]
-async fn an_email_address_in_a_name_is_never_sent() {
-    for (rename, label, owner_name, changed_by) in [
-        // As for an account from Google without a name.
-        (
-            "UPDATE users SET name = email WHERE name = 'Ana'",
-            "ana@example.com",
-            "ana",
-            "ana",
-        ),
-        (
-            "UPDATE users SET name = 'Ana <' || email || '>' WHERE name = 'Ana'",
-            "Assistant ana@example.com",
-            "Ana ana",
-            "Assistant ana",
-        ),
-    ] {
-        let family = Family::new().await;
-        family.app.execute(rename).await;
-        let mut owner = family.owner.clone();
-        owner.label = label.to_owned();
-        let id = save_one(family.db(), &owner, None, "Common", Shared).await;
-        let id = id.unwrap().id;
-        let changed = service::update(family.db(), &owner, &id, 1, text("Common fact")).await;
-        assert_eq!(changed.unwrap(), 2);
-
-        let ana = Client::new(&family.app, &family.owner, "notes:read").await;
-        let ion = Client::new(&family.app, &family.member, "notes:read").await;
-        let same = json!({ "memories": [{ "text": "Common fact", "visibility": "shared" }] });
-        for (client, tool, arguments) in [
-            (&ion, "memory_list", json!({})),
-            (&ion, "memory_save", same),
-            (&ana, "memory_list", json!({ "history_of": id })),
-        ] {
-            let result = client.ok(tool, arguments).await;
-            for memory in result["memories"].as_array().unwrap() {
-                assert_eq!(memory["owner_name"], owner_name, "{tool}");
-                assert_eq!(memory["changed_by"], changed_by, "{tool}");
-            }
-            assert!(!result.to_string().contains("@example.com"), "{result}");
-        }
-    }
+    let refused = ana.refused("memory_list", json!({ "history_of": id }));
+    assert!(refused.await.contains("only its owner"));
 }

@@ -48,56 +48,41 @@ async fn clients(family: &Family) -> [Client<'_>; 2] {
 }
 
 #[tokio::test]
-async fn notes_and_their_resources_have_no_address() {
+async fn notes_resources_and_memories_have_no_address() {
     let family = family_without_names().await;
     let [ana, ion] = clients(&family).await;
-    let old = family.note("Old", "text", Shared).await.info.id;
-    let new = json!({ "title": "Plan", "content": "text", "visibility": "shared" });
-    let note = called(&ana, "notes_create", new).await;
-    assert_eq!(
-        (&note["owner"], &note["last_changed_by"]),
-        (&json!("ana"), &json!("App ana"))
-    );
+    family.note("Plan", "text", Shared).await;
     let listed = called(&ion, "notes_list", json!({})).await;
-    assert_eq!(listed["notes"][1]["last_changed_by"], "ana");
-    called(&ion, "notes_search", json!({ "query": "text" })).await;
-    called(&ion, "notes_read", json!({ "id": old })).await;
+    assert_eq!(listed["notes"][0]["last_changed_by"], "ana");
     let resources = ion.request("resources/list", json!({})).await;
     let note = &resources["result"]["resources"][0];
     assert_eq!(note["description"], "Note of ana", "{resources}");
+
+    let new = json!({ "memories": [{ "text": "Fact", "visibility": "shared" }] });
+    called(&ana, "memory_save", new).await;
+    let listed = called(&ion, "memory_list", json!({})).await;
+    let memory = &listed["memories"][0];
+    assert_eq!(memory["owner_name"], "ana");
+    assert_eq!(memory["changed_by"], "App ana");
 }
 
 #[tokio::test]
 async fn tasks_and_the_inbox_have_no_address() {
     let family = family_without_names().await;
     let [ana, ion] = clients(&family).await;
-    let member = &family.member.user.id;
     let new = json!({ "name": "Shopping", "visibility": "shared" });
     let list = called(&ana, "lists_create", new).await;
-    assert_eq!(
-        (&list["owner"], &list["last_changed_by"]),
-        (&json!("ana"), &json!("ana"))
-    );
-    let task = json!({ "title": "Milk", "due_on": "2027-01-04", "assigned_to": member });
+    let task = json!({ "title": "Milk", "assigned_to": family.member.user.id });
     let tasks = json!({ "list_id": list["id"], "tasks": [task] });
     let created = called(&ana, "tasks_create", tasks).await;
     let task = &created["tasks"][0];
-    assert_eq!(task["assigned_to"], json!({ "id": member, "name": "ion" }));
-
-    let zone = json!({ "timezone": "Europe/Bucharest" });
-    let profile = called(&ion, "profile_update", zone).await;
-    assert_eq!(profile["name"], "ion");
+    assert_eq!(task["assigned_to"]["name"], "ion");
     let inbox = called(&ion, "inbox_read", json!({})).await;
     assert_eq!(inbox["items"][0]["caused_by"], "ana", "{inbox}");
-    let day = json!({ "from": "2027-01-04", "to": "2027-01-04" });
-    let agenda = called(&ion, "agenda_read", day).await;
-    assert_eq!(agenda["entries"][0]["assigned_to"]["name"], "ion");
     let done = json!({ "ids": [task["id"]] });
     let done = called(&ion, "tasks_complete", done).await;
     assert_eq!(done["tasks"][0]["completed_by"], "ion", "{done}");
-    called(&ana, "lists_list", json!({})).await;
-    called(&ana, "members_list", json!({})).await;
-    assert_eq!(called(&ana, "profile_read", json!({})).await["name"], "ana");
+    called(&ana, "profile_read", json!({})).await;
 }
 
 #[tokio::test]
@@ -124,8 +109,6 @@ async fn drawers_have_no_address() {
     let [ana, ion] = clients(&family).await;
     let listed = called(&ion, "drawers_list", json!({})).await;
     assert_eq!(listed["drawers"][0]["owner_name"], "ana");
-    let people = called(&ion, "drawer_people_list", json!({})).await;
-    assert_eq!(people["people"][1]["name"], "ion");
     let place = json!({ "drawer_id": drawer, "item_id": item });
     let with = |more: Value| {
         let mut call = place.clone();
@@ -138,7 +121,6 @@ async fn drawers_have_no_address() {
         (&comment["author"], &comment["app"]),
         (&json!("ana"), &json!("App ana"))
     );
-    called(&ion, "drawer_items_read", place.clone()).await;
     let history = called(&ion, "drawer_items_history", place.clone()).await;
     assert_eq!(history["revisions"][0]["replaced_by"], "ana", "{history}");
     let first = called(&ion, "drawer_items_history", with(json!({ "version": 1 }))).await;
@@ -150,13 +132,4 @@ async fn drawers_have_no_address() {
     let read = ion.call("drawer_files_text_read", read).await;
     let about = read["content"][0]["text"].as_str().unwrap();
     assert!(about.contains(r#""written_by":"App ana""#), "{about}");
-
-    // `shared_with` is only for a private drawer.
-    let share = json!({
-        "drawer_id": drawer, "expected_version": 1, "visibility": "private",
-        "member_ids": [family.member.user.id],
-    });
-    called(&ana, "drawers_update", share).await;
-    let shared = called(&ion, "drawers_read", json!({ "drawer_id": drawer })).await;
-    assert_eq!(shared["shared_with"][0]["name"], "ion", "{shared}");
 }

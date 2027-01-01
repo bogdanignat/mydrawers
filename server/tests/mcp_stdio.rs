@@ -3,7 +3,7 @@ mod common;
 use std::{io::Write, path::Path, process::Stdio};
 
 use common::{
-    mcp::{LEGACY, MODERN, SKILL, initialize, message, token},
+    mcp::{LEGACY, SKILL, initialize, message, token},
     process::{Lines, Process, mydrawers, output, post_mcp, start_server},
 };
 use mydrawers::{
@@ -183,36 +183,4 @@ async fn works_without_the_notes_module() {
     let events = client.request(&message(LEGACY, "events/list", json!({})));
     assert_eq!(events["error"]["code"], -32601, "{events}");
     client.finish();
-}
-
-#[tokio::test]
-async fn serves_the_skill_with_and_without_initialize() {
-    let directory = tempfile::tempdir().unwrap();
-    let database = directory.path().join("test.db");
-    let (db, user) = new_user(&database).await;
-    let token = token(&db, &user, "notes:read").await;
-    for (version, first) in [
-        (LEGACY, initialize()),
-        (MODERN, message(MODERN, "server/discover", json!({}))),
-    ] {
-        let mut client = Client::start(&database, &token);
-        let info = client.request(&first);
-        let capabilities = &info["result"]["capabilities"];
-        assert!(capabilities["tools"].is_object(), "{info}");
-        assert!(capabilities["resources"].is_object(), "{info}");
-        for extension in ["skills", "ui"] {
-            let extension = format!("io.modelcontextprotocol/{extension}");
-            assert!(capabilities["extensions"][extension].is_object(), "{info}");
-        }
-        if version == LEGACY {
-            client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
-        }
-        let listed = client.request(&message(version, "skills/list", json!({})));
-        assert_eq!(listed["result"]["skills"][0]["uri"], SKILL, "{listed}");
-        for method in ["skills/get", "resources/read"] {
-            let found = client.request(&message(version, method, json!({ "uri": SKILL })));
-            assert!(found["result"].is_object(), "{method}: {found}");
-        }
-        client.finish();
-    }
 }

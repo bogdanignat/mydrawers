@@ -46,13 +46,6 @@ fn text(text: &str) -> MemoryUpdate {
     }
 }
 
-fn topic(topic: &str) -> MemoryUpdate {
-    MemoryUpdate {
-        topic: Some(topic.to_owned()),
-        ..MemoryUpdate::default()
-    }
-}
-
 fn visibility(visibility: Visibility) -> MemoryUpdate {
     MemoryUpdate {
         visibility: Some(visibility),

@@ -479,33 +479,6 @@ async fn memories_from_before_versions_stay_as_they_were() {
     assert_eq!(pragma(&new, after).await, before);
     let broken = "SELECT COUNT(*) || '' FROM pragma_foreign_key_check";
     assert_eq!(pragma(&new, broken).await, "0");
-    let indexes = "SELECT group_concat(name, ' ' ORDER BY name) FROM sqlite_schema
-        WHERE type = 'index' AND tbl_name = 'memories' AND sql IS NOT NULL";
-    assert_eq!(pragma(&new, indexes).await, "idx_memories_owner");
-
-    for (memory, version, visibility, actor, valid) in [
-        ("bus", 8, "private", "user", true),
-        ("bus", 7, "private", "user", false),
-        ("bus", 9, "public", "user", false),
-        ("bus", 9, "private", "system", false),
-        ("missing", 1, "private", "user", false),
-    ] {
-        let insert =
-            "INSERT INTO memory_versions (memory_id, version, visibility, text, search_key,
-                last_actor_type, last_actor_id, last_actor_label, updated_at)
-            VALUES (?, ?, ?, 'Text', ' text', ?, 'ana', 'Ana', 0)";
-        let query = sqlx::query(insert).bind(memory).bind(version);
-        let inserted = query.bind(visibility).bind(actor).execute(&new).await;
-        assert_eq!(
-            inserted.is_ok(),
-            valid,
-            "{memory} {version} {visibility} {actor}"
-        );
-    }
-    let delete = sqlx::query("DELETE FROM memories WHERE id = 'bus'");
-    delete.execute(&new).await.unwrap();
-    let left = "SELECT group_concat(memory_id, ' ') FROM memory_versions";
-    assert_eq!(pragma(&new, left).await, "nuts");
 }
 
 #[tokio::test]

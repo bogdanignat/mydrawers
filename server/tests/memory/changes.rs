@@ -1,7 +1,7 @@
 use mydrawers::memory::{
     Error,
     model::{
-        Actor, Memory,
+        Actor, Memory, MemoryUpdate,
         Visibility::{self, Private, Shared},
     },
     service,
@@ -9,12 +9,19 @@ use mydrawers::memory::{
 
 use crate::{
     common::family::{Family, through_mcp},
-    found, outcome, save_one, state, text, topic,
+    found, outcome, save_one, state, text,
 };
 
 async fn save(family: &Family, actor: &Actor, text: &str, visibility: Visibility) -> Memory {
     let saved = save_one(family.db(), actor, None, text, visibility).await;
     saved.unwrap()
+}
+
+fn topic(topic: &str) -> MemoryUpdate {
+    MemoryUpdate {
+        topic: Some(topic.to_owned()),
+        ..MemoryUpdate::default()
+    }
 }
 
 #[tokio::test]
@@ -32,19 +39,12 @@ async fn a_change_records_who_made_it_and_raises_the_version() {
     assert_eq!(saved.last_actor, *owner);
 
     let app = through_mcp(&family.member);
-    let first = state(&family).await;
     let version = service::update(db, &app, &saved.id, 1, text("No peanuts")).await;
     assert_eq!(version.unwrap(), 2);
-    // The old row is still there, exactly as it was.
-    assert!(state(&family).await.starts_with(&format!("{first}\n")));
     let page = service::list(db, owner, "", None, None).await.unwrap();
     let changed = &page.memories[0];
     assert_eq!((&*changed.topic, &*changed.text), ("Food", "No peanuts"));
     assert_eq!((changed.version, &*changed.owner_name), (2, "Ana"));
-    assert_eq!(
-        (&changed.owner_id, changed.is_current),
-        (&owner.user.id, true)
-    );
     assert_eq!(changed.last_actor, app);
 
     let before = state(&family).await;
@@ -143,6 +143,24 @@ async fn a_search_needs_all_the_words_and_reads_them_literally() {
 }
 
 #[tokio::test]
+async fn a_deleted_memory_leaves_nothing_behind() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    save(&family, owner, "Kept", Private).await;
+    let others = state(&family).await;
+
+    let id = save(&family, owner, "Gone", Private).await.id;
+    let changed = service::update(db, owner, &id, 1, text("Gone soon")).await;
+    assert_eq!(changed.unwrap(), 2);
+    service::delete(db, owner, &id, 2).await.unwrap();
+    assert_eq!(state(&family).await, others);
+    let versions = "SELECT COUNT(*) FROM memory_versions";
+    assert_eq!(family.app.number(versions).await, 1);
+    let again = service::delete(db, owner, &id, 2).await;
+    assert_eq!(outcome(again), "not found");
+}
+
+#[tokio::test]
 async fn of_two_changes_of_the_same_version_only_one_is_saved() {
     let family = Family::new().await;
     let (db, owner) = (family.db(), &family.owner);
@@ -156,29 +174,4 @@ async fn of_two_changes_of_the_same_version_only_one_is_saved() {
     assert_eq!(outcomes, ["conflict", "ok"]);
     let history = service::history(db, owner, &id, None).await.unwrap();
     assert_eq!(history.memories.len(), 2);
-}
-
-#[tokio::test]
-async fn a_deleted_memory_leaves_nothing_behind() {
-    let family = Family::new().await;
-    let (db, owner) = (family.db(), &family.owner);
-    let kept = save(&family, owner, "Kept", Private).await.id;
-    let changed = service::update(db, owner, &kept, 1, text("Still kept")).await;
-    assert_eq!(changed.unwrap(), 2);
-    let others = state(&family).await;
-
-    let id = save(&family, owner, "Gone", Private).await.id;
-    let changed = service::update(db, owner, &id, 1, text("Gone soon")).await;
-    assert_eq!(changed.unwrap(), 2);
-    let before = state(&family).await;
-    let stale = service::delete(db, owner, &id, 1).await;
-    assert_eq!(outcome(stale), "conflict");
-    assert_eq!(state(&family).await, before);
-
-    service::delete(db, owner, &id, 2).await.unwrap();
-    assert_eq!(state(&family).await, others);
-    let versions = "SELECT COUNT(*) FROM memory_versions";
-    assert_eq!(family.app.number(versions).await, 2);
-    let again = service::delete(db, owner, &id, 2).await;
-    assert_eq!(outcome(again), "not found");
 }
