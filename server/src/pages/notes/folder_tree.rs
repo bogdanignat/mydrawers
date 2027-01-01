@@ -1,6 +1,6 @@
 use crate::notes::model::Folder;
 
-/// A folder as a line in a list that shows the tree by indentation.
+/// A folder with its place in the tree.
 pub struct FolderRow {
     pub id: String,
     pub parent_id: Option<String>,
@@ -8,6 +8,13 @@ pub struct FolderRow {
     /// The name after those of its parents.
     pub path: String,
     pub depth: usize,
+}
+
+impl FolderRow {
+    /// The part of `path` before the name, empty at the top level.
+    pub fn parents(&self) -> &str {
+        self.path.strip_suffix(&self.name).unwrap_or_default()
+    }
 }
 
 /// Every folder right after its parent, otherwise in the order of `folders`.

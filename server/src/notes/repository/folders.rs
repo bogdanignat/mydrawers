@@ -16,6 +16,21 @@ pub async fn list(db: impl SqliteExecutor<'_>, owner_id: &str) -> sqlx::Result<V
     .await
 }
 
+/// The folders that have notes, with how many. Notes in the trash do not count.
+pub async fn note_counts(
+    db: impl SqliteExecutor<'_>,
+    owner_id: &str,
+) -> sqlx::Result<Vec<(String, i64)>> {
+    sqlx::query_as(
+        "SELECT folder_id, COUNT(*) FROM notes
+         WHERE owner_id = ? AND folder_id IS NOT NULL AND deleted_at IS NULL
+         GROUP BY folder_id",
+    )
+    .bind(owner_id)
+    .fetch_all(db)
+    .await
+}
+
 pub async fn find(
     db: impl SqliteExecutor<'_>,
     owner_id: &str,

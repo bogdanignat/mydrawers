@@ -30,7 +30,7 @@ owned_by_you is false.
 and tell him if what he asked for needs more access.";
 
 const NOTES: &str = "\
-# Notes: Markdown texts, with tags and folders (shown as drawers inside Notes in the web app)
+# Notes: Markdown texts, with tags and folders
 Start with notes_search. Notes are private unless shared; every member can read and change a shared note.";
 
 const TASKS: &str = "\

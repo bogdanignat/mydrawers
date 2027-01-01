@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use askama::Template;
 use axum::{
     extract::{Query, State, rejection::QueryRejection},
@@ -11,6 +13,7 @@ use crate::{
     error::AppError,
     notes::{
         cursor::Cursor,
+        folders::note_counts,
         model::{Listed, NoteFilter, NoteInfo, TagCount},
         service,
     },
@@ -18,12 +21,18 @@ use crate::{
 };
 
 const PAGE: u32 = 30;
+const ALL_NOTES: &str = "All notes";
 
 #[derive(Template)]
 #[template(path = "notes/list.html")]
 struct ListPage {
     shell: Shell,
+    /// Those directly in the open folder or, without one, at the top level.
     folders: Vec<FolderRow>,
+    /// How many notes are in a folder, by its id.
+    counts: HashMap<String, i64>,
+    /// The address and the name of what the open folder is in.
+    parent: Option<(String, String)>,
     tags: Vec<TagCount>,
     heading: String,
     folder_id: Option<String>,
@@ -58,19 +67,27 @@ pub async fn show(
         .collect();
     let first_page = links::list(filters.iter().copied());
 
-    let folders = folder_rows(&state.db, &actor).await?;
+    let mut folders = folder_rows(&state.db, &actor).await?;
+    let find = |id: &str| folders.iter().find(|folder| folder.id == id);
+    let mut parent = None;
     let heading = match (&query.folder, &query.tag, &query.shared) {
         (Some(id), ..) => {
-            let folder = folders.iter().find(|folder| folder.id == *id);
-            folder.ok_or(AppError::NotFound)?.path.clone()
+            let folder = find(id).ok_or(AppError::NotFound)?;
+            parent = Some(match folder.parent_id.as_deref().and_then(find) {
+                Some(parent) => (links::folder(&parent.id), parent.name.clone()),
+                None => (links::NOTES.to_owned(), ALL_NOTES.to_owned()),
+            });
+            folder.path.clone()
         }
         (None, Some(tag), _) => format!("#{tag}"),
         (None, None, Some(_)) => "Shared".to_owned(),
-        (None, None, None) => "All notes".to_owned(),
+        (None, None, None) => ALL_NOTES.to_owned(),
     };
 
     let cursor = query.cursor.as_deref().map(str::parse::<Cursor>);
     let cursor = cursor.transpose()?;
+    let shows_folders = query.tag.is_none() && query.shared.is_none() && cursor.is_none();
+    folders.retain(|folder| shows_folders && folder.parent_id == query.folder);
     let filter = NoteFilter {
         folder_id: query.folder.clone(),
         tag: query.tag.clone(),
@@ -87,6 +104,8 @@ pub async fn show(
     render(&ListPage {
         shell: Shell::open(&state, &actor.user, &first_page).await?,
         folders,
+        counts: note_counts(&state.db, &actor).await?,
+        parent,
         tags: service::tags(&state.db, &actor).await?,
         heading,
         folder_id: query.folder,

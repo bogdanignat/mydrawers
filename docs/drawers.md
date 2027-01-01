@@ -4,8 +4,6 @@ A drawer keeps a collection of similar things: books, warranties, plants, what i
 tell your AI app what you want to keep, and it makes the drawer with the right fields. On the Dashboard of the web
 app, each drawer is a card next to **Notes**, **To-dos** and **Lists**.
 
-These are not the drawers inside **Notes**, which are folders of notes.
-
 ## How it works
 
 - **Made and changed from the AI chat.** In the web app you see a drawer, search it, add and delete [files](files.md)
