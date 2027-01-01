@@ -62,7 +62,7 @@ You do not have to create the subdomain, `notes` in `notes.example.com`: Cloudfl
 
 ## 3. Create the tunnel
 
-In the Cloudflare dashboard:
+In the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/tunnels):
 
 1. Open **Networking → Tunnels** and select **Create a tunnel**.
 2. Enter a name, such as `mydrawers`, and select **Create Tunnel**.
@@ -80,9 +80,22 @@ In the Cloudflare dashboard:
 
    The Service URL is exactly this one, not `localhost`: `mydrawers` is the name of the app inside Docker.
 
+   The subdomain has only one part: the free certificate of Cloudflare covers `notes.example.com`, but not
+   `my.notes.example.com`.
+
    To use the whole domain, `example.com`, leave **Subdomain** empty. Your address is then `https://example.com`, also in
    the next steps.
-6. Select **Add route**.
+6. Select **Add route**. Cloudflare also creates the DNS record, so do not add one yourself.
+7. Open your domain, then **SSL/TLS → Edge Certificates**, and turn on **Always Use HTTPS**. Without it, the app also
+   opens on `http://`, where your password would travel to Cloudflare without encryption.
+
+   This applies to the whole domain. If another site on it needs `http`, leave it off and make a rule only for this
+   address: in **Rules → Overview**, select **Create rule → Redirect Rule**, then **Wildcard pattern**, with the Request
+   URL `http://notes.example.com/*`, the Target URL `https://notes.example.com/${1}`, the Status code `301` and
+   **Preserve query string** on.
+
+In **Zero Trust**, the other dashboard of Cloudflare, the same tunnel is in **Networks → Connectors**, and its routes are
+in **Published application routes**. Older guides call them **Public Hostname**.
 
 ## 4. Configure
 
@@ -140,7 +153,16 @@ From now on, use `--profile tunnel` each time you start, update or stop the app.
    request has reached mydrawers, which asks for a token. A `403` or a page with "Just a moment" comes from the firewall
    of Cloudflare: see step 7.
 
-3. Open `https://notes.example.com` in the browser and sign in. Use only this address from now on: signing in on
+3. The address without encryption only sends you to the right one:
+
+   ```sh
+   curl -i http://notes.example.com/login
+   ```
+
+   You should see `301` in the first line and `https://notes.example.com/login` after `Location`. If you see `200`, do
+   point 7 of step 3.
+
+4. Open `https://notes.example.com` in the browser and sign in. Use only this address from now on: signing in on
    `http://localhost:8080` no longer works.
 
 ## 7. Let the AI apps through the firewall
@@ -180,6 +202,9 @@ also the one where you approve an app, stay behind your firewall rules.
 
 In mydrawers, open **Connect AI**. It has your address, which ends in `/mcp`, and the steps for Claude, ChatGPT and other
 apps. [Use mydrawers with your AI app](assistant.md) explains what to allow and what you can ask.
+
+If Claude asks how to sign in, choose **OAuth** and leave **Client ID** and **Client Secret** empty. If it then shows an error
+with `403`, the request was stopped by Cloudflare, not by mydrawers: do step 7, then remove the connector and add it again.
 
 ## 9. Invite the others
 
