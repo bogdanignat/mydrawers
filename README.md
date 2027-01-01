@@ -14,7 +14,11 @@ It also has a [memory](docs/memory.md): short facts about you and your group, a 
 routines and allergies, that your AI apps read at the start of a chat and save by themselves. It works only from the chat
 and is included for every connected app.
 
-![A note with a table and a checklist](docs/images/note.png)
+![The dashboard: notes, to-dos, lists and the drawers of a family, drawn as old wooden drawers](docs/images/dashboard.png)
+
+| Notes, in folders | A drawer with a chart |
+| --- | --- |
+| ![The notes, with their folders drawn as cardboard folders](docs/images/folders.png) | ![The drawer of a car, with a chart of its odometer](docs/images/drawer.png) |
 
 - **One small container.** One Rust binary, one SQLite file. No other services, except an S3-compatible storage if you
   want files in your drawers.
