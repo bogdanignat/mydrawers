@@ -75,6 +75,7 @@ impl TestApp {
                 post_webhook: Arc::new(|_| Box::pin(async { Err(Failure::Unreachable) })),
                 download_file: Arc::new(|_| Box::pin(async { Err(DownloadError::Unavailable) })),
                 upload_slots: files::slots_for_apps(),
+                browser_slots: files::slots_for_browsers(),
                 storage: None,
             },
             user_id: String::new(),

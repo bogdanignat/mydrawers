@@ -41,6 +41,8 @@ services:
     restart: unless-stopped
     # Longer than Litestream's 30 seconds for closing the app and copying the last changes.
     stop_grace_period: 40s
+    # Protects the host. With all the files it takes at once, the app should need less than 1 GB.
+    mem_limit: 2g
 
   # Optional storage for files, only with `docker compose --profile files up`: see .env.example.
   rustfs:

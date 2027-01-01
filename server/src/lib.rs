@@ -36,6 +36,7 @@ use tokio::sync::Semaphore;
 
 use auth::{csrf, google::provider::Provider};
 use config::{Config, Module};
+use drawers::files::BrowserSlots;
 use error::AppError;
 use oauth::fetch::Fetch;
 use outbound::{download::Download, webhook::Post};
@@ -55,6 +56,8 @@ pub struct AppState {
     pub download_file: Download,
     /// From `files::slots_for_apps`.
     pub upload_slots: Arc<Semaphore>,
+    /// From `files::slots_for_browsers`.
+    pub browser_slots: BrowserSlots,
     /// The content of files, only if a storage is configured.
     pub storage: Option<Storage>,
 }

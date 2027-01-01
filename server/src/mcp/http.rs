@@ -145,6 +145,7 @@ mod tests {
             post_webhook: webhook::to_internet(),
             download_file: download::from_internet(),
             upload_slots: files::slots_for_apps(),
+            browser_slots: files::slots_for_browsers(),
             storage: None,
         };
         let request = Request::post("/mcp")

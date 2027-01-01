@@ -26,16 +26,34 @@ pub use via::Via;
 
 const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
 /// Of the files from apps, each in memory until it is stored.
-const MAX_AT_ONCE: usize = 4;
+const FROM_APPS_AT_ONCE: usize = 4;
+/// Of the forms with files from browsers, each in memory until its files are stored.
+const FROM_BROWSERS_AT_ONCE: usize = 4;
+/// Of the files for browsers, each in memory until it is sent.
+const TO_BROWSERS_AT_ONCE: usize = 12;
 /// No upload takes so many seconds.
 const ABANDONED_AFTER: i64 = 60 * 60;
 const SWEEP_LIMIT: u32 = 20;
 /// How long a request may wait for `sweep_all`.
 const BRIEF_SWEEP: Duration = Duration::from_secs(5);
 
-/// One for the whole server, however the files come: they are all in the same memory.
+/// For all apps together, however their files come: they are all in the same memory.
 pub fn slots_for_apps() -> Arc<Semaphore> {
-    Arc::new(Semaphore::new(MAX_AT_ONCE))
+    Arc::new(Semaphore::new(FROM_APPS_AT_ONCE))
+}
+
+/// For all browsers together. Apart from those for apps, so that neither can keep the other out.
+#[derive(Clone)]
+pub struct BrowserSlots {
+    pub uploads: Arc<Semaphore>,
+    pub downloads: Arc<Semaphore>,
+}
+
+pub fn slots_for_browsers() -> BrowserSlots {
+    BrowserSlots {
+        uploads: Arc::new(Semaphore::new(FROM_BROWSERS_AT_ONCE)),
+        downloads: Arc::new(Semaphore::new(TO_BROWSERS_AT_ONCE)),
+    }
 }
 
 /// The file, if the actor may see its drawer.
