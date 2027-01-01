@@ -124,6 +124,7 @@ async fn a_token_without_access_to_an_enabled_module_is_refused() {
         let client = Client::with_token(&app, &token);
         assert!(client.tool_names().await.is_empty(), "{scopes}");
         for (tool, arguments) in [
+            ("memory_start", json!({})),
             ("memory_list", json!({})),
             ("memory_save", json!({ "memories": [{ "text": "Fact" }] })),
         ] {

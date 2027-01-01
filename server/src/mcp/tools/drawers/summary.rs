@@ -5,6 +5,7 @@ use serde::Serialize;
 
 pub(super) use super::schema;
 use crate::{
+    actor::name_without_email,
     drawers::{
         model::{Actor, Drawer, DrawerFile, Item, ViewSpec},
         query::{GroupTotal, Totals},
@@ -43,7 +44,7 @@ impl DrawerSummary {
             name: drawer.name,
             visibility: drawer.visibility.into(),
             shared_with: drawer.members.0.into_iter().map(Person::from).collect(),
-            owner_name: drawer.owner_name,
+            owner_name: name_without_email(&drawer.owner_name),
             view_spec: drawer.view_spec,
             item_count: drawer.item_count,
             version: drawer.version,

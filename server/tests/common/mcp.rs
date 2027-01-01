@@ -17,11 +17,13 @@ use super::{TestApp, text};
 pub const MODERN: &str = "2026-07-28";
 pub const LEGACY: &str = "2025-11-25";
 pub const TOKEN_NAME: &str = "Assistant";
+pub const SKILL: &str = "skill://memory/SKILL.md";
 /// They belong to no module, so every token with access to something has them.
-pub const MEMORY_TOOLS: [&str; 4] = [
+pub const MEMORY_TOOLS: [&str; 5] = [
     "memory_delete",
     "memory_list",
     "memory_save",
+    "memory_start",
     "memory_update",
 ];
 

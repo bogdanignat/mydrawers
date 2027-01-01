@@ -1,7 +1,8 @@
 # Use mydrawers with your AI app
 
 You talk to your AI app; it reads and writes your notes, tasks, lists and drawers in mydrawers, and remembers short
-facts about you and your family. You do not have to know the names of the tools or of the settings behind it.
+facts about you and your group, a family or friends. You do not have to know the names of the tools or of the settings
+behind it.
 
 ## 1. Connect the app
 
@@ -25,7 +26,8 @@ To change this later, disconnect the app and connect it again. Do the same with 
 server had drawers: it does not get access to them by itself.
 
 The memory is not chosen separately: every connected app can read and change your own memories and the shared ones of
-the family. [Family memory](memory.md) explains who sees what, and has instructions that you can copy into your app.
+the group. It reads some of them at the start of conversations, sees the names of the members, and saves new facts by
+itself. [Memory](memory.md) explains what is shared, what is private and who sees it.
 
 ## 3. Set your time zone
 

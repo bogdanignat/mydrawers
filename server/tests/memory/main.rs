@@ -7,6 +7,7 @@ mod access;
 mod batch;
 mod changes;
 mod history;
+mod start;
 mod tools;
 
 use common::family::Family;

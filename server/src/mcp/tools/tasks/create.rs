@@ -37,7 +37,7 @@ struct NewTask {
     /// Needs due_on. Only if the user asked for a reminder or agreed to one: ask him or propose it, do
     /// not add it on your own.
     reminder: Option<Reminder>,
-    /// Id from members_list. In a private list, only its owner.
+    /// Id from members_list. In a private list, only its owner. This does not share the list.
     assigned_to: Option<String>,
 }
 
@@ -92,9 +92,10 @@ impl From<Created> for CreatedTask {
 
 #[tool_router(router = task_create_tools, vis = "pub(super)")]
 impl Server {
-    /// Add tasks to a list, all in one call: either all are saved or none. A weekly schedule is a list
-    /// of tasks that repeat. A task that is already open in the list, with the same title and
-    /// schedule, is not added again.
+    /// Add tasks to a list, all in one call: either all are saved or none. Find the list with lists_list,
+    /// and create one only if none fits. A weekly schedule is made of tasks that repeat weekly, with a time
+    /// and a duration: agree on all of it with the user first, then save it in a single call. A task that is
+    /// already open in the list, with the same title and schedule, is not added again.
     #[tool(
         title = "Add tasks",
         annotations(

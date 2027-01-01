@@ -108,7 +108,7 @@ pub async fn history(
 }
 
 /// `found` has one more than `limit` if there are others.
-fn page(mut found: Vec<Memory>, limit: u32) -> MemoryPage {
+pub(super) fn page(mut found: Vec<Memory>, limit: u32) -> MemoryPage {
     let has_more = found.len() > limit as usize;
     found.truncate(limit as usize);
     MemoryPage {

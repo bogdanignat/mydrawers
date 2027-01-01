@@ -1,11 +1,12 @@
-//! Short facts about the family and its members, for the AI apps. Everything goes through `service`,
-//! which decides what the actor may see and do.
+//! Short facts about the group and its members, for the AI apps. Everything goes through `service` and
+//! `start`, which decide what the actor may see and do.
 
 mod access;
 mod input;
 pub mod model;
 mod repository;
 pub mod service;
+pub mod start;
 
 use crate::actor::BeginError;
 

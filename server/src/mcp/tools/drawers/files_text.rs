@@ -10,6 +10,7 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    actor::name_without_email,
     drawers::{
         Error,
         files::text::{self, FileTextPart, MAX_PART_CHARS, TextChange},
@@ -73,7 +74,9 @@ impl TextPart {
             truncated: part.next_offset.is_some(),
             next_offset: part.next_offset,
             updated_at: part.saved.as_ref().map(|saved| iso_date(saved.updated_at)),
-            written_by: part.saved.map(|saved| saved.written_by.label),
+            written_by: part
+                .saved
+                .map(|saved| name_without_email(&saved.written_by.label)),
         };
         (about, part.text)
     }
@@ -148,10 +151,12 @@ impl Server {
 
     /// Save what is written in a file of an item, as Markdown, so that it can be searched and read later
     /// without the file. The server does not read files: write the text yourself, faithfully, from the file
-    /// that you have in this chat. It replaces the text that the file has, for good, unless `append` is
-    /// true. Send a long text in parts: the first without `append`, the others with `append` and
-    /// expected_chars. If you do not know whether a part was saved, send it again with the same
-    /// expected_chars: it is refused if it is already there.
+    /// that you have in this chat, complete and with tables where it has them. Do it for every document
+    /// that you add to an item, on top of the short facts in fields and the numbers with a date in series.
+    /// It replaces the text that the file has, for good, unless `append` is true. Send a long text in
+    /// parts: the first without `append`, the others with `append` and expected_chars. If you do not know
+    /// whether a part was saved, send it again with the same expected_chars: it is refused if it is already
+    /// there.
     #[tool(
         title = "Write the text of a file",
         annotations(

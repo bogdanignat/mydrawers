@@ -32,10 +32,15 @@ pub struct NewMemory {
     /// One fact, on one line.
     #[schemars(length(min = 1, max = 300))]
     text: String,
-    /// A short label, such as `Food` or `School`.
+    /// A short label, such as `Food` or `School`. Always `Members` for a shared fact about who a member is
+    /// (role, occupation, birthday), with a text that starts with his name: memory_start returns these apart.
     #[schemars(length(max = 40))]
     topic: Option<String>,
-    /// `shared`: all members can see and change it. Defaults to `private`.
+    /// `shared`: all members can see and change it, so only for harmless facts that are useful to the
+    /// group, such as who each member is, his role, occupation and birthday, and common routines and plans.
+    /// `private`, the default: only the user sees it, also when it is about someone else. For health and
+    /// allergies, money, relationships, conflicts, personal preferences, when you are not sure, and
+    /// whenever the user wants to keep it private, whatever it is about.
     #[serde(default)]
     visibility: Visibility,
 }
@@ -66,7 +71,7 @@ pub struct UpdateMemory {
     /// The whole new text, on one line.
     #[schemars(length(min = 1, max = 300))]
     pub text: Option<String>,
-    /// Empty to remove it.
+    /// As in memory_save. Empty to remove it.
     #[schemars(length(max = 40))]
     pub topic: Option<String>,
     /// Only an admin can make a shared memory `private`, in a call without text and topic. A private
@@ -122,7 +127,8 @@ impl MemoryItem {
 #[derive(Serialize, JsonSchema)]
 pub struct Memories {
     pub memories: Vec<MemoryItem>,
-    /// True if others match too: use a query or a higher limit.
+    /// True if there are others: use a query or a higher limit. With history_of, leave limit out to get all
+    /// the versions.
     pub has_more: bool,
 }
 

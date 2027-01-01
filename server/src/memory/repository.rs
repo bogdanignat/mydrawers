@@ -78,6 +78,28 @@ pub async fn matching(
     .await
 }
 
+/// The shared ones: only those with this topic, or only the others. The topic must be folded and ASCII,
+/// because `lower` folds nothing else. The last changed first.
+pub async fn shared(
+    db: impl SqliteExecutor<'_>,
+    user_id: &str,
+    topic: &str,
+    has_topic: bool,
+    limit: u32,
+) -> sqlx::Result<Vec<Memory>> {
+    sqlx::query_as(concat!(
+        select_visible!(),
+        " AND versions.visibility = 'shared' AND (lower(versions.topic) = ?2) = ?3
+          ORDER BY versions.updated_at DESC, memories.id DESC LIMIT ?4"
+    ))
+    .bind(user_id)
+    .bind(topic)
+    .bind(has_topic)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
 /// Those that the user can see with the visibility and the search key of `content`. The last changed
 /// last.
 pub async fn with_key_of(

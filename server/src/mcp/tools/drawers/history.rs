@@ -11,6 +11,7 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    actor::name_without_email,
     drawers::{
         model::{ItemRevision, ItemRevisionInfo, ViewSpec},
         revisions, service,
@@ -59,7 +60,7 @@ impl From<ItemRevisionInfo> for RevisionSummary {
         Self {
             version: revision.version,
             title: revision.title,
-            replaced_by: revision.replaced_by.label,
+            replaced_by: name_without_email(&revision.replaced_by.label),
             created_at: iso_date(revision.created_at),
         }
     }
@@ -92,7 +93,7 @@ impl RevisionDetails {
             summary: RevisionSummary {
                 version: revision.version,
                 title: content.title,
-                replaced_by: revision.replaced_by.label,
+                replaced_by: name_without_email(&revision.replaced_by.label),
                 created_at: iso_date(revision.created_at),
             },
             notes: content.notes,

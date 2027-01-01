@@ -119,11 +119,12 @@ pub(super) fn checked(mut update: ItemUpdate, clear: &[Clearable]) -> Result<Ite
 #[tool_router(router = drawer_item_change_tools, vis = "pub(super)")]
 impl Server {
     /// Add items to a drawer, all in one call: either all are saved or none. Read the drawer first,
-    /// for the keys of its fields. An item is a thing or a whole document. A document with many rows,
-    /// entries or sections is still one item: put its numbers on it with drawer_values_save and the
-    /// rest in its notes. Only a list of separate things, such as an inventory, has an item for each.
-    /// If both ways could fit, or one document would become more than 10 items, first tell the user the
-    /// options and which one you recommend, and let him choose.
+    /// for the keys of its fields. An item is a thing with its own page, such as a car or a book, or a whole
+    /// document. A document with many rows, entries or sections is still one item: put the short facts for
+    /// comparing it with other items in its fields, its numbers with a date on it with drawer_values_save
+    /// and the rest in its notes. Only a list of separate things, such as an inventory, has an item for each.
+    /// If both ways could fit, or one document would become more than 10 items, do not save yet: tell the
+    /// user the options, one sentence for each, and which one you recommend, and let him choose.
     #[tool(
         title = "Add items to a drawer",
         annotations(

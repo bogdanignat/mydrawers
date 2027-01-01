@@ -9,7 +9,7 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    actor::ActorKind,
+    actor::{ActorKind, name_without_email},
     drawers::{comments, model::Comment},
     mcp::{
         caller::Caller,
@@ -41,8 +41,8 @@ impl From<Comment> for CommentSummary {
         Self {
             id: comment.id,
             text: comment.text,
-            author: comment.author_name,
-            app: (author.kind == ActorKind::Mcp).then_some(author.label),
+            author: name_without_email(&comment.author_name),
+            app: (author.kind == ActorKind::Mcp).then(|| name_without_email(&author.label)),
             created_at: iso_date(comment.created_at),
             can_delete: comment.can_delete,
         }

@@ -44,7 +44,7 @@ impl ToolAccess {
                  connect with a token that allows writing in tasks or drawers."
             }
             Self::AnyMember => {
-                "This access token has no access to anything. To use this tool, the user has to \
+                "This access token has no access to anything. To use the memory, the user has to \
                  connect with a token that allows reading or writing."
             }
             Self::ServerAdmin => {
@@ -62,12 +62,13 @@ pub fn by_module() -> [(ToolAccess, ToolRouter<Server>); 6] {
         + Server::find_tools()
         + Server::read_tools()
         + Server::change_tools();
+    let memory = Server::memory_start_tools() + Server::memory_tools();
     [
         (ToolAccess::Module(Module::Notes), notes),
         (ToolAccess::Module(Module::Tasks), tasks::tools()),
         (ToolAccess::Module(Module::Drawers), drawers::tools()),
         (ToolAccess::Inbox, Server::inbox_tools()),
-        (ToolAccess::AnyMember, Server::memory_tools()),
+        (ToolAccess::AnyMember, memory),
         (ToolAccess::ServerAdmin, Server::backup_tools()),
     ]
 }

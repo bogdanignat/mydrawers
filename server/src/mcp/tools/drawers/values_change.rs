@@ -96,11 +96,12 @@ struct Deleted {
 
 #[tool_router(router = drawer_value_change_tools, vis = "pub(super)")]
 impl Server {
-    /// Save numbers of an item over time, such as the odometer of a car, all in one call: either all
-    /// are saved or none. A value with the same series, item and measured_at is replaced, and the old
-    /// one is not kept, so the same import can be sent again. Call drawer_series_list first. The page
-    /// of the item shows them in a table, with a row for each series and a column for each of the newest
-    /// 12 times, so all the numbers of a document go on its one item, each with its own date.
+    /// Save numbers of an item over time, such as the odometer of a car, all in one call: either all are
+    /// saved or none. A value with the same series, item and measured_at is replaced, and the old one is
+    /// not kept, so the same import can be sent again. Call drawer_series_list first, and use the series
+    /// that fits. A result without a number goes in the notes of the item. The page of the item shows them
+    /// in a table, with a row for each series and a column for each of the newest 12 times, so all the
+    /// numbers of a document go on its one item, each with its own date.
     #[tool(
         title = "Save values over time",
         annotations(
