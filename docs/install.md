@@ -79,6 +79,9 @@ In the Cloudflare dashboard:
    | Service URL | `http://mydrawers:8080` |
 
    The Service URL is exactly this one, not `localhost`: `mydrawers` is the name of the app inside Docker.
+
+   To use the whole domain, `example.com`, leave **Subdomain** empty. Your address is then `https://example.com`, also in
+   the next steps.
 6. Select **Add route**.
 
 ## 4. Configure
@@ -163,11 +166,14 @@ looks right from your home**. If your domain is new and has no rules, start at p
    - On the free plan, turn **Bot Fight Mode** off. No rule can skip it. This applies to the whole domain.
    - On a paid plan with **Super Bot Fight Mode**, keep **Definitely automated** on **Allow**, because it can also stop the
      tunnel itself.
+   - On any plan, open **AI Crawler and Agent access policies** and keep **Agents** on **Allow (do not block)**, as it is
+     for new domains. **Training** can stay blocked.
 3. Do not put Cloudflare Access in front of this address. It asks for its own sign-in, which the AI apps cannot do.
 
 The rule does not open your notes to anyone. It has only the paths that AI apps call from their servers, and mydrawers
 protects them itself: `/mcp` needs a token, `/uploads` a link that works once, and `/oauth/token` gives a token only after
-you have approved the app. `/.well-known/` only tells apps where to sign in. The pages that you open in the browser,
+you have approved the app. `/oauth/revoke` only cancels a token, `/oauth/register` is off unless you turn it on and gives
+no access by itself, and `/.well-known/` only tells apps where to sign in. The pages that you open in the browser,
 also the one where you approve an app, stay behind your firewall rules.
 
 ## 8. Connect your AI

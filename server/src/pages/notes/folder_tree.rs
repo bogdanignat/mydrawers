@@ -8,6 +8,8 @@ pub struct FolderRow {
     /// The name after those of its parents.
     pub path: String,
     pub depth: usize,
+    /// How many folders are directly in it.
+    pub subfolders: usize,
 }
 
 impl FolderRow {
@@ -49,12 +51,15 @@ fn append(
         }
         let path = format!("{prefix}{}", folder.name);
         let children_prefix = format!("{path} / ");
+        let is_inside = |child: &&Folder| child.parent_id.as_ref() == Some(&folder.id);
+        let subfolders = folders.iter().filter(is_inside);
         rows.push(FolderRow {
             id: folder.id.clone(),
             parent_id: folder.parent_id.clone(),
             name: folder.name.clone(),
             path,
             depth,
+            subfolders: subfolders.count(),
         });
         append(rows, folders, Some(&folder.id), &children_prefix, depth + 1);
     }

@@ -18,7 +18,7 @@
 {% endmacro %}
 
 {# A link drawn as a cardboard folder: the back with its tab, a sheet of paper, then the front with the name and
-   the number of notes. For `editing`, the card also says which folders it is in. #}
+   the number of folders and notes directly in it. For `editing`, the card also says which folders it is in. #}
 {% macro folder_card(href, folder, counts, editing=false) %}
 {% let count = counts.get(folder.id).copied().unwrap_or_default() %}
 <li>
@@ -34,7 +34,7 @@
         {% endif %}
         <span class="line-clamp-2 text-sm leading-tight font-semibold wrap-anywhere">{{ folder.name }}</span>
       </span>
-      <span class="text-xs tabular-nums">{{ count }} {% if count == 1 %}note{% else %}notes{% endif %}</span>
+      <span class="text-xs tabular-nums">{% if folder.subfolders > 0 %}{{ folder.subfolders }} {% if folder.subfolders == 1 %}folder{% else %}folders{% endif %} · {% endif %}{{ count }} {% if count == 1 %}note{% else %}notes{% endif %}</span>
     </span>
   </a>
 </li>

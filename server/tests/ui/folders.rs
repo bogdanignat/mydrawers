@@ -74,10 +74,11 @@ async fn folders_are_cards_with_the_number_of_their_notes() {
     );
 
     let page = site.page("/notes", owner).await;
-    assert!(page.contains(GRID) && page.contains(&to_work) && page.contains("1 note<"));
+    assert!(page.contains(GRID) && page.contains(&to_work));
+    assert!(page.contains(">1 folder · 1 note<"));
     assert!(!page.contains(&to_old));
     let page = site.page(&format!("/notes?folder={work}"), owner).await;
-    assert!(page.contains(GRID) && page.contains(&to_old) && page.contains("0 notes<"));
+    assert!(page.contains(GRID) && page.contains(&to_old) && page.contains(">0 notes<"));
     assert!(page.contains("Up to</span> <span class=\"truncate\">All notes<"));
     let page = site.page(&format!("/notes?folder={old}"), owner).await;
     assert!(!page.contains(GRID) && page.contains(&to_work));
