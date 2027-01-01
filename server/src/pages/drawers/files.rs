@@ -2,6 +2,7 @@
 //! types of images and the PDFs that the server has recognized by their first bytes.
 
 use axum::{
+    body::Bytes,
     extract::{Multipart, State, multipart::MultipartRejection},
     http::{
         HeaderMap, StatusCode,
@@ -10,7 +11,10 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 
-use super::{Segments, WebActor, address};
+use super::{
+    Segments, WebActor, address,
+    slots::{self, busy},
+};
 use crate::{
     AppState,
     auth::session,
@@ -70,7 +74,9 @@ pub async fn download(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let file = files::find(&state.db, &actor, &id).await?;
-    let content = content(&state, &actor, &headers, &file).await?;
+    let Some(content) = content(&state, &actor, &headers, &file).await? else {
+        return Ok(busy());
+    };
     let headers = [
         (CONTENT_TYPE, "application/octet-stream".to_owned()),
         (CONTENT_DISPOSITION, attachment(&file.name)),
@@ -86,7 +92,9 @@ pub async fn image(
 ) -> Result<Response, AppError> {
     let file = files::find(&state.db, &actor, &id).await?;
     let image_type = file.image_type.ok_or(AppError::NotFound)?;
-    let content = content(&state, &actor, &headers, &file).await?;
+    let Some(content) = content(&state, &actor, &headers, &file).await? else {
+        return Ok(busy());
+    };
     let headers = [
         (CONTENT_TYPE, image_type.content_type()),
         (CONTENT_DISPOSITION, "inline"),
@@ -101,7 +109,9 @@ pub async fn pdf(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let file = files::find(&state.db, &actor, &id).await?;
-    let content = content(&state, &actor, &headers, &file).await?;
+    let Some(content) = content(&state, &actor, &headers, &file).await? else {
+        return Ok(busy());
+    };
     if !content.starts_with(b"%PDF-") {
         return Err(AppError::NotFound);
     }
@@ -117,13 +127,17 @@ pub fn is_pdf_name(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".pdf")
 }
 
-/// The storage can take long to answer, so the user must still be signed in and see the file after it.
+/// `None` if no slot was free in time. That and the storage can take long, so the user must still be
+/// signed in and see the file after them.
 async fn content(
     state: &AppState,
     actor: &Actor,
     headers: &HeaderMap,
     file: &DrawerFile,
-) -> Result<Vec<u8>, AppError> {
+) -> Result<Option<Bytes>, AppError> {
+    let Some(slot) = slots::wait_for_download(state).await else {
+        return Ok(None);
+    };
     let content = files::content(storage(state)?, file).await?;
     let session = session::token_from_cookie(&state.config, headers);
     // Also `false` for a disabled user.
@@ -131,7 +145,7 @@ async fn content(
         return Err(AppError::Forbidden);
     }
     files::find(&state.db, actor, &file.id).await?;
-    Ok(content)
+    Ok(Some(slots::hold(content, slot)))
 }
 
 /// A size as people read it.

@@ -12,6 +12,7 @@ mod history;
 mod item;
 mod lines;
 mod show;
+mod slots;
 pub mod trash;
 mod values;
 
@@ -21,7 +22,7 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     http::StatusCode,
-    middleware::{from_extractor_with_state, map_request_with_state},
+    middleware::{from_extractor_with_state, from_fn_with_state, map_request_with_state},
     routing::{get, post},
 };
 use chrono::NaiveDate;
@@ -58,6 +59,8 @@ pub fn upload_routes(state: AppState) -> Router<AppState> {
         .route("/drawers/{id}/files", add_items)
         // The body is already read, within the limits above.
         .route_layer(DefaultBodyLimit::disable())
+        // Before the body is read, but after the check below: strangers take no slot.
+        .route_layer(from_fn_with_state(state.clone(), slots::take_for_upload))
         // Strangers must not make the server wait for so much. The handlers check the user again.
         .route_layer(from_extractor_with_state::<CurrentUser, _>(state))
 }

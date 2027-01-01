@@ -75,6 +75,8 @@ pub struct NoteSummary {
     version: i64,
     /// Name of the user or of the AI client that made the last change.
     last_changed_by: String,
+    /// False if someone else made the last change, even to what you own. True does not mean all of it is yours.
+    changed_by_you: bool,
     /// Last change, as an ISO 8601 date in UTC.
     updated_at: String,
 }
@@ -83,6 +85,7 @@ impl NoteSummary {
     pub fn new(actor: &Actor, note: NoteInfo) -> Self {
         Self {
             owned_by_you: note.owner_id == actor.user.id,
+            changed_by_you: note.last_actor.is_same_user(actor),
             tags: note.tags().into_iter().map(str::to_owned).collect(),
             id: note.id,
             title: note.title,

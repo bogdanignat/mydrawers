@@ -48,6 +48,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         post_webhook: webhook::to_internet(),
         download_file: download::from_internet(),
         upload_slots: files::slots_for_apps(),
+        browser_slots: files::slots_for_browsers(),
         storage,
     };
     let modules = state.config.modules.clone();

@@ -1,7 +1,7 @@
 mod common;
 
 use axum::http::{StatusCode, header};
-use common::{EMAIL, HTTPS, PASSWORD, TestApp, location, text};
+use common::{EMAIL, HTTPS, PASSWORD, TestApp, cookie, location, text};
 use mydrawers::auth::{next::safe_next, session};
 
 /// A real link of the MCP sign-in flow, with encoded and plain URLs in the query.
@@ -109,6 +109,31 @@ async fn logout_deletes_the_session() {
     assert!(cleared.starts_with("mydrawers_session=; Max-Age=0; Path=/"));
     assert_eq!(app.number("SELECT COUNT(*) FROM sessions").await, 0);
     assert_eq!(location(&app.get("/", &cookie).await), "/login");
+}
+
+#[tokio::test]
+async fn new_login_ends_the_session_that_the_browser_had() {
+    let app = TestApp::new().await;
+    let [old, elsewhere] = [app.session().await, app.session().await];
+    let login = async |password| {
+        let fields = [("email", EMAIL), ("password", password)];
+        app.post_as(&old, "/login", &fields).await
+    };
+    let is_signed_in =
+        async |session: &str| app.get("/account", session).await.status() == StatusCode::OK;
+
+    for _ in 0..5 {
+        let refused = login("wrong password").await;
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    }
+    let limited = login(PASSWORD).await;
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(is_signed_in(&old).await);
+
+    app.execute("DELETE FROM login_attempts").await;
+    let new = cookie(&login(PASSWORD).await);
+    assert!(is_signed_in(&new).await && !is_signed_in(&old).await);
+    assert!(is_signed_in(&elsewhere).await);
 }
 
 #[tokio::test]

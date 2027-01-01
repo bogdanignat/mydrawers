@@ -25,22 +25,29 @@ pub async fn create(
     verified_password_hash: Option<&str>,
 ) -> anyhow::Result<Option<Secret>> {
     let mut tx = db::begin_write(db).await?;
-    let token = create_in(&mut tx, user_id, verified_password_hash).await?;
+    let token = create_in(&mut tx, user_id, verified_password_hash, None).await?;
     tx.commit().await?;
     Ok(token)
 }
 
-/// Like `create`, inside the caller's write transaction.
+/// Like `create`, inside the caller's write transaction. `replaced` is the session that the browser had
+/// until now; it ends only if the new one is created.
 pub async fn create_in(
     tx: &mut SqliteConnection,
     user_id: &str,
     verified_password_hash: Option<&str>,
+    replaced: Option<&str>,
 ) -> anyhow::Result<Option<Secret>> {
     let token = Secret::random("")?;
     let hash = token_hash(token.expose());
     sessions::delete_expired(&mut *tx).await?;
-    let created = sessions::insert(tx, hash, user_id, verified_password_hash, LIFETIME).await?;
-    Ok(created.then_some(token))
+    if !sessions::insert(&mut *tx, hash, user_id, verified_password_hash, LIFETIME).await? {
+        return Ok(None);
+    }
+    if let Some(replaced) = replaced {
+        sessions::delete(tx, token_hash(replaced)).await?;
+    }
+    Ok(Some(token))
 }
 
 pub async fn find_user(db: impl SqliteExecutor<'_>, token: &str) -> sqlx::Result<Option<User>> {

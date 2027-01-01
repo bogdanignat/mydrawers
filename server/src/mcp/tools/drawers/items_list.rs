@@ -167,7 +167,7 @@ impl Server {
     ) -> Result<Items, Error> {
         let page = query::in_drawer(&self.db, actor, id, query).await?;
         let items = page.items.into_iter().map(|item| ListedItem {
-            item: ItemSummary::new(&self.public_url, &page.view_spec, item),
+            item: ItemSummary::new(&self.public_url, actor, &page.view_spec, item),
             drawer_id: None,
             drawer_name: None,
         });
@@ -188,7 +188,7 @@ impl Server {
         let items = page.items.into_iter().map(|found| ListedItem {
             drawer_id: Some(found.item.drawer_id.clone()),
             drawer_name: Some(found.drawer_name),
-            item: ItemSummary::new(&self.public_url, &found.view_spec, found.item),
+            item: ItemSummary::new(&self.public_url, actor, &found.view_spec, found.item),
         });
         Ok(Items {
             items: items.collect(),

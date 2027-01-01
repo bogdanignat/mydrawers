@@ -14,6 +14,7 @@ use crate::{
     drawers::{
         Error,
         files::text::{self, FileTextPart, MAX_PART_CHARS, TextChange},
+        model::Actor,
     },
     mcp::{
         caller::Caller,
@@ -57,26 +58,29 @@ struct TextPart {
     /// Name of the user or of the AI client.
     #[serde(skip_serializing_if = "Option::is_none")]
     written_by: Option<String>,
+    /// False if someone else wrote it last. True does not mean all of it is yours.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    changed_by_you: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     updated_at: Option<String>,
 }
 
 impl TextPart {
     /// Also returns the text.
-    fn split(drawer_id: String, part: FileTextPart) -> (Self, String) {
+    fn split(actor: &Actor, drawer_id: String, part: FileTextPart) -> (Self, String) {
+        let saved = part.saved.as_ref();
         let about = Self {
             file_id: part.file.id,
             file_name: part.file.name,
             item_id: part.file.item_id,
             drawer_id,
-            has_text: part.saved.is_some(),
+            has_text: saved.is_some(),
             total_chars: part.total_chars,
             truncated: part.next_offset.is_some(),
             next_offset: part.next_offset,
-            updated_at: part.saved.as_ref().map(|saved| iso_date(saved.updated_at)),
-            written_by: part
-                .saved
-                .map(|saved| name_without_email(&saved.written_by.label)),
+            updated_at: saved.map(|saved| iso_date(saved.updated_at)),
+            written_by: saved.map(|saved| name_without_email(&saved.written_by.label)),
+            changed_by_you: saved.map(|saved| saved.written_by.is_same_user(actor)),
         };
         (about, part.text)
     }
@@ -140,7 +144,7 @@ impl Server {
             input.limit,
         );
         let part = part.await?;
-        let (about, text) = TextPart::split(input.drawer_id, part);
+        let (about, text) = TextPart::split(&caller.actor, input.drawer_id, part);
         let about = serde_json::to_string(&about).map_err(|error| Error::Internal(error.into()))?;
         // Without structured content, for the same reason as in `notes_read`.
         Ok(CallToolResult::success(vec![

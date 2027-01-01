@@ -65,7 +65,11 @@ pub struct Authorization {
     state: Option<String>,
 }
 
-pub async fn validate(state: &AppState, parameters: Parameters) -> Result<Authorization, Refusal> {
+pub async fn validate(
+    state: &AppState,
+    user_id: &str,
+    parameters: Parameters,
+) -> Result<Authorization, Refusal> {
     let refuse = |reason| Err(Refusal::Because(reason));
     if parameters.response_type.as_deref() != Some("code") {
         return refuse("The app asked for a kind of access that is not supported.");
@@ -89,7 +93,7 @@ pub async fn validate(state: &AppState, parameters: Parameters) -> Result<Author
         return refuse("The app did not say who it is or where to return.");
     };
 
-    let client = client::find(state, &client_id).await?;
+    let client = client::find(state, user_id, &client_id).await?;
     let known = redirect_uri::is_registered(&client.redirect_uris.0, &redirect_uri);
     let Some(redirect) = redirect_uri::parse(&redirect_uri).filter(|_| known) else {
         return refuse("The app asked to return to an address that does not belong to it.");

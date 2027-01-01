@@ -9,7 +9,7 @@ repository = "https://github.com/bogdanignat/mydrawers"
 publish = false
 
 [dependencies]
-ammonia = "4.2.7"
+ammonia = "4.2.9"
 anyhow = "1"
 argon2 = "0.6.0"
 askama = "0.16.1"

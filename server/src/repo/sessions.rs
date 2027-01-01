@@ -81,17 +81,3 @@ pub async fn delete_for_user(db: impl SqliteExecutor<'_>, user_id: &str) -> sqlx
         .await?;
     Ok(())
 }
-
-/// Deletes the user's sessions, except the one with this hash.
-pub async fn delete_others(
-    db: impl SqliteExecutor<'_>,
-    user_id: &str,
-    token_hash: Vec<u8>,
-) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?")
-        .bind(user_id)
-        .bind(token_hash)
-        .execute(db)
-        .await?;
-    Ok(())
-}

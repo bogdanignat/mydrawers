@@ -1,12 +1,12 @@
 mod common;
 
 use common::{
-    family::Family,
+    family::{Family, through_mcp, whole},
     log::Log,
     mcp::{Client, MEMORY_TOOLS, TOKEN_NAME},
 };
 use mydrawers::notes::{
-    model::{ActorKind, Visibility::Private, Visibility::Shared},
+    model::{Actor, ActorKind, Visibility::Private, Visibility::Shared},
     service, trash,
 };
 use rmcp::serde_json::{Value, json};
@@ -234,6 +234,38 @@ async fn private_notes_of_others_do_not_exist() {
     let member = Client::new(&family.app, &family.member, "notes:write").await;
     let refused = member.refused("notes_trash", json!({ "id": shared.info.id }));
     assert!(refused.await.contains("Only the owner"));
+}
+
+#[tokio::test]
+async fn a_shared_note_tells_who_changed_it_last() {
+    let family = Family::new().await;
+    let id = family.note("Plan", "text", Shared).await.info.id;
+    let ana = Client::new(&family.app, &family.owner, "notes:read").await;
+    let ion = Client::new(&family.app, &family.member, "notes:write").await;
+    let check = async |client: &Client<'_>, owned: bool, changed: bool| {
+        let listed = client.ok("notes_list", json!({})).await;
+        let (read, _) = client.read(json!({ "id": id })).await;
+        for note in [&listed["notes"][0], &read] {
+            assert_eq!(note["owned_by_you"], owned, "{note}");
+            assert_eq!(note["changed_by_you"], changed, "{note}");
+        }
+    };
+    check(&ana, true, true).await;
+    check(&ion, false, false).await;
+
+    let appended = json!({ "id": id, "text": "More" });
+    let appended = ion.ok("notes_append", appended).await;
+    assert_eq!(appended["changed_by_you"], true);
+    check(&ana, true, false).await;
+
+    let other_app = Actor {
+        label: "Other app".to_owned(),
+        ..through_mcp(&family.owner)
+    };
+    let changed = service::update(family.db(), &other_app, &id, 2, whole("New")).await;
+    changed.unwrap();
+    check(&ana, true, true).await;
+    check(&ion, false, false).await;
 }
 
 #[tokio::test]

@@ -5,13 +5,16 @@ use mydrawers::memory::{
         Actor,
         Visibility::{self, Private, Shared},
     },
-    start,
+    service, start,
 };
 use rmcp::serde_json::{Value, json};
 
 use crate::{
-    common::{family::Family, mcp::Client},
-    outcome, save_one,
+    common::{
+        family::{Family, through_mcp},
+        mcp::Client,
+    },
+    outcome, save_one, text,
 };
 
 async fn save(family: &Family, actor: &Actor, topic: &str, text: &str, visibility: Visibility) {
@@ -48,6 +51,41 @@ async fn members_see_the_same_shared_facts_and_only_their_own_private_ones() {
         assert_eq!(texts(&seen["shared"]), ["Pizza on Fridays"]);
         assert_eq!(texts(&seen["private"]), private, "{}", actor.label);
     }
+}
+
+#[tokio::test]
+async fn a_fact_tells_who_changed_it_last() {
+    let family = Family::new().await;
+    let (db, owner) = (family.db(), &family.owner);
+    let fact = save_one(db, owner, None, "Pizza on Fridays", Shared).await;
+    let id = fact.unwrap().id;
+    let ana = Client::new(&family.app, owner, "notes:read").await;
+    let ion = Client::new(&family.app, &family.member, "notes:read").await;
+    let check = async |client: &Client<'_>, owned: bool, changed: bool| {
+        let started = client.ok("memory_start", json!({})).await;
+        let listed = client.ok("memory_list", json!({})).await;
+        for facts in [&started["shared"], &listed] {
+            let fact = &facts["memories"][0];
+            assert_eq!(fact["owned_by_you"], owned, "{fact}");
+            assert_eq!(fact["changed_by_you"], changed, "{fact}");
+        }
+    };
+    check(&ana, true, true).await;
+    check(&ion, false, false).await;
+
+    let change = json!({ "id": id, "expected_version": 1, "text": "Pizza on Mondays" });
+    ion.ok("memory_update", change).await;
+    check(&ana, true, false).await;
+    check(&ion, false, true).await;
+
+    let other_app = Actor {
+        label: "Other app".to_owned(),
+        ..through_mcp(owner)
+    };
+    let changed = service::update(db, &other_app, &id, 2, text("Pizza on Sundays")).await;
+    changed.unwrap();
+    check(&ana, true, true).await;
+    check(&ion, false, false).await;
 }
 
 #[tokio::test]

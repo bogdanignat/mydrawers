@@ -101,6 +101,8 @@ The server must be able to reach the internet.
   drawers. To change it for all users, set `MYDRAWERS_FILES_QUOTA_GB` to a whole number from 1 to 1000. With a lower
   limit, the files already added stay.
 - 20 files and 50 MB at once with **Add files**. If one of them is refused, those before it stay.
+- For all users together, browsers can send 4 uploads and get 12 files at the same time. The next upload is refused with
+  `503`, and the next download only if it has waited 30 seconds. Files from apps have their own limit.
 
 If a proxy in front of the app limits the size of requests, allow 55 MB. A single file has to arrive within 2 minutes,
 and several together within 3.

@@ -1,3 +1,5 @@
+mod slots;
+
 use axum::{
     Router,
     body::Body,
