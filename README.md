@@ -38,6 +38,8 @@ docker compose logs mydrawers
 The log shows a **setup token**. Open <http://localhost:8080/setup>, enter it, and create your account: you are
 the first admin. Then invite your family from **Family**; there is no open registration.
 
+[Install mydrawers](docs/install.md) has every step, from here to your own address, connected to Claude or ChatGPT.
+
 To choose the first account in advance, or to change anything else, copy `.env.example` to `.env`. Every
 setting is explained there. `MYDRAWERS_MODULES` chooses the modules, `notes`, `tasks` and `drawers`; all are on by
 default. The web pages **To-dos** and **Lists** (checklists) show the tasks and mark them as done, and those of drawers
@@ -113,7 +115,18 @@ change the shared memories, even if it may only read everything else.
 
 ## Put it on the internet
 
-1. Point a reverse proxy with `https` (Caddy, nginx, Traefik, Cloudflare Tunnel) at `127.0.0.1:8080`.
+Claude and ChatGPT need this. The simplest way is a Cloudflare Tunnel, with a domain and a free Cloudflare account, and
+without open ports in your router:
+
+1. Create the first account, then a tunnel in the Cloudflare dashboard, with the Service URL `http://mydrawers:8080`.
+2. In `.env`, set `MYDRAWERS_PUBLIC_URL`, `MYDRAWERS_CLIENT_IP_HEADER=CF-Connecting-IP` and `CLOUDFLARE_TUNNEL_TOKEN`.
+3. Run `docker compose --profile tunnel up --detach`, and let the AI apps through the firewall of Cloudflare.
+
+[Install mydrawers](docs/install.md) explains each step, how to check it and what to do if it does not work.
+
+With another proxy:
+
+1. Point a reverse proxy with `https` (Caddy, nginx, Traefik) at `127.0.0.1:8080`.
 2. In `.env`, set `MYDRAWERS_PUBLIC_URL=https://<your address>`.
 3. In `.env`, set `MYDRAWERS_CLIENT_IP_HEADER` to the header in which **your proxy** sends the client's
    address. It is used to limit failed sign-ins, and the app does not start without it.
