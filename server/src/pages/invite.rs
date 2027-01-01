@@ -4,7 +4,7 @@ use axum::{
         Form, Path, State,
         rejection::{FormRejection, PathRejection},
     },
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
@@ -59,6 +59,7 @@ pub async fn show(State(state): State<AppState>, token: TokenPath) -> Result<Res
 pub async fn submit(
     State(state): State<AppState>,
     token: TokenPath,
+    headers: HeaderMap,
     form: Result<Form<InviteForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let Ok(Path(token)) = token else {
@@ -73,9 +74,11 @@ pub async fn submit(
         return invalid();
     }
     let Form(InviteForm { name, password }) = form?;
-    match invite::accept_with_password(&state.db, token.expose(), &name, &password).await? {
-        Acceptance::SignedIn(session) => {
-            let cookie = session::cookie(&state.config, &session);
+    let session = session::token_from_cookie(&state.config, &headers);
+    match invite::accept_with_password(&state.db, token.expose(), &name, &password, session).await?
+    {
+        Acceptance::SignedIn(token) => {
+            let cookie = session::cookie(&state.config, &token);
             Ok((cookie, Redirect::to("/")).into_response())
         }
         Acceptance::Rejected { email, error } => {

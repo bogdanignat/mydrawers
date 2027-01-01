@@ -64,6 +64,25 @@ async fn invited_person_gets_an_account_and_a_session_once() {
 }
 
 #[tokio::test]
+async fn acceptance_ends_the_session_that_the_browser_had() {
+    let app = TestApp::new().await;
+    let token = app.invite(ION).await;
+    let old = app.session().await;
+    let accept = async |password| {
+        let fields = [("name", "Ion"), ("password", password)];
+        app.post_as(&old, &path(&token), &fields).await
+    };
+    let is_signed_in =
+        async |session: &str| app.get("/account", session).await.status() == StatusCode::OK;
+
+    let refused = accept("too short").await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(is_signed_in(&old).await);
+    let new = cookie(&accept(PASSWORD).await);
+    assert!(is_signed_in(&new).await && !is_signed_in(&old).await);
+}
+
+#[tokio::test]
 async fn unusable_invitations_look_the_same() {
     let app = TestApp::new().await;
     assert_invalid(&app, "%FF").await;

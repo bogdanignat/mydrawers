@@ -3,22 +3,26 @@
 use super::{authorize::Refusal, document, fetch::FetchError};
 use crate::{
     AppState,
-    auth::input::MAX_NAME,
+    auth::{
+        input::MAX_NAME,
+        rate_limit::{self, Reservation},
+    },
     db::{self, now},
     repo::oauth_clients::{self, Client, ClientKind},
 };
 
 /// For so long a document is not read again.
 const FRESH: i64 = 24 * 60 * 60;
-/// For so long a document is still used while its address does not answer.
+/// For so long a document is still used while it cannot be read again.
 const USABLE: i64 = 7 * 24 * 60 * 60;
 /// Clients that nobody has approved are forgotten after this time.
 pub const UNUSED_LIFETIME: i64 = 7 * 24 * 60 * 60;
 /// Clients with a document that nobody has approved yet.
 const MAX_UNUSED: i64 = 100;
 
-/// Can make a request to the address in `client_id`, so call it only for a signed-in user.
-pub async fn find(state: &AppState, client_id: &str) -> Result<Client, Refusal> {
+/// Can make a request to the address in `client_id`, so it is only for a signed-in user, whose requests
+/// are limited.
+pub async fn find(state: &AppState, user_id: &str, client_id: &str) -> Result<Client, Refusal> {
     // A registered client has no document that could get old.
     let read_within = |client: &Client, age| client.fetched_at.is_none_or(|at| now() - at < age);
     let saved = match oauth_clients::find(&state.db, client_id).await? {
@@ -29,6 +33,16 @@ pub async fn find(state: &AppState, client_id: &str) -> Result<Client, Refusal> 
     let Some(url) = document::url(client_id, &state.config.public_url) else {
         return Err(unknown);
     };
+    let or_saved = |saved: Option<Client>, reason| {
+        saved
+            .filter(|client| read_within(client, USABLE))
+            .ok_or(Refusal::Because(reason))
+    };
+    let reservation = rate_limit::reserve_document_read(&state.db, user_id).await?;
+    if let Reservation::Limited { .. } = reservation {
+        let reason = "There were too many attempts to connect apps. Please try again later.";
+        return or_saved(saved, reason);
+    }
     match (state.fetch_document)(url).await {
         Ok(body) => {
             let client = document::parse(client_id, &body).ok_or(unknown)?;
@@ -41,13 +55,10 @@ pub async fn find(state: &AppState, client_id: &str) -> Result<Client, Refusal> 
             tx.commit().await?;
             Ok(client)
         }
-        Err(FetchError::Unavailable) => {
-            saved
-                .filter(|client| read_within(client, USABLE))
-                .ok_or(Refusal::Because(
-                    "The description of this app cannot be read right now. Please try again later.",
-                ))
-        }
+        Err(FetchError::Unavailable) => or_saved(
+            saved,
+            "The description of this app cannot be read right now. Please try again later.",
+        ),
         Err(FetchError::Refused) => Err(unknown),
     }
 }

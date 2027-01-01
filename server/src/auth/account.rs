@@ -13,18 +13,24 @@ use crate::{
         mcp_tokens, oauth_grants, sessions,
         users::{self, User},
     },
-    secret::{Secret, token_hash},
+    secret::Secret,
 };
 
+const CHANGED_MEANWHILE: &str = "Your account has changed in the meantime. Please try again.";
+
 pub enum Outcome {
-    Changed,
+    /// Carries the token of the new session.
+    Changed(Secret),
     Rejected(&'static str),
-    Limited { retry_after: i64 },
+    Limited {
+        retry_after: i64,
+    },
 }
 
-/// Ends whatever else can act for the user: the sessions, except the one with the token `session`, the
-/// personal tokens and the connected apps. A linked Google account stays. Who signs in only with Google
-/// has no `current` password, and sets the first one shortly after signing in.
+/// Ends whatever can act for the user: the personal tokens, the connected apps and all sessions. Also the
+/// one with the token `session`, whose cookie may have been copied: this browser gets a new one. A linked
+/// Google account stays. Who signs in only with Google has no `current` password, and sets the first one
+/// shortly after signing in.
 pub async fn change_password(
     db: &SqlitePool,
     user: &User,
@@ -55,13 +61,16 @@ pub async fn change_password(
     if !session::is_still(&mut tx, Some(session), &user.id).await?
         || !users::replace_password(&mut *tx, &user.id, stored_hash.as_deref(), &new_hash).await?
     {
-        let error = "Your account has changed in the meantime. Please try again.";
-        return Ok(Outcome::Rejected(error));
+        return Ok(Outcome::Rejected(CHANGED_MEANWHILE));
     }
-    sessions::delete_others(&mut *tx, &user.id, token_hash(session)).await?;
+    sessions::delete_for_user(&mut *tx, &user.id).await?;
+    let created = session::create_in(&mut tx, &user.id, Some(&new_hash), None).await?;
+    let Some(token) = created else {
+        return Ok(Outcome::Rejected(CHANGED_MEANWHILE));
+    };
     mcp_tokens::revoke_all(&mut *tx, &user.id).await?;
     oauth_grants::revoke_all(&mut *tx, &user.id).await?;
     rate_limit::forgive(&mut tx, &user.email, ip, attempt).await?;
     tx.commit().await?;
-    Ok(Outcome::Changed)
+    Ok(Outcome::Changed(token))
 }

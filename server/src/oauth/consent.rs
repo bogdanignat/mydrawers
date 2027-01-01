@@ -72,7 +72,7 @@ pub async fn show(
     CurrentUser(user): CurrentUser,
     query: AuthorizeQuery,
 ) -> Result<Response, AppError> {
-    match read(&state, query).await {
+    match read(&state, &user.id, query).await {
         Ok(authorization) => page(&user, &authorization, &authorization.preselected, None),
         Err(refusal) => refuse(refusal),
     }
@@ -87,7 +87,7 @@ pub async fn submit(
     form: Result<Form<Decision>, FormRejection>,
 ) -> Result<Response, AppError> {
     let Form(form) = form?;
-    let authorization = match read(&state, query).await {
+    let authorization = match read(&state, &user.id, query).await {
         Ok(authorization) => authorization,
         Err(refusal) => return refuse(refusal),
     };
@@ -124,10 +124,14 @@ pub async fn submit(
     }
 }
 
-async fn read(state: &AppState, query: AuthorizeQuery) -> Result<Authorization, Refusal> {
+async fn read(
+    state: &AppState,
+    user_id: &str,
+    query: AuthorizeQuery,
+) -> Result<Authorization, Refusal> {
     let unreadable = "The request of this app could not be read.";
     let Query(parameters) = query.map_err(|_| Refusal::Because(unreadable))?;
-    validate(state, parameters).await
+    validate(state, user_id, parameters).await
 }
 
 fn page(

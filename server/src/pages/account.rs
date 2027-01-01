@@ -99,7 +99,10 @@ pub async fn change_password(
     let session = session::token_from_cookie(&state.config, &headers).unwrap_or_default();
     let current = form.current.as_ref().map_or("", Secret::expose);
     match account::change_password(&state.db, &user, session, &ip, current, &form.new).await? {
-        Outcome::Changed => Ok(Redirect::to("/account?changed=password").into_response()),
+        Outcome::Changed(token) => {
+            let cookie = session::cookie(&state.config, &token);
+            Ok((cookie, Redirect::to("/account?changed=password")).into_response())
+        }
         Outcome::Rejected(error) => {
             refused(&state, &user, StatusCode::UNPROCESSABLE_ENTITY, error).await
         }

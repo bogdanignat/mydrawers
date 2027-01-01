@@ -2,7 +2,7 @@ use axum::http::{StatusCode, header};
 
 use mydrawers::{auth::mcp_token::authenticate, repo::oauth_grants};
 
-use crate::common::{EMAIL, PASSWORD, TestApp, location, mcp::token, text};
+use crate::common::{EMAIL, PASSWORD, TestApp, cookie, location, mcp::token, text};
 
 const NEW: &str = "a new long password";
 const PATH: &str = "/account/password";
@@ -22,14 +22,14 @@ async fn is_signed_in(app: &TestApp, session: &str) -> bool {
 }
 
 #[tokio::test]
-async fn new_password_ends_the_other_sessions() {
+async fn new_password_ends_all_sessions_and_opens_a_new_one() {
     let app = TestApp::new().await;
     let [here, elsewhere] = [app.session().await, app.session().await];
     let changed = change(&app, &here, PASSWORD, NEW).await;
     assert_eq!(changed.status(), StatusCode::SEE_OTHER);
-    let page = text(app.get(location(&changed), &here).await).await;
+    let page = text(app.get(location(&changed), &cookie(&changed)).await).await;
     assert!(page.contains("Your password was changed"));
-    assert!(!is_signed_in(&app, &elsewhere).await);
+    assert!(!is_signed_in(&app, &here).await && !is_signed_in(&app, &elsewhere).await);
     let old = app.login(EMAIL, PASSWORD).await;
     assert_eq!(old.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(app.login(EMAIL, NEW).await.status(), StatusCode::SEE_OTHER);
@@ -71,6 +71,9 @@ async fn only_the_first_password_needs_a_recent_sign_in() {
     let changed = change(&app, &session, PASSWORD, NEW).await;
     assert_eq!(changed.status(), StatusCode::SEE_OTHER);
 
+    let session = cookie(&changed);
+    app.execute("UPDATE sessions SET created_at = created_at - 900")
+        .await;
     app.execute("UPDATE users SET password_hash = NULL, google_sub = 'google-ana'")
         .await;
     let refused = app.post_as(&session, PATH, &[("new", NEW)]).await;
@@ -95,7 +98,7 @@ async fn refused_password_changes_nothing() {
     }
     let missing = app.post_as(&here, PATH, &[("new", NEW)]).await;
     assert_eq!(missing.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(is_signed_in(&app, &elsewhere).await);
+    assert!(is_signed_in(&app, &here).await && is_signed_in(&app, &elsewhere).await);
     let login = app.login(EMAIL, PASSWORD).await;
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
 }
@@ -125,7 +128,8 @@ async fn user_without_a_password_sets_the_first_one() {
         .await;
     let set = app.post_as(&session, PATH, &[("new", NEW)]).await;
     assert_eq!(set.status(), StatusCode::SEE_OTHER);
-    assert!(is_signed_in(&app, &session).await && !is_signed_in(&app, &elsewhere).await);
+    assert!(!is_signed_in(&app, &session).await && !is_signed_in(&app, &elsewhere).await);
+    let session = cookie(&set);
     assert_eq!(app.login(EMAIL, NEW).await.status(), StatusCode::SEE_OTHER);
     // From now on it is needed, even without the field.
     let again = app
@@ -174,6 +178,22 @@ async fn password_that_changes_meanwhile_stays() {
         assert_eq!(app.number(newer).await, 1, "{prepare}");
         assert!(is_signed_in(&app, &elsewhere).await);
     }
+}
+
+#[tokio::test]
+async fn password_stays_if_no_new_session_can_be_opened() {
+    let app = TestApp::new().await;
+    let session = app.session().await;
+    app.execute(
+        "CREATE TRIGGER no_session BEFORE INSERT ON sessions BEGIN SELECT RAISE(IGNORE); END",
+    )
+    .await;
+    let refused = change(&app, &session, PASSWORD, NEW).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(is_signed_in(&app, &session).await);
+    app.execute("DROP TRIGGER no_session").await;
+    let login = app.login(EMAIL, PASSWORD).await;
+    assert_eq!(login.status(), StatusCode::SEE_OTHER);
 }
 
 #[tokio::test]
