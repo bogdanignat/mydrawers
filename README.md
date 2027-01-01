@@ -123,6 +123,7 @@ Claude and ChatGPT need this. The simplest way is a Cloudflare Tunnel, with a do
 without open ports in your router:
 
 1. Create the first account, then a tunnel in the Cloudflare dashboard, with the Service URL `http://mydrawers:8080`.
+   For the domain, turn on **Always Use HTTPS**.
 2. In `.env`, set `MYDRAWERS_PUBLIC_URL`, `MYDRAWERS_CLIENT_IP_HEADER=CF-Connecting-IP` and `CLOUDFLARE_TUNNEL_TOKEN`.
 3. Run `docker compose --profile tunnel up --detach`, and let the AI apps through the firewall of Cloudflare.
 
