@@ -112,6 +112,7 @@ fn drawers_advice(error: &drawers::Error) -> String {
             " Use drawers_list to find the right id, or drawers_trash_list if the user may have moved it \
              to the trash."
         }
+        NotFound("folder") => " Use drawer_folders_list to find the right id.",
         NotFound("series") => " Use drawer_series_list to find the right key.",
         NotFound("value") => " Use drawer_values_query with the item_id to find its values.",
         NotFound("comment") => " Use drawer_comments_list to find the comments of the item.",

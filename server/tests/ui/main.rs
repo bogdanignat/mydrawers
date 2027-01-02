@@ -12,6 +12,7 @@ mod drawer_comments;
 mod drawer_files;
 mod drawer_values;
 mod drawers;
+mod drawers_folders;
 mod editing;
 mod files;
 mod folders;

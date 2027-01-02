@@ -44,7 +44,7 @@ Call inbox_read at the start of a conversation about plans and in every schedule
 then confirm it with inbox_acknowledge.";
 
 const DRAWERS: &str = "\
-# Drawers: collections of similar things, such as books or documents, not the folders of notes
+# Drawers: collections of similar things, such as books or documents, with their own folders
 Start with drawers_list, or search the items of all drawers with drawer_items_list. A whole document is one \
 item, never one for each row: if both could fit, let the user choose before you save. Never guess or add up \
 numbers: the tools give them exactly. The server does not read files: save the text of each document you add \

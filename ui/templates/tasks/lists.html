@@ -9,14 +9,14 @@
 {{ tasks::from_the_app(nothing) }}
 {% endif %}
 {% if !active.is_empty() %}
-<ul class="divide-y divide-line rounded-xl border border-line bg-surface">
+<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
   {% for list in active %}{{ tasks::card(list, shell.user_id) }}{% endfor %}
 </ul>
 {% endif %}
 {% if !done.is_empty() %}
 <section class="space-y-2" aria-labelledby="done">
   <h2 class="text-sm font-medium text-muted" id="done">Done</h2>
-  <ul class="divide-y divide-line rounded-xl border border-line">
+  <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
     {% for list in done %}{{ tasks::card(list, shell.user_id) }}{% endfor %}
   </ul>
 </section>

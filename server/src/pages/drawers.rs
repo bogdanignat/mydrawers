@@ -1,6 +1,6 @@
 //! The pages of the Drawers module. They show the drawers and their items, and can only move them to
-//! the trash and back, delete what is there and add files and comments; every other change is made from
-//! the AI apps.
+//! the trash and back, delete what is there, add files and comments, and keep the items in folders; every
+//! other change is made from the AI apps.
 
 mod axis;
 mod chart;
@@ -8,6 +8,7 @@ pub mod comments;
 mod delete;
 pub(crate) mod figure;
 pub mod files;
+mod folders;
 mod history;
 mod item;
 mod lines;
@@ -28,7 +29,12 @@ use axum::{
 use chrono::NaiveDate;
 use sqlx::SqlitePool;
 
-use super::{Segments, WebActor, render, shell::Shell};
+use super::{
+    Segments, WebActor,
+    folder_tree::{self, FolderRow},
+    render,
+    shell::Shell,
+};
 use crate::{
     AppState,
     auth::extract::CurrentUser,
@@ -69,11 +75,29 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/drawers/{id}", get(show::show))
         .route("/drawers/{id}/values", get(values::show))
+        .route(
+            "/drawers/{id}/folders",
+            get(folders::list).post(folders::create),
+        )
+        .route("/drawers/{id}/folders/{folder}", get(folders::show))
+        .route(
+            "/drawers/{id}/folders/{folder}/rename",
+            post(folders::rename),
+        )
+        .route(
+            "/drawers/{id}/folders/{folder}/move",
+            post(folders::move_to),
+        )
+        .route(
+            "/drawers/{id}/folders/{folder}/delete",
+            post(folders::delete),
+        )
         .route(trash::PATH, get(trash::list))
         .route("/drawers/{id}/trash", post(trash::put_drawer))
         .route("/drawers/{id}/restore", post(trash::restore_drawer))
         .route("/drawers/{id}/delete", post(delete::drawer))
         .route("/drawers/{id}/items/{item}", get(item::show))
+        .route("/drawers/{id}/items/{item}/folder", post(item::move_to))
         .route("/drawers/{id}/items/{item}/trash", post(trash::put_item))
         .route(
             "/drawers/{id}/items/{item}/restore",
@@ -102,6 +126,25 @@ pub async fn on_dashboard(db: &SqlitePool, actor: &Actor) -> drawers::Result<Vec
 
 pub fn address(drawer_id: &str) -> String {
     format!("/drawers/{drawer_id}")
+}
+
+/// What is directly in this folder or, without one, at the top level of the drawer.
+fn folder_address(drawer_id: &str, folder_id: Option<&str>) -> String {
+    let drawer = address(drawer_id);
+    match folder_id {
+        Some(id) => format!("{drawer}?folder={id}"),
+        None => drawer,
+    }
+}
+
+/// The folders of a drawer, in the order of the tree.
+async fn folder_rows(
+    db: &SqlitePool,
+    actor: &Actor,
+    drawer_id: &str,
+) -> drawers::Result<Vec<FolderRow>> {
+    let folders = drawers::folders::list(db, actor, drawer_id).await?;
+    Ok(folder_tree::rows(&folders))
 }
 
 pub fn item_address(item: &Item) -> String {

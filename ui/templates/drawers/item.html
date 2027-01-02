@@ -7,11 +7,20 @@
 {% block content %}
 <article class="space-y-6">
   <header class="space-y-3 border-b border-line pb-5">
-    {{ ui::heading(item.content.title) }}
+    <div>
+      {{ ui::up(parent.0, parent.1) }}
+      {{ ui::heading(item.content.title) }}
+    </div>
     <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
       {% if let Some(due) = due %}<span class="font-medium text-ink">{{ due }}</span>{% endif %}
       <span>changed by {{ ui::actor(item.last_actor) }}, {{ ui::time(item.updated_at) }}</span>
     </p>
+    {% if !folders.is_empty() %}
+    <form class="flex max-w-md flex-wrap items-end gap-2" method="post" action="{{ crate::pages::drawers::item_address(item) }}/folder">
+      <div class="min-w-48 flex-1">{{ ui::folder_select("Folder", "folder", folders, item.folder_id.as_deref().unwrap_or_default(), "Top level") }}</div>
+      {{ ui::button("Move") }}
+    </form>
+    {% endif %}
   </header>
   {% if !drawer.view_spec.fields.is_empty() %}
   <dl class="grid gap-x-6 gap-y-4 sm:grid-cols-2">

@@ -6,11 +6,10 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Redirect, Response},
 };
-use serde::Deserialize;
 
 use super::{
     Segments, WebActor, chosen, folder_rows,
-    folder_tree::{self, FolderRow},
+    folder_tree::{self, CreateForm, FolderRow, MoveForm, RenameForm},
 };
 use crate::{
     AppState,
@@ -49,22 +48,6 @@ impl FolderPage {
     fn possible_parents(&self) -> Vec<&FolderRow> {
         folder_tree::outside(&self.folders, &self.id)
     }
-}
-
-#[derive(Default, Deserialize)]
-pub struct CreateForm {
-    name: String,
-    parent: String,
-}
-
-#[derive(Deserialize)]
-pub struct RenameForm {
-    name: String,
-}
-
-#[derive(Deserialize)]
-pub struct MoveForm {
-    parent: String,
 }
 
 pub async fn list(

@@ -77,14 +77,15 @@ pub async fn upload(
     store(db, storage, actor, via, drawer_id, item_id, file).await
 }
 
-/// Like `upload`, but adds an item for each file, and only for a user in a browser. Stops at the first
-/// one that is refused; those before it stay.
+/// Like `upload`, but adds an item for each file, in this folder or at the top level, and only for a user in
+/// a browser. Stops at the first one that is refused; those before it stay.
 pub async fn upload_to_new_items(
     db: &SqlitePool,
     storage: &Storage,
     actor: &Actor,
     session: Option<&str>,
     drawer_id: &str,
+    folder_id: Option<&str>,
     files: Vec<NewFile>,
 ) -> Result<(), FileError> {
     if !(1..=MAX_BATCH_UPLOAD_FILES).contains(&files.len()) {
@@ -98,7 +99,8 @@ pub async fn upload_to_new_items(
             title: Some(file.title()),
             ..ItemUpdate::default()
         };
-        let mut created = items::create(db, actor, drawer_id, vec![new]).await?;
+        let new = vec![(new, folder_id.map(str::to_owned))];
+        let mut created = items::create_with_folders(db, actor, drawer_id, new).await?;
         let item = created.remove(0);
         let stored = store(db, storage, actor, via, drawer_id, &item.id, file).await;
         // Nobody asked for an item without its file, unless it is already used. The service would refuse

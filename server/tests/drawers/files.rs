@@ -84,7 +84,7 @@ impl Shelf {
     pub async fn upload_batch(&self, storage: &Storage, batch: Vec<NewFile>) -> &'static str {
         let (db, member) = (self.family.db(), &self.family.member);
         let (session, drawer) = (self.session.as_deref(), &self.drawer);
-        outcome(files::upload_to_new_items(db, storage, member, session, drawer, batch).await)
+        outcome(files::upload_to_new_items(db, storage, member, session, drawer, None, batch).await)
     }
 
     /// How many files are written down, how many of them have their content stored, and how many

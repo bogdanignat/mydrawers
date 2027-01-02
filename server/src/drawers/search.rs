@@ -54,8 +54,8 @@ pub struct GlobalItemPage {
     pub total_matches: i64,
 }
 
-/// The last changed first, also without words. Refuses what depends on the fields of a drawer: each has its
-/// own.
+/// The last changed first, also without words. Refuses what depends on the fields or the folders of a
+/// drawer: each has its own.
 pub async fn items(db: &SqlitePool, actor: &Actor, query: &ItemQuery) -> Result<GlobalItemPage> {
     if !query.field_filters.is_empty()
         || query.date_field.as_ref().is_some_and(|key| key != DUE_ON)
@@ -65,6 +65,11 @@ pub async fn items(db: &SqlitePool, actor: &Actor, query: &ItemQuery) -> Result<
         return Err(invalid(
             "`field_filters`, `sum_field`, `group_by` and a `date_field` other than `due_on` need a \
              `drawer_id`: each drawer has its own fields.",
+        ));
+    }
+    if query.filter.folder.is_some() {
+        return Err(invalid(
+            "Filtering by folder needs a `drawer_id`: each drawer has its own folders.",
         ));
     }
     let words = words(&query.filter.query)?;

@@ -28,11 +28,15 @@
 </p>
 {% endmacro %}
 
+{# A list drawn as a folder. Without the colors of `visibility`, which are hard to read on cardboard. #}
 {% macro card(list, user_id) %}
-<li class="relative space-y-1 px-4 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-hover">
-  <a class="font-medium break-words after:absolute after:inset-0{% if list.is_done() %} text-muted line-through{% endif %}" href="/lists/{{ list.id }}">{{ list.name }}</a>
-  {{ about(list, user_id) }}
-</li>
+{% call ui::folder_shell(format!("/lists/{}", list.id)) %}
+<span class="line-clamp-2 text-sm leading-tight font-semibold wrap-anywhere{% if list.is_done() %} line-through{% endif %}">{{ list.name }}</span>
+<span class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs wrap-anywhere tabular-nums">
+  {% if list.is_done() %}{{ done_badge() }}{% else %}<span>{{ open_tasks(list.open_tasks) }}</span>{% endif %}
+  <span class="inline-flex max-w-full items-center gap-1">{{ ui::visibility_label(list.visibility == crate::tasks::model::Visibility::Shared, list.owner_id == user_id, list.owner_name) }}</span>
+</span>
+{% endcall %}
 {% endmacro %}
 
 {% macro filter_link(list, query, label, is_current) %}

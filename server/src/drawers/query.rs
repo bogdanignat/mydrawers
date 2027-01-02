@@ -8,9 +8,9 @@ use sqlx::SqlitePool;
 
 use super::{
     Result, access, invalid,
-    items::{DEFAULT_PAGE, MAX_PAGE, words},
+    items::{DEFAULT_PAGE, MAX_PAGE, in_folders, words},
     model::{Actor, Item, ItemQuery, ViewSpec},
-    repository::items,
+    repository::items::{self, Wanted},
     view_spec::{DUE_ON, FieldKind, is_date_field},
 };
 use conditions::{Condition, conditions, date_or_value, value};
@@ -40,7 +40,7 @@ pub async fn in_drawer(
     let words = words(&query.filter.query)?;
     let days = query.days()?;
     let limit = query.page_size()?;
-    // One transaction, so the drawer cannot become private between the two queries.
+    // One transaction, so the drawer cannot become private between the queries.
     let mut tx = db.begin().await?;
     let view_spec = access::find_drawer(&mut *tx, actor, drawer_id)
         .await?
@@ -54,19 +54,16 @@ pub async fn in_drawer(
     let filters = conditions(&view_spec, &query.field_filters)?;
     let summed = summed_field(&view_spec, query)?;
 
-    let newest_by = view_spec.newest_by.as_deref();
-    let lacks_text = query.filter.missing_file_text;
-    // All of them, because the totals are not only of one page.
-    let all = items::matching(
-        &mut *tx,
-        drawer_id,
-        &words,
-        lacks_text,
-        newest_by,
-        u32::MAX,
-        0,
-    );
-    let mut items = all.await?;
+    let wanted = Wanted {
+        words: &words,
+        missing_file_text: query.filter.missing_file_text,
+        folders: in_folders(&mut tx, drawer_id, query.filter.folder.as_ref()).await?,
+        newest_by: view_spec.newest_by.as_deref(),
+        // All of them, because the totals are not only of one page.
+        limit: u32::MAX,
+        offset: 0,
+    };
+    let mut items = items::matching(&mut *tx, drawer_id, wanted).await?;
     items.retain(|item| {
         let mut filters = filters.iter();
         days.accepts(date_or_value(item, date_field))

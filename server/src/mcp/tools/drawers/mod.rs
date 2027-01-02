@@ -11,10 +11,12 @@ mod drawers;
 mod files;
 mod files_add;
 mod files_text;
+mod folders;
 mod history;
 mod items_change;
 mod items_find;
 mod items_list;
+mod items_move;
 mod links;
 mod people;
 #[expect(dead_code, reason = "only the schemas are used")]
@@ -42,10 +44,12 @@ use crate::{
 pub fn tools() -> ToolRouter<Server> {
     Server::drawer_tools()
         + Server::drawer_people_tools()
+        + Server::drawer_folder_tools()
         + Server::drawer_item_list_tools()
         + Server::drawer_item_find_tools()
         + Server::drawer_item_change_tools()
         + Server::drawer_item_batch_tools()
+        + Server::drawer_item_move_tools()
         + Server::drawer_item_history_tools()
         + Server::drawer_link_tools()
         + Server::drawer_comment_tools()

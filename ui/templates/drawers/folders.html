@@ -1,0 +1,27 @@
+{% extends "shell.html" %}
+
+{% block title %}Folders of {{ drawer.name }} · mydrawers{% endblock %}
+
+{% block content %}
+<div>
+  {{ ui::up(crate::pages::drawers::address(drawer.id), drawer.name) }}
+  {{ ui::heading("Folders") }}
+</div>
+<p class="text-muted">Everyone who sees this drawer sees its folders and can change them.</p>
+{% if !folders.is_empty() %}
+<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Folders">
+  {% for folder in folders %}
+  {{ ui::folder_card(format!("/drawers/{}/folders/{}", self.drawer.id, folder.id), folder, counts, "item", "items", editing=true) }}
+  {% endfor %}
+</ul>
+{% endif %}
+<section class="max-w-md space-y-4" aria-labelledby="new-folder">
+  <h2 class="text-xl font-semibold" id="new-folder">New folder</h2>
+  {{ ui::failure(error) }}
+  <form class="space-y-4" method="post" action="{{ crate::pages::drawers::address(drawer.id) }}/folders">
+    {{ ui::field("Name", "name", value=form.name, max="100") }}
+    {{ ui::folder_select("Inside", "parent", folders, form.parent.as_str(), "Top level") }}
+    {{ ui::primary("Create folder") }}
+  </form>
+</section>
+{% endblock %}
