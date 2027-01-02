@@ -13,7 +13,10 @@ use super::{
     summary::{ItemDetails, item_url},
 };
 use crate::{
-    drawers::{Error, files, items, model::ItemUpdate},
+    drawers::{
+        Error, files, items,
+        model::{Item, ItemUpdate},
+    },
     mcp::{caller::Caller, server::Server, tools::Failure},
 };
 
@@ -24,6 +27,8 @@ struct NewItem {
     /// On one line.
     #[schemars(length(min = 1, max = 200))]
     title: String,
+    /// Id from drawer_folders_list, of a folder in this drawer. Leave it out for the top level.
+    folder_id: Option<String>,
     /// Markdown, shown formatted and with its line breaks; HTML is shown as text. Put a heading such as
     /// `## Title` before each part, and use a table for what is not a number with a date. Lists start with
     /// `-` or a number and links are `[text](https://...)`; quotes, `~~` and task lists stay plain text.
@@ -51,19 +56,37 @@ struct CreateItems {
     items: Vec<NewItem>,
 }
 
+/// An item that was just created or moved.
 #[derive(Serialize, JsonSchema)]
-struct CreatedItem {
+#[schemars(inline)]
+pub(super) struct SavedItem {
     id: String,
     title: String,
+    /// Missing at the top level of the drawer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder_id: Option<String>,
+    /// Needed by drawer_items_update.
     version: i64,
     /// The page of the item in the web app, where the user can add files.
     web_url: String,
 }
 
+impl SavedItem {
+    pub(super) fn new(public_url: &str, item: Item) -> Self {
+        Self {
+            web_url: item_url(public_url, &item),
+            id: item.id,
+            title: item.content.title,
+            folder_id: item.folder_id,
+            version: item.version,
+        }
+    }
+}
+
 #[derive(Serialize, JsonSchema)]
 struct CreatedItems {
     /// In the order in which they were sent.
-    items: Vec<CreatedItem>,
+    items: Vec<SavedItem>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -139,21 +162,20 @@ impl Server {
         Extension(caller): Extension<Caller>,
         Parameters(input): Parameters<CreateItems>,
     ) -> Result<Json<CreatedItems>, Failure> {
-        let new = input.items.into_iter().map(|item| ItemUpdate {
-            title: Some(item.title),
-            notes: item.notes,
-            fields: item.fields,
-            due_on: item.due_on,
-            remind_days_before: item.remind_days_before.map(Some),
+        let new = input.items.into_iter().map(|item| {
+            let content = ItemUpdate {
+                title: Some(item.title),
+                notes: item.notes,
+                fields: item.fields,
+                due_on: item.due_on,
+                remind_days_before: item.remind_days_before.map(Some),
+            };
+            (content, item.folder_id)
         });
         let (actor, new) = (&caller.actor, new.collect());
-        let created = items::create(&self.db, actor, &input.drawer_id, new).await?;
-        let items = created.into_iter().map(|item| CreatedItem {
-            web_url: item_url(&self.public_url, &item),
-            id: item.id,
-            title: item.content.title,
-            version: item.version,
-        });
+        let created = items::create_with_folders(&self.db, actor, &input.drawer_id, new).await?;
+        let items = created.into_iter();
+        let items = items.map(|item| SavedItem::new(&self.public_url, item));
         Ok(Json(CreatedItems {
             items: items.collect(),
         }))
@@ -161,7 +183,7 @@ impl Server {
 
     /// Change an item; what you leave out stays as it is. The old versions can be seen with
     /// drawer_items_history and brought back with drawer_items_revert. For many items, use
-    /// drawer_items_batch_update.
+    /// drawer_items_batch_update. To put it in another folder, use drawer_items_move.
     #[tool(
         title = "Update an item",
         annotations(

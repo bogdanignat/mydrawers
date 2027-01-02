@@ -6,17 +6,17 @@ app, each drawer is a card next to **Notes**, **To-dos** and **Lists**.
 
 ## How it works
 
-- **Made and changed from the AI chat.** In the web app you see a drawer, search it, add and delete [files](files.md)
-  and [comments](#comments), see its [values over time](#values-over-time), move things to the [trash](#trash), restore
-  them or delete them forever. Everything else is done by your AI app.
+- **Made and changed from the AI chat.** In the web app you see a drawer, search it, organize its [folders](#folders),
+  add and delete [files](files.md) and [comments](#comments), see its [values over time](#values-over-time), move things
+  to the [trash](#trash), restore them or delete them forever. Everything else is done by your AI app.
 - **Every item has a title, notes and a date**, of which only the title is required. The other fields are chosen for
   each drawer.
 - **The date can remind you.** A drawer can call it `Expires` or `Return by`. The AI app can find what is due before a
   day, and an item can have a [reminder](#reminders).
 - **No silent overwriting.** An app that has read an old version of a drawer or an item cannot overwrite the new one.
 - **Deleting starts in the trash.** An AI app can only move drawers and items there and restore them; see
-  [Trash](#trash). The exceptions are the [values over time](#values-over-time), the [comments](#comments) and the
-  [texts of files](#texts-of-files), which it can delete forever.
+  [Trash](#trash). The exceptions are empty [folders](#folders), [values over time](#values-over-time),
+  [comments](#comments) and the [texts of files](#texts-of-files), which it can delete forever.
 - **Changes of items can be undone.** Each one keeps what the item had before; see [History](#history-and-undo).
 
 An app needs access to the module `drawers`. The apps and tokens that you had before it was enabled do not get this
@@ -76,19 +76,36 @@ the car last year, by category?"
 - **In all your drawers:** it finds words in the title, notes and fields of the items and in the
   [texts of their files](#texts-of-files), in every drawer that you can see. It can also choose the items with a date
   between two days, and those with files that have no text yet.
-- **In one drawer:** it can also filter by up to 10 fields, by an exact value or, for numbers and dates, between two
-  limits, and by another date than that of the item.
+- **In one drawer:** it can also filter by a [folder](#folders) (always including its subfolders) or by items that are
+  not in any folder, by up to 10 fields, by an exact value or, for numbers and dates, between two limits, and by another
+  date than that of the item.
 - **Totals are exact.** The server adds up a `number` field over all the items that match, not only over those shown,
   and can group them by another field or by date. An answer has at most 100 groups.
 - **Different units are never added up.** Each unit or currency has its own total, so the field needs `unit` or
   `unit_from`. The app is also told how many values were left out because they have no unit or are not plain numbers.
 
+## Folders
+
+Items inside a drawer can be grouped into nested folders, up to 8 levels deep: for example, receipts by year, or
+documents by person or topic.
+
+- **Belong to the drawer, not to one member.** Unlike the personal folders of **Notes**, everyone who sees a drawer sees
+  its folders, can create, rename, move and delete them, and can move items between them.
+- **In the web app and from the AI chat.** In the web app, open a folder to see its subfolders and items, use
+  **Folders** to create, rename, move or delete folders, upload files directly into the open folder with **Add files**,
+  and move an item to another folder from its page.
+- **Search and charts cover the whole drawer.** Searching a drawer finds items in all its folders, and the charts on the
+  drawer's main page include all items. In the AI chat, filtering by a folder always includes its subfolders so that
+  [totals](#search-and-totals) are never partial.
+- **Only an empty folder can be deleted**, and deleting a folder is final (there is no trash for folders). Items in the
+  trash do not keep a folder from being deleted; if restored later, they return to the top level of the drawer.
+
 ## Who can do what
 
 | | `shared` | `private` |
 | --- | --- | --- |
-| See the drawer, its items and their files | Everyone on your server | Its owner and the members he has chosen |
-| Add, change and link items, move them to the trash, add and delete files, their texts and values | Everyone on your server | Its owner and the members he has chosen |
+| See the drawer, its folders, items and their files | Everyone on your server | Its owner and the members he has chosen |
+| Add, change, move and link items, organize folders, move items to the trash, add and delete files, their texts and values | Everyone on your server | Its owner and the members he has chosen |
 | Read and add comments | Everyone on your server | Its owner and the members he has chosen |
 | See and bring back old versions of items | Everyone, with [a limit](#history-and-undo) | Its owner and, with the same limit, the members he has chosen |
 | Delete a comment | Its author or the owner of the drawer | Its author, while he sees the drawer, or the owner |
@@ -144,8 +161,8 @@ did this item say before?" or "Undo what you have just changed." The web app doe
 - An item keeps its newest 30 old versions, and more from the last 7 days, up to 100 in all.
 - **Old versions stay private when you share.** Each time it changes who can see the drawer, what was replaced until
   then can be seen only by its owner.
-- Files and their texts, comments, links and values over time are not in the history, and neither are the name, the
-  layout and the fields of the drawer. Only a [backup](backup.md) has what they were before.
+- Files and their texts, folders, comments, links and values over time are not in the history, and neither are the name,
+  the layout and the fields of the drawer. Only a [backup](backup.md) has what they were before.
 
 ## Links between items
 
@@ -257,9 +274,13 @@ Then add the books themselves, if your server has a [storage for files](files.md
 | `drawers_create`, `drawers_update` | Make a drawer, rename it, change its fields or layout, share it. |
 | `drawers_trash`, `drawers_restore` | Move a drawer to the trash, or bring back one of your own, as a private one. |
 | `drawers_trash_list` | See what is in the trash of your own drawers. |
-| `drawer_items_list` | [Search the items](#search-and-totals) of one drawer or of all, also in the texts of their files, by dates and fields, with exact totals. |
+| `drawer_folders_list` | List all [folders](#folders) of a drawer, with their paths and counts. |
+| `drawer_folders_create`, `drawer_folders_update` | Create, rename or move a folder inside a drawer. |
+| `drawer_folders_delete` | Delete an empty folder **forever**: there is no trash for folders. |
+| `drawer_items_list` | [Search the items](#search-and-totals) of one drawer or of all, also by folder, in the texts of their files, by dates and fields, with exact totals. |
 | `drawer_items_read` | Read an item with its notes, its files and which of them have a text, its newest 10 comments and the items linked to it. |
-| `drawer_items_create`, `drawer_items_update` | Add up to 50 items at once, all or none, and change one, also its [reminder](#reminders). |
+| `drawer_items_create`, `drawer_items_update` | Add up to 50 items at once (optionally in a folder), all or none, and change one, also its [reminder](#reminders). |
+| `drawer_items_move` | Move up to 100 items of a drawer to a folder or to its top level, all or none. |
 | `drawer_items_batch_update` | Change up to 50 items of a drawer at once, all or none. |
 | `drawer_items_history` | See the [old versions](#history-and-undo) of an item. |
 | `drawer_items_revert` | Bring back old versions of up to 50 items of a drawer at once, all or none. |
@@ -276,12 +297,12 @@ Then add the books themselves, if your server has a [storage for files](files.md
 | `drawer_comments_list`, `drawer_comments_add` | Read all the comments of an item, and add one. |
 | `drawer_comments_delete` | Delete a comment **forever**: there is no trash for them. |
 
-No tool deletes a drawer or an item forever, only values, comments and the texts of files. The tools that only find and read need
+No tool deletes a drawer or an item forever, only empty folders, values, comments and the texts of files. The tools that only find and read need
 `drawers:read`, the others `drawers:write`.
 
 ## Limits
 
-- 50 drawers for each user and 1000 items in each drawer, with those in the trash.
+- 50 drawers for each user, 200 folders (up to 8 levels deep) and 1000 items in each drawer, with those in the trash.
 - 500 series and 20,000 values in each drawer, with those of the items in the trash.
 - 12 fields in a drawer, 10 values in a `choice` and 6 columns in a table.
 - 200 characters for a title, 10,000 for the notes and 300 for the value of a field.

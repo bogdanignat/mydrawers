@@ -1,0 +1,26 @@
+{% extends "shell.html" %}
+
+{% block title %}Folder {{ path }} · mydrawers{% endblock %}
+
+{% block content %}
+{{ ui::heading(path) }}
+{{ ui::failure(error) }}
+<div class="max-w-md space-y-8">
+  <form class="space-y-4" method="post" action="/drawers/{{ drawer_id }}/folders/{{ id }}/rename">
+    {{ ui::field("Name", "name", value=name, max="100") }}
+    {{ ui::primary("Rename") }}
+  </form>
+  <form class="space-y-4" method="post" action="/drawers/{{ drawer_id }}/folders/{{ id }}/move">
+    {{ ui::folder_select("Inside", "parent", self.possible_parents(), parent_id.as_deref().unwrap_or_default(), "Top level") }}
+    {{ ui::primary("Move") }}
+  </form>
+  <form class="space-y-3 border-t border-line pt-6" method="post" action="/drawers/{{ drawer_id }}/folders/{{ id }}/delete">
+    <p class="text-sm text-muted">Only an empty folder can be deleted.</p>
+    {{ ui::danger("Delete folder") }}
+  </form>
+</div>
+<div class="flex flex-wrap gap-2">
+  {{ ui::link(format!("/drawers/{}?folder={}", self.drawer_id, self.id), "Open folder") }}
+  {{ ui::link(format!("/drawers/{}/folders", self.drawer_id), "All folders") }}
+</div>
+{% endblock %}

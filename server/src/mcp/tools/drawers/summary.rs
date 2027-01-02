@@ -57,6 +57,9 @@ impl DrawerSummary {
 pub struct ItemSummary {
     id: String,
     title: String,
+    /// The folder it is in, as in drawer_folders_list. Missing at the top level of the drawer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder_id: Option<String>,
     /// The values of the drawer's fields, by key. A field without a value is left out.
     fields: BTreeMap<String, String>,
     /// As YYYY-MM-DD. Missing if the item has no date.
@@ -82,6 +85,7 @@ impl ItemSummary {
         Self {
             id: item.id,
             title: item.content.title,
+            folder_id: item.folder_id,
             fields,
             due_on: item.content.due_on,
             remind_days_before: item.content.remind_days_before,

@@ -11,6 +11,7 @@ mod comments_tools;
 mod file_texts;
 mod files;
 mod files_add;
+mod folders_tools;
 mod links;
 mod members;
 mod query;
@@ -52,8 +53,8 @@ fn refusal(error: Error) -> &'static str {
     }
 }
 
-/// Every column of every drawer, item, revision, chosen member, series, value, comment, link and text of a
-/// file.
+/// Every column of every drawer, folder, item, revision, chosen member, series, value, comment, link and text
+/// of a file.
 async fn state(family: &Family) -> String {
     let sql = "SELECT coalesce(group_concat(line, char(10) ORDER BY line), '') FROM (
             SELECT concat_ws('|', id, owner_id, name, visibility, view_spec, history_from, version,
@@ -61,7 +62,10 @@ async fn state(family: &Family) -> String {
                 trashed_at) AS line
             FROM drawers
             UNION ALL
-            SELECT concat_ws('|', id, drawer_id, title, notes, fields, due_on, remind_days_before,
+            SELECT concat_ws('|', id, drawer_id, parent_id, name, name_key, created_at, updated_at)
+            FROM drawer_folders
+            UNION ALL
+            SELECT concat_ws('|', id, drawer_id, folder_id, title, notes, fields, due_on, remind_days_before,
                 remind_since, search_key, version,
                 last_actor_type, last_actor_id, last_actor_label, created_at, updated_at, trashed_at)
             FROM drawer_items

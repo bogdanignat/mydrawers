@@ -12,9 +12,9 @@ use crate::{
 /// The columns of `Item`.
 macro_rules! columns {
     () => {
-        "drawer_items.id, drawer_items.drawer_id, drawer_items.title, drawer_items.notes,
-                drawer_items.fields, drawer_items.due_on, drawer_items.remind_days_before,
-                drawer_items.remind_since, drawer_items.version,
+        "drawer_items.id, drawer_items.drawer_id, drawer_items.folder_id, drawer_items.title,
+                drawer_items.notes, drawer_items.fields, drawer_items.due_on,
+                drawer_items.remind_days_before, drawer_items.remind_since, drawer_items.version,
                 drawer_items.last_actor_type AS actor_type, drawer_items.last_actor_id AS actor_id,
                 drawer_items.last_actor_label AS actor_label, drawer_items.created_at,
                 drawer_items.updated_at"
@@ -57,37 +57,62 @@ pub async fn find(
     .await
 }
 
-/// Those in a drawer that the user can see, which the caller has checked, without those in the trash, with
-/// all the words, which must be from `fold_search`, and, if `missing_file_text`, only those that lack the
-/// text of a file. Those with the newest date in the field `newest_by`, or in `due_on`, first, then the last
-/// changed. A field can have values from before it became a date.
+/// Where `matching` looks.
+pub enum InFolders {
+    All,
+    /// Only items without a folder.
+    Root,
+    /// Only items directly in one of these.
+    In(Vec<String>),
+}
+
+/// What `matching` finds.
+pub struct Wanted<'a> {
+    /// All of them, from `fold_search`.
+    pub words: &'a [String],
+    /// Only items that lack the text of a file.
+    pub missing_file_text: bool,
+    pub folders: InFolders,
+    /// The items with the newest date in this field, or in `due_on`, come first.
+    pub newest_by: Option<&'a str>,
+    pub limit: u32,
+    pub offset: i64,
+}
+
+/// Those in a drawer that the user can see, which the caller has checked, without those in the trash. After
+/// `newest_by`, the last changed come first. A field can have values from before it became a date.
 pub async fn matching(
     db: impl SqliteExecutor<'_>,
     drawer_id: &str,
-    words: &[String],
-    missing_file_text: bool,
-    newest_by: Option<&str>,
-    limit: u32,
-    offset: i64,
+    wanted: Wanted<'_>,
 ) -> sqlx::Result<Vec<Item>> {
+    let (only_root, folder_ids) = match wanted.folders {
+        InFolders::All => (false, None),
+        InFolders::Root => (true, None),
+        InFolders::In(ids) => (false, Some(json!(ids).to_string())),
+    };
     sqlx::query_as(concat!(
         select!(),
         " WHERE drawer_id = ?1 AND trashed_at IS NULL AND ",
         has_words!(),
         " AND (NOT ?3 OR ",
         lacks_file_text!(),
-        ") ORDER BY CASE ?4 WHEN 'due_on' THEN due_on
+        ") AND (NOT ?7 OR folder_id IS NULL)
+           AND (?8 IS NULL OR folder_id IN (SELECT value FROM json_each(?8)))
+          ORDER BY CASE ?4 WHEN 'due_on' THEN due_on
                    ELSE (SELECT value FROM json_each(drawer_items.fields)
                          WHERE key = ?4 AND date(value) = value) END DESC NULLS LAST,
                    updated_at DESC, drawer_items.id DESC
           LIMIT ?5 OFFSET ?6"
     ))
     .bind(drawer_id)
-    .bind(json!(words).to_string())
-    .bind(missing_file_text)
-    .bind(newest_by)
-    .bind(limit)
-    .bind(offset)
+    .bind(json!(wanted.words).to_string())
+    .bind(wanted.missing_file_text)
+    .bind(wanted.newest_by)
+    .bind(wanted.limit)
+    .bind(wanted.offset)
+    .bind(only_root)
+    .bind(folder_ids)
     .fetch_all(db)
     .await
 }
@@ -97,6 +122,7 @@ pub async fn insert(
     db: impl SqliteExecutor<'_>,
     actor: &Actor,
     drawer_id: &str,
+    folder_id: Option<&str>,
     content: &Content,
     remind_since: Option<i64>,
 ) -> sqlx::Result<String> {
@@ -105,8 +131,8 @@ pub async fn insert(
         "INSERT INTO drawer_items
              (id, drawer_id, title, notes, fields, due_on, search_key, version, last_actor_type,
               last_actor_id, last_actor_label, created_at, updated_at, remind_days_before,
-              remind_since)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?11, ?12, ?13)",
+              remind_since, folder_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14)",
     )
     .bind(&id)
     .bind(drawer_id)
@@ -121,6 +147,7 @@ pub async fn insert(
     .bind(now())
     .bind(content.remind_days_before)
     .bind(remind_since)
+    .bind(folder_id)
     .execute(db)
     .await?;
     Ok(id)
@@ -147,6 +174,29 @@ pub async fn update(
     .bind(content.remind_days_before)
     .bind(remind_since)
     .bind(search_key(content))
+    .bind(now())
+    .bind(actor.kind)
+    .bind(&actor.user.id)
+    .bind(&actor.label)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Moves an item to a folder of its drawer, or to the top level, as its next version.
+pub async fn set_folder(
+    db: impl SqliteExecutor<'_>,
+    actor: &Actor,
+    id: &str,
+    folder_id: Option<&str>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE drawer_items SET folder_id = ?, version = version + 1, updated_at = ?,
+             last_actor_type = ?, last_actor_id = ?, last_actor_label = ?
+         WHERE id = ?",
+    )
+    .bind(folder_id)
     .bind(now())
     .bind(actor.kind)
     .bind(&actor.user.id)

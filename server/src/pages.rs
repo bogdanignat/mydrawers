@@ -3,6 +3,7 @@ pub mod account;
 pub mod connect;
 pub mod drawers;
 pub mod family;
+mod folder_tree;
 pub mod google;
 pub mod htmx;
 pub mod invite;

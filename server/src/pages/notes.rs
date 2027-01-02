@@ -2,7 +2,6 @@
 
 mod edit;
 mod files;
-pub mod folder_tree;
 mod folders;
 mod history;
 pub mod links;
@@ -17,7 +16,10 @@ use axum::{
 };
 use sqlx::SqlitePool;
 
-use super::{Segments, WebActor};
+use super::{
+    Segments, WebActor,
+    folder_tree::{self, FolderRow, chosen},
+};
 use crate::{
     AppState,
     auth::extract::CurrentUser,
@@ -28,7 +30,6 @@ use crate::{
         model::{Actor, NoteInfo},
     },
 };
-use folder_tree::FolderRow;
 
 /// Enough for the longest content when all of it is line breaks, each sent as `%0D%0A`.
 /// Axum's own limit for a form is the same.
@@ -81,9 +82,4 @@ async fn folder_rows(db: &SqlitePool, actor: &Actor) -> notes::Result<Vec<Folder
 /// Buttons are shown only for what the service would accept.
 fn allows(actor: &Actor, note: &NoteInfo, operation: Operation) -> bool {
     access::check(actor, note, operation).is_ok()
-}
-
-/// The value of a folder `<select>`, where the empty option means no folder.
-fn chosen(folder_id: &str) -> Option<&str> {
-    Some(folder_id).filter(|id| !id.is_empty())
 }

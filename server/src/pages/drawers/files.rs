@@ -3,7 +3,7 @@
 
 use axum::{
     body::Bytes,
-    extract::{Multipart, State, multipart::MultipartRejection},
+    extract::{Multipart, Query, State, multipart::MultipartRejection, rejection::QueryRejection},
     http::{
         HeaderMap, StatusCode,
         header::{CONTENT_DISPOSITION, CONTENT_TYPE},
@@ -11,8 +11,10 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 
+use serde::Deserialize;
+
 use super::{
-    Segments, WebActor, address,
+    Segments, WebActor, address, folder_address,
     slots::{self, busy},
 };
 use crate::{
@@ -49,22 +51,30 @@ pub async fn add(
     Ok(Redirect::to(&format!("{drawer}/items/{item_id}")))
 }
 
-/// Each file becomes an item.
+#[derive(Deserialize)]
+pub struct AddQuery {
+    folder: Option<String>,
+}
+
+/// Each file becomes an item, in the folder from the address.
 pub async fn add_items(
     State(state): State<AppState>,
     WebActor(actor): WebActor,
     Segments(drawer_id): Segments<String>,
+    query: Result<Query<AddQuery>, QueryRejection>,
     headers: HeaderMap,
     form: Result<Multipart, MultipartRejection>,
 ) -> Result<Redirect, AppError> {
     let storage = storage(&state)?;
+    let Query(AddQuery { folder }) = query?;
+    let folder = folder.as_deref();
     let files = chosen(form?).await?;
     let (db, session) = (
         &state.db,
         session::token_from_cookie(&state.config, &headers),
     );
-    files::upload_to_new_items(db, storage, &actor, session, &drawer_id, files).await?;
-    Ok(Redirect::to(&address(&drawer_id)))
+    files::upload_to_new_items(db, storage, &actor, session, &drawer_id, folder, files).await?;
+    Ok(Redirect::to(&folder_address(&drawer_id, folder)))
 }
 
 pub async fn download(

@@ -19,7 +19,7 @@
 </span>
 {% endmacro %}
 
-{% block title %}{{ drawer.name }} · mydrawers{% endblock %}
+{% block title %}{{ heading }} · mydrawers{% endblock %}
 
 {% block scripts %}{% if !figures.is_empty() %}<script src="{{ crate::assets::url("chart-view.js") }}" defer></script><script src="{{ crate::assets::url("chart.js") }}" defer></script>{% endif %}{% endblock %}
 
@@ -27,13 +27,20 @@
 
 {% block content %}
 <header class="space-y-3">
-  {{ ui::heading(drawer.name) }}
+  <div>
+    {% if let Some((href, name)) = parent %}{{ ui::up(href, name) }}{% endif %}
+    {{ ui::heading(heading) }}
+  </div>
   <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm break-words text-muted">
     {{ ui::visibility(crate::pages::drawers::is_shared(drawer), drawer.owner_id == shell.user_id, drawer.owner_name) }}
     {% if !drawer.members.0.is_empty() %}<span class="min-w-0">with {% for member in drawer.members.0 %}{{ member.name }}{% if !loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
   </p>
-  {% if has_values %}{{ ui::link(format!("/drawers/{}/values", self.drawer.id), "Values over time") }}{% endif %}
-  {% if !items.is_empty() || !query.is_empty() %}
+  <div class="flex flex-wrap gap-2">
+    {% if has_values %}{{ ui::link(format!("/drawers/{}/values", self.drawer.id), "Values over time") }}{% endif %}
+    {% if let Some(id) = folder_id %}{{ ui::link(format!("/drawers/{}/folders/{id}", self.drawer.id), "Edit folder") }}{% endif %}
+    {{ ui::link(format!("/drawers/{}/folders", self.drawer.id), "Folders") }}
+  </div>
+  {% if drawer.item_count > 0 || !query.is_empty() %}
   <form class="flex max-w-xl flex-wrap items-center gap-2" action="{{ crate::pages::drawers::address(drawer.id) }}" role="search" aria-label="This drawer">
     <input class="block min-h-11 min-w-0 flex-1 rounded-md border border-control bg-surface px-3 lg:min-h-9" type="search" name="q" value="{{ query }}" maxlength="200" placeholder="Search this drawer" aria-label="Search this drawer" autocomplete="off">
     {{ ui::button("Search") }}
@@ -41,13 +48,20 @@
   </form>
   {% endif %}
   {% if has_storage %}
-  <form class="flex max-w-xl flex-wrap items-center gap-2" method="post" action="{{ crate::pages::drawers::address(drawer.id) }}/files" enctype="multipart/form-data" aria-label="Add files">
+  <form class="flex max-w-xl flex-wrap items-center gap-2" method="post" action="{{ crate::pages::drawers::address(drawer.id) }}/files{% if let Some(id) = folder_id %}?folder={{ id }}{% endif %}" enctype="multipart/form-data" aria-label="Add files">
     <input class="block min-h-11 min-w-0 flex-1 rounded-md border border-control bg-surface px-3 py-2 text-sm" type="file" name="file" multiple required aria-label="Files" aria-describedby="files-hint">
     {{ ui::button("Add files") }}
     <p class="w-full text-sm text-muted" id="files-hint">Each file becomes an item. At most 20 files and 50 MB at once, 25 MB for each file.</p>
   </form>
   {% endif %}
 </header>
+{% if !folders.is_empty() %}
+<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Folders">
+  {% for folder in folders %}
+  {{ ui::folder_card(format!("/drawers/{}?folder={}", self.drawer.id, folder.id), folder, counts, "item", "items") }}
+  {% endfor %}
+</ul>
+{% endif %}
 {% if !figures.is_empty() %}
 <div class="space-y-4">
   {% for figure in figures %}{% include "drawers/chart_figure.html" %}{% endfor %}
@@ -74,12 +88,17 @@
   <p class="text-muted">There are no items on this page.</p>
   {{ ui::link(self.page_url(1), "Show newest items") }}
 </div>
-{% else if query.is_empty() %}
-{{ tasks::from_the_app("There is nothing in this drawer. Items are added from your AI app.") }}
-{% else %}
+{% else if !query.is_empty() %}
 <p class="py-10 text-center break-words text-muted">Nothing found for “{{ query }}”.</p>
+{% else if folders.is_empty() %}
+{% if folder_id.is_some() %}
+<p class="py-10 text-center text-muted">There are no items in this folder.</p>
+{% else %}
+{{ tasks::from_the_app("There is nothing in this drawer. Items are added from your AI app.") }}
 {% endif %}
-{% if can_trash %}
+{% endif %}
+{# Not in an open folder, where it would seem to be about the folder. #}
+{% if can_trash && folder_id.is_none() %}
 <div class="flex flex-wrap items-center gap-2">
   {{ ui::post(format!("/drawers/{}/trash", self.drawer.id), "Move to trash") }}
   {% if drawer.owner_id == shell.user_id %}{{ ui::link(crate::pages::drawers::trash::PATH, "Trash of your drawers") }}{% endif %}

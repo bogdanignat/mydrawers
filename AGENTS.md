@@ -19,8 +19,8 @@ One Rust binary, one SQLite file, one container.
   Of the `LITESTREAM_*` ones it reads only the bucket; the rest are used in `docker/`.
 - `server/src/notes/`, `server/src/tasks/`, `server/src/drawers/`: the modules, each with its access rules, services
   and repository. `server/src/actor.rs`: what they and `memory` share. The web pages of tasks show them and mark
-  them as done; those of drawers show them, add files and comments, and have their trash. `docs/drawers.md`:
-  drawers, for users.
+  them as done; those of drawers show them, organize their folders, add files and comments, and have their trash.
+  `docs/drawers.md`: drawers, for users.
 - `server/src/storage/`: the optional S3 bucket with the content of the files in drawers, used only through
   `drawers::files`. `docs/files.md`: setup, limits and backup.
 - `server/src/memory/`: short, durable facts about the group (a family or friends). Only through MCP, without web

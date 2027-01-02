@@ -52,6 +52,18 @@ pub struct DrawerUpdate {
     pub member_ids: Option<Vec<String>>,
 }
 
+/// Groups items of one drawer, for everyone who sees it.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Folder {
+    pub id: String,
+    pub drawer_id: String,
+    /// Empty at the top level.
+    pub parent_id: Option<String>,
+    pub name: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 /// The value of each field that has one, by its key. Also has the values of fields that were removed
 /// from the drawer, so show only the ones in its `view_spec`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +93,8 @@ pub struct Content {
 pub struct Item {
     pub id: String,
     pub drawer_id: String,
+    /// Empty at the top level. Not in the content, so the history of the item does not have it.
+    pub folder_id: Option<String>,
     #[sqlx(flatten)]
     pub content: Content,
     /// When the reminder or its date was last changed. Empty without a reminder.
@@ -140,12 +154,25 @@ pub struct DueItem {
     pub due_label: Option<String>,
 }
 
+/// Where in a drawer to look for items.
+#[derive(Debug)]
+pub enum FolderFilter {
+    /// Only those without a folder.
+    Root,
+    /// Only those directly in the folder with this id.
+    Direct(String),
+    /// Those in the folder with this id and in all its subfolders.
+    Subtree(String),
+}
+
 #[derive(Debug, Default)]
 pub struct ItemFilter {
     /// Words that the item must have, all of them, in any order, in itself or in the texts of its files.
     pub query: String,
     /// Only the items with a stored file that has no text.
     pub missing_file_text: bool,
+    /// Only for one drawer. Everywhere in it if missing.
+    pub folder: Option<FolderFilter>,
     pub limit: Option<u32>,
     /// How many of the first ones to skip.
     pub offset: u32,

@@ -25,10 +25,11 @@ use crate::{
     new_drawer, spec, state, titled,
 };
 
-const READ_TOOLS: [&str; 12] = [
+const READ_TOOLS: [&str; 13] = [
     "drawer_charts_read",
     "drawer_comments_list",
     "drawer_files_text_read",
+    "drawer_folders_list",
     "drawer_items_history",
     "drawer_items_list",
     "drawer_items_read",
@@ -39,15 +40,19 @@ const READ_TOOLS: [&str; 12] = [
     "drawers_read",
     "drawers_trash_list",
 ];
-const WRITE_TOOLS: [&str; 19] = [
+const WRITE_TOOLS: [&str; 23] = [
     "drawer_comments_add",
     "drawer_comments_delete",
     "drawer_files_add",
     "drawer_files_text_write",
     "drawer_files_upload_link",
+    "drawer_folders_create",
+    "drawer_folders_delete",
+    "drawer_folders_update",
     "drawer_items_batch_update",
     "drawer_items_create",
     "drawer_items_link",
+    "drawer_items_move",
     "drawer_items_restore",
     "drawer_items_revert",
     "drawer_items_trash",
@@ -143,7 +148,9 @@ async fn every_tool_says_what_it_does() {
         assert_eq!(hints["readOnlyHint"], READ_TOOLS.contains(&name), "{name}");
         // Saving values or the text of a file replaces the old ones.
         let destructive = ["_update", "_trash", "_delete", "_save", "_write", "_revert"];
-        let destructive = destructive.iter().any(|end| name.ends_with(end));
+        // Unlike the other updates, that of a folder replaces no content.
+        let destructive =
+            name != "drawer_folders_update" && destructive.iter().any(|end| name.ends_with(end));
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
     }
 }

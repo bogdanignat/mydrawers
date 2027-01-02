@@ -5,10 +5,13 @@ use std::collections::HashMap;
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{
-    Result, access, at, invalid,
-    model::{Actor, Content, Item, ItemFilter, ItemPage, ItemUpdate, ViewSpec},
+    Result, access, at, folders, invalid,
+    model::{Actor, Content, FolderFilter, Item, ItemFilter, ItemPage, ItemUpdate, ViewSpec},
     reminders::MAX_DAYS_BEFORE,
-    repository::items,
+    repository::{
+        folders as folder_rows,
+        items::{self, InFolders, Wanted},
+    },
     revisions,
     view_spec::is_date,
 };
@@ -25,12 +28,23 @@ pub(super) const MAX_PAGE: u32 = 100;
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_QUERY_WORDS: usize = 20;
 
-/// All or none.
+/// Without a folder. All or none.
 pub async fn create(
     db: &SqlitePool,
     actor: &Actor,
     drawer_id: &str,
     new: Vec<ItemUpdate>,
+) -> Result<Vec<Item>> {
+    let new = new.into_iter().map(|new| (new, None)).collect();
+    create_with_folders(db, actor, drawer_id, new).await
+}
+
+/// Each in the folder with this id, or at the top level. All or none.
+pub async fn create_with_folders(
+    db: &SqlitePool,
+    actor: &Actor,
+    drawer_id: &str,
+    new: Vec<(ItemUpdate, Option<String>)>,
 ) -> Result<Vec<Item>> {
     if !(1..=MAX_BATCH_CREATE).contains(&new.len()) {
         return Err(invalid("Send between 1 and 50 items at once."));
@@ -38,11 +52,17 @@ pub async fn create(
     let (mut tx, actor) = begin_write(db, actor).await?;
     let drawer = access::find_drawer(&mut *tx, &actor, drawer_id).await?;
     let mut created = Vec::with_capacity(new.len());
-    for (index, new) in new.iter().enumerate() {
-        let content = apply(&drawer.view_spec, &Content::default(), new);
-        let content = content.map_err(|error| at("items", index, error))?;
+    for (index, (new, folder_id)) in new.iter().enumerate() {
+        let folder_id = folder_id.as_deref();
+        let content = async {
+            if let Some(folder_id) = folder_id {
+                folders::find_in(&mut *tx, drawer_id, folder_id).await?;
+            }
+            apply(&drawer.view_spec, &Content::default(), new)
+        };
+        let content = content.await.map_err(|error| at("items", index, error))?;
         let since = remind_since(None, &content);
-        let id = items::insert(&mut *tx, &actor, drawer_id, &content, since).await?;
+        let id = items::insert(&mut *tx, &actor, drawer_id, folder_id, &content, since).await?;
         created.push(access::find_item(&mut *tx, &actor, &id).await?);
     }
     check_limit(&mut tx, drawer_id).await?;
@@ -63,24 +83,42 @@ pub async fn list(
 ) -> Result<ItemPage> {
     let words = words(&filter.query)?;
     let limit = filter.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
-    // One transaction, so the drawer cannot become private between the two queries.
+    // One transaction, so the drawer cannot become private between the queries.
     let mut tx = db.begin().await?;
     let drawer = access::find_drawer(&mut *tx, actor, drawer_id).await?;
-    let newest_by = drawer.view_spec.newest_by.as_deref();
-    // One more than asked for, to know if there are others.
-    let mut items = items::matching(
-        &mut *tx,
-        drawer_id,
-        &words,
-        filter.missing_file_text,
-        newest_by,
-        limit + 1,
-        i64::from(filter.offset).min(MAX_ITEMS_PER_DRAWER),
-    )
-    .await?;
+    let wanted = Wanted {
+        words: &words,
+        missing_file_text: filter.missing_file_text,
+        folders: in_folders(&mut tx, drawer_id, filter.folder.as_ref()).await?,
+        newest_by: drawer.view_spec.newest_by.as_deref(),
+        // One more than asked for, to know if there are others.
+        limit: limit + 1,
+        offset: i64::from(filter.offset).min(MAX_ITEMS_PER_DRAWER),
+    };
+    let mut items = items::matching(&mut *tx, drawer_id, wanted).await?;
     let has_more = items.len() > limit as usize;
     items.truncate(limit as usize);
     Ok(ItemPage { items, has_more })
+}
+
+/// The folders that `filter` means in this drawer, which must come from `access::find_drawer`.
+pub(super) async fn in_folders(
+    tx: &mut SqliteConnection,
+    drawer_id: &str,
+    filter: Option<&FolderFilter>,
+) -> Result<InFolders> {
+    Ok(match filter {
+        None => InFolders::All,
+        Some(FolderFilter::Root) => InFolders::Root,
+        Some(FolderFilter::Direct(id)) => {
+            InFolders::In(vec![folders::find_in(tx, drawer_id, id).await?.id])
+        }
+        Some(FolderFilter::Subtree(id)) => {
+            folders::find_in(&mut *tx, drawer_id, id).await?;
+            let all = folder_rows::list(tx, drawer_id).await?;
+            InFolders::In(folders::descendant_ids(&all, id))
+        }
+    })
 }
 
 /// How many items each drawer that the actor sees has, by its id, without the empty ones.

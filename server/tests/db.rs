@@ -482,6 +482,28 @@ async fn memories_from_before_versions_stay_as_they_were() {
 }
 
 #[tokio::test]
+async fn folders_are_added_to_a_database_that_has_items_with_files() {
+    let (_directory, path, old) = with_drawer(19).await;
+    let data =
+        "INSERT INTO drawer_items (id, drawer_id, title, search_key, version, last_actor_type,
+                                  last_actor_id, last_actor_label, created_at, updated_at)
+            VALUES ('car', 'drawer', 'Car', 'car', 3, 'user', 'ana', 'Ana', 0, 0);
+        INSERT INTO drawer_files (id, item_id, name, size_bytes, created_at, stored_at)
+            VALUES ('file', 'car', 'Car.pdf', 7, 0, 0)";
+    sqlx::raw_sql(data).execute(&old).await.unwrap();
+    old.close().await;
+
+    let new = db::open(&path).await.unwrap();
+    let item = "SELECT concat_ws('|', id, title, version, folder_id IS NULL) FROM drawer_items";
+    assert_eq!(pragma(&new, item).await, "car|Car|3|1");
+    // A file without an item would be deleted from the bucket.
+    let file = "SELECT concat_ws('|', id, coalesce(item_id, 'none'), stored_at) FROM drawer_files";
+    assert_eq!(pragma(&new, file).await, "file|car|0");
+    let broken = "SELECT COUNT(*) || '' FROM pragma_foreign_key_check";
+    assert_eq!(pragma(&new, broken).await, "0");
+}
+
+#[tokio::test]
 async fn connections_use_the_expected_settings() {
     let app = TestApp::without_users(&[]).await;
     assert_eq!(pragma(&app.state.db, "PRAGMA journal_mode").await, "wal");

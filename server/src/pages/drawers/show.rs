@@ -12,19 +12,20 @@ use url::form_urlencoded::Serializer;
 use super::{
     Segments, Shell, WebActor, address,
     figure::{self, Figure},
-    render, value,
+    folder_address, folder_rows, render, value,
 };
 use crate::{
     AppState,
     drawers::{
         Error,
         access::{self, Operation},
-        files, items,
-        model::{Drawer, DrawerFile, Item, ItemFilter},
+        files, folders, items,
+        model::{Drawer, DrawerFile, FolderFilter, Item, ItemFilter},
         service, values,
         view_spec::FieldSpec,
     },
     error::AppError,
+    pages::folder_tree::FolderRow,
 };
 
 /// How many items a page has: the most that the service gives at once.
@@ -38,9 +39,19 @@ const PREVIEW_FIELDS: usize = 3;
 struct DrawerPage {
     shell: Shell,
     drawer: Drawer,
+    heading: String,
+    /// The open folder. A search is always in the whole drawer.
+    folder_id: Option<String>,
+    /// The address and the name of what the open folder is in.
+    parent: Option<(String, String)>,
+    /// Those directly in the open folder or, without one, at the top level. Only on the first page, and not
+    /// in a search.
+    folders: Vec<FolderRow>,
+    /// How many items are in a folder, by its id.
+    counts: HashMap<String, i64>,
     /// Only the items with these words are shown.
     query: String,
-    /// Only on the first page, and not in a search.
+    /// Only on the first page of the top level, and not in a search.
     figures: Vec<Figure>,
     items: Vec<Item>,
     /// Of each item, by its id.
@@ -125,9 +136,10 @@ impl DrawerPage {
         self.has_more.then(|| self.page_url(self.page + 1))
     }
 
-    /// Another page of the same search.
+    /// Another page of the same folder or search.
     fn page_url(&self, page: u32) -> String {
         let query = Serializer::new(String::new())
+            .extend_pairs(self.folder_id.iter().map(|id| ("folder", id)))
             .extend_pairs((page > 1).then(|| ("page", page.to_string())))
             .extend_pairs((!self.query.is_empty()).then_some(("q", &self.query)))
             .finish();
@@ -145,6 +157,7 @@ pub struct DrawerQuery {
     q: String,
     #[serde(default)]
     page: u32,
+    folder: Option<String>,
 }
 
 pub async fn show(
@@ -153,11 +166,31 @@ pub async fn show(
     Segments(id): Segments<String>,
     query: Result<Query<DrawerQuery>, QueryRejection>,
 ) -> Result<Response, AppError> {
-    let Query(DrawerQuery { q, page }) = query?;
+    let Query(DrawerQuery { q, page, folder }) = query?;
     let page = page.max(1);
     let drawer = service::read(&state.db, &actor, &id).await?;
+    let query = q.trim().to_owned();
+    let is_start = query.is_empty() && page == 1;
+
+    let mut folders = folder_rows(&state.db, &actor, &id).await?;
+    let find = |id: &str| folders.iter().find(|folder| folder.id == id);
+    let open = folder.map(|id| find(&id).ok_or(AppError::NotFound));
+    let open = open.transpose()?.filter(|_| query.is_empty());
+    let parent = open.map(|folder| match folder.parent_id.as_deref().and_then(find) {
+        Some(parent) => (folder_address(&id, Some(&parent.id)), parent.name.clone()),
+        None => (address(&id), drawer.name.clone()),
+    });
+    let heading = open.map_or(&drawer.name, |folder| &folder.path).clone();
+    let folder_id = open.map(|folder| folder.id.clone());
+    folders.retain(|folder| is_start && folder.parent_id == folder_id);
+
+    let directly_in = || match folder_id.clone() {
+        Some(id) => FolderFilter::Direct(id),
+        None => FolderFilter::Root,
+    };
     let filter = ItemFilter {
-        query: q.trim().to_owned(),
+        folder: query.is_empty().then(directly_in),
+        query,
         limit: Some(LIMIT),
         offset: (page - 1).saturating_mul(LIMIT),
         ..ItemFilter::default()
@@ -174,7 +207,7 @@ pub async fn show(
     let ids: Vec<_> = items.iter().map(|item| &*item.id).collect();
     let files = files::list_for_items(&state.db, &actor, &ids).await?;
     let has_values = values::has_any(&state.db, &actor, &id).await?;
-    let figures = match filter.query.is_empty() && page == 1 {
+    let figures = match is_start && folder_id.is_none() {
         true => figure::of_drawer(&state.db, &actor, &drawer).await?,
         false => Vec::new(),
     };
@@ -183,7 +216,12 @@ pub async fn show(
     let html = render(&DrawerPage {
         shell,
         can_trash: access::check(&actor, &drawer, Operation::Trash).is_ok(),
+        counts: folders::item_counts(&state.db, &actor, &id).await?,
         drawer,
+        heading,
+        folder_id,
+        parent,
+        folders,
         query: filter.query,
         figures,
         items,
