@@ -1,27 +1,23 @@
 use askama::Template;
-use axum::{
-    extract::{Form, State, rejection::FormRejection},
-    response::{Redirect, Response},
-};
-use serde::Deserialize;
+use axum::{extract::State, response::Response};
 use sqlx::SqlitePool;
 
 use super::{
     Segments, Shell, WebActor, address, due, folder_address, folder_rows,
     history::{History, history},
-    item_address, render,
+    render,
 };
 use crate::{
     AppState,
     drawers::{
-        comments, files, item_move, items,
+        comments, files, items,
         model::{Actor, CommentPage, Drawer, DrawerFile, Item},
         service,
         values::{self, model::NewestValue},
     },
     error::AppError,
     markdown::{self, SafeHtml},
-    pages::folder_tree::{FolderRow, chosen},
+    pages::folder_tree::FolderRow,
 };
 
 /// How many comments are on the page.
@@ -42,8 +38,6 @@ struct ItemPage<'a> {
     item: Item,
     /// The address and the name of what the item is in: its folder or the drawer.
     parent: (String, String),
-    /// All those of the drawer.
-    folders: Vec<FolderRow>,
     notes: SafeHtml,
     due: Option<String>,
     files: Vec<DrawerFile>,
@@ -63,23 +57,6 @@ pub async fn show(
     Segments((drawer_id, id)): Segments<(String, String)>,
 ) -> Result<Response, AppError> {
     page(&state, &actor, &drawer_id, &id, Draft::default()).await
-}
-
-#[derive(Deserialize)]
-pub struct MoveForm {
-    folder: String,
-}
-
-pub async fn move_to(
-    State(state): State<AppState>,
-    WebActor(actor): WebActor,
-    Segments((drawer_id, id)): Segments<(String, String)>,
-    form: Result<Form<MoveForm>, FormRejection>,
-) -> Result<Redirect, AppError> {
-    let Form(form) = form?;
-    let folder_id = chosen(&form.folder);
-    let item = item_move::move_one(&state.db, &actor, &drawer_id, &id, folder_id).await?;
-    Ok(Redirect::to(&item_address(&item)))
 }
 
 pub async fn page(
@@ -110,7 +87,6 @@ pub async fn page(
     render(&ItemPage {
         shell,
         parent,
-        folders,
         notes: markdown::render_item_notes(item.content.notes.clone()).await?,
         due: due(&drawer.view_spec, &item),
         files: files::list_for_item(db, actor, &item.id).await?,

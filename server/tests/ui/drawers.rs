@@ -427,9 +427,10 @@ async fn a_member_moves_items_to_the_trash_but_not_the_drawers_of_others() {
     let [page, item_page] = pages(&drawer.id, &item.id);
     let [trash_drawer, trash_item] = forms(&drawer.id, &item.id);
     let action = format!("action=\"{trash_drawer}\"");
+    let owner = &site.family.owner.user.name;
 
     let shown = site.page(&page, &site.member).await;
-    assert!(!shown.contains(&action) && !shown.contains("Move to trash"));
+    assert!(!shown.contains(&action) && !shown.contains("Move drawer to trash"));
     assert!(!shown.contains(TRASH));
     let refused = site.post(&trash_drawer, &site.member, &[]).await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
@@ -437,17 +438,28 @@ async fn a_member_moves_items_to_the_trash_but_not_the_drawers_of_others() {
 
     let shown = site.page(&item_page, &site.member).await;
     assert!(shown.contains(&format!("action=\"{trash_item}\"")));
+    assert!(shown.contains(">Move item to trash<") && shown.contains(">Move this item to trash<"));
+    let question = format!("Only its owner, {owner}, can restore it from the trash.");
+    assert!(shown.contains(&question));
+    let shown = site.page(&item_page, &site.owner).await;
+    assert!(shown.contains("You can restore it from the trash of your drawers."));
+    assert!(!shown.contains("Only its owner"));
     let target = site.submit(&trash_item, &site.member, &[]).await;
     assert_eq!(target, page);
     assert_eq!(stored(&site).await, [1, 0]);
 
-    // The owner, then an admin.
-    for cookie in [&site.owner, &site.admin] {
+    let by_owner = "You can restore it from the trash, as a private drawer.".to_owned();
+    let by_admin = format!("Only its owner, {owner}, can restore it, as a private drawer.");
+    for (cookie, restore) in [(&site.owner, by_owner), (&site.admin, by_admin)] {
         let (drawer, item) = books(&site, Shared, "shelf").await;
         let [page, _] = pages(&drawer.id, &item.id);
         let [form, _] = forms(&drawer.id, &item.id);
         let shown = site.page(&page, cookie).await;
         assert!(shown.contains(&format!("action=\"{form}\"")));
+        let name = &drawer.name;
+        let question =
+            format!("Move the whole drawer “{name}” and all its items to the trash? {restore}");
+        assert!(shown.contains(&question), "{question}");
         // The trash of an admin never has the drawers of others.
         assert_eq!(shown.contains(TRASH), *cookie == site.owner);
         assert_eq!(site.submit(&form, cookie, &[]).await, "/");

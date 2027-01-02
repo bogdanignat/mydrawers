@@ -128,7 +128,8 @@ impl Server {
     }
 
     /// Create a folder in a drawer, for everyone who sees the drawer. Call drawer_folders_list first, to reuse
-    /// a folder that already exists. A drawer can have at most 200 folders, nested at most 8 levels deep.
+    /// a folder that already exists. If none fits, ask the user before you create a new one, unless he already
+    /// asked for it. A drawer can have at most 200 folders, nested at most 8 levels deep.
     #[tool(
         title = "Create a folder in a drawer",
         annotations(

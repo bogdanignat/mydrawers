@@ -35,11 +35,7 @@
     {{ ui::visibility(crate::pages::drawers::is_shared(drawer), drawer.owner_id == shell.user_id, drawer.owner_name) }}
     {% if !drawer.members.0.is_empty() %}<span class="min-w-0">with {% for member in drawer.members.0 %}{{ member.name }}{% if !loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
   </p>
-  <div class="flex flex-wrap gap-2">
-    {% if has_values %}{{ ui::link(format!("/drawers/{}/values", self.drawer.id), "Values over time") }}{% endif %}
-    {% if let Some(id) = folder_id %}{{ ui::link(format!("/drawers/{}/folders/{id}", self.drawer.id), "Edit folder") }}{% endif %}
-    {{ ui::link(format!("/drawers/{}/folders", self.drawer.id), "Folders") }}
-  </div>
+  {% if has_values %}{{ ui::link(format!("/drawers/{}/values", self.drawer.id), "Values over time") }}{% endif %}
   {% if drawer.item_count > 0 || !query.is_empty() %}
   <form class="flex max-w-xl flex-wrap items-center gap-2" action="{{ crate::pages::drawers::address(drawer.id) }}" role="search" aria-label="This drawer">
     <input class="block min-h-11 min-w-0 flex-1 rounded-md border border-control bg-surface px-3 lg:min-h-9" type="search" name="q" value="{{ query }}" maxlength="200" placeholder="Search this drawer" aria-label="Search this drawer" autocomplete="off">
@@ -99,9 +95,13 @@
 {% endif %}
 {# Not in an open folder, where it would seem to be about the folder. #}
 {% if can_trash && folder_id.is_none() %}
-<div class="flex flex-wrap items-center gap-2">
-  {{ ui::post(format!("/drawers/{}/trash", self.drawer.id), "Move to trash") }}
-  {% if drawer.owner_id == shell.user_id %}{{ ui::link(crate::pages::drawers::trash::PATH, "Trash of your drawers") }}{% endif %}
+<div class="space-y-2 wrap-anywhere">
+  {% if drawer.owner_id == shell.user_id %}
+  {{ ui::confirm(format!("/drawers/{}/trash", self.drawer.id), "Move drawer to trash", format!("Move the whole drawer “{}” and all its items to the trash? You can restore it from the trash, as a private drawer.", self.drawer.name), "Move this drawer to trash") }}
+  {{ ui::link(crate::pages::drawers::trash::PATH, "Trash of your drawers") }}
+  {% else %}
+  {{ ui::confirm(format!("/drawers/{}/trash", self.drawer.id), "Move drawer to trash", format!("Move the whole drawer “{}” and all its items to the trash? Only its owner, {}, can restore it, as a private drawer.", self.drawer.name, self.drawer.owner_name), "Move this drawer to trash") }}
+  {% endif %}
 </div>
 {% endif %}
 {% endblock %}

@@ -1,6 +1,6 @@
 //! The pages of the Drawers module. They show the drawers and their items, and can only move them to
-//! the trash and back, delete what is there, add files and comments, and keep the items in folders; every
-//! other change is made from the AI apps.
+//! the trash and back, delete what is there and add files and comments; every other change is made from
+//! the AI apps.
 
 mod axis;
 mod chart;
@@ -8,7 +8,6 @@ pub mod comments;
 mod delete;
 pub(crate) mod figure;
 pub mod files;
-mod folders;
 mod history;
 mod item;
 mod lines;
@@ -75,29 +74,11 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/drawers/{id}", get(show::show))
         .route("/drawers/{id}/values", get(values::show))
-        .route(
-            "/drawers/{id}/folders",
-            get(folders::list).post(folders::create),
-        )
-        .route("/drawers/{id}/folders/{folder}", get(folders::show))
-        .route(
-            "/drawers/{id}/folders/{folder}/rename",
-            post(folders::rename),
-        )
-        .route(
-            "/drawers/{id}/folders/{folder}/move",
-            post(folders::move_to),
-        )
-        .route(
-            "/drawers/{id}/folders/{folder}/delete",
-            post(folders::delete),
-        )
         .route(trash::PATH, get(trash::list))
         .route("/drawers/{id}/trash", post(trash::put_drawer))
         .route("/drawers/{id}/restore", post(trash::restore_drawer))
         .route("/drawers/{id}/delete", post(delete::drawer))
         .route("/drawers/{id}/items/{item}", get(item::show))
-        .route("/drawers/{id}/items/{item}/folder", post(item::move_to))
         .route("/drawers/{id}/items/{item}/trash", post(trash::put_item))
         .route(
             "/drawers/{id}/items/{item}/restore",
