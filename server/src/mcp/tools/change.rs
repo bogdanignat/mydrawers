@@ -111,6 +111,8 @@ struct Trashed {
 impl Server {
     /// Create a note. It is private unless visibility is `shared`. Choose now: the visibility of an
     /// existing note can be changed only by the user, in the web UI.
+    /// Keep notes in folders: call folders_list first and choose one that fits. If none fits, do not save
+    /// yet: ask the user if he wants a new folder. Leave the note out of folders only if he prefers it.
     #[tool(
         title = "Create a note",
         annotations(

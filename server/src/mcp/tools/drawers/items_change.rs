@@ -148,6 +148,9 @@ impl Server {
     /// and the rest in its notes. Only a list of separate things, such as an inventory, has an item for each.
     /// If both ways could fit, or one document would become more than 10 items, do not save yet: tell the
     /// user the options, one sentence for each, and which one you recommend, and let him choose.
+    /// Keep the items in folders: call drawer_folders_list before you add them and put each in one that
+    /// fits. If none fits, do not save yet: ask the user if he wants a new folder in this drawer. Use the top
+    /// level only if he prefers it.
     #[tool(
         title = "Add items to a drawer",
         annotations(

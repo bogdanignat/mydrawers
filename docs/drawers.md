@@ -6,9 +6,9 @@ app, each drawer is a card next to **Notes**, **To-dos** and **Lists**.
 
 ## How it works
 
-- **Made and changed from the AI chat.** In the web app you see a drawer, search it, organize its [folders](#folders),
-  add and delete [files](files.md) and [comments](#comments), see its [values over time](#values-over-time), move things
-  to the [trash](#trash), restore them or delete them forever. Everything else is done by your AI app.
+- **Made and changed from the AI chat.** In the web app you see a drawer and its [folders](#folders), search it, add
+  and delete [files](files.md) and [comments](#comments), see its [values over time](#values-over-time), move things to
+  the [trash](#trash), restore them or delete them forever. Everything else is done by your AI app.
 - **Every item has a title, notes and a date**, of which only the title is required. The other fields are chosen for
   each drawer.
 - **The date can remind you.** A drawer can call it `Expires` or `Return by`. The AI app can find what is due before a
@@ -91,9 +91,8 @@ documents by person or topic.
 
 - **Belong to the drawer, not to one member.** Unlike the personal folders of **Notes**, everyone who sees a drawer sees
   its folders, can create, rename, move and delete them, and can move items between them.
-- **In the web app and from the AI chat.** In the web app, open a folder to see its subfolders and items, use
-  **Folders** to create, rename, move or delete folders, upload files directly into the open folder with **Add files**,
-  and move an item to another folder from its page.
+- **Organized from the AI chat.** Ask your AI app to create, rename, move or delete folders, and to move items between
+  them. In the web app, you see the folders, open them and upload files directly into the open one with **Add files**.
 - **Search and charts cover the whole drawer.** Searching a drawer finds items in all its folders, and the charts on the
   drawer's main page include all items. In the AI chat, filtering by a folder always includes its subfolders so that
   [totals](#search-and-totals) are never partial.
@@ -222,8 +221,9 @@ my place." The notes of an item describe it; a comment is what you want to say t
 
 ## Trash
 
-**Move to trash** is on the page of a drawer and of an item. Your trash has only what is from **your own** drawers,
-whoever moved it there. Nobody else sees it, not even an admin.
+**Move drawer to trash** is on the page of a drawer, outside its folders, and **Move item to trash** on the page of an
+item; both ask you to confirm. Your trash has only what is from **your own** drawers, whoever moved it there. Nobody
+else sees it, not even an admin.
 
 - Open it with **Trash of your drawers** on the Dashboard, or ask your AI app what is in it.
 - **Restore** brings back an item with its files, or a drawer with its items. The items that were already in the trash

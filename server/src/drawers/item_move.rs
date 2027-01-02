@@ -40,20 +40,6 @@ pub async fn move_many(
     Ok(moved)
 }
 
-/// Like `move_many`, for one item.
-pub async fn move_one(
-    db: &SqlitePool,
-    actor: &Actor,
-    drawer_id: &str,
-    item_id: &str,
-    folder_id: Option<&str>,
-) -> Result<Item> {
-    let (mut tx, actor) = begin(db, actor, drawer_id, folder_id).await?;
-    let item = put(&mut tx, &actor, drawer_id, item_id, folder_id).await?;
-    tx.commit().await?;
-    Ok(item)
-}
-
 /// `begin_write`, refused if the actor does not see the drawer or the folder is not in it.
 async fn begin(
     db: &SqlitePool,

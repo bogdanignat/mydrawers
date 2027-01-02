@@ -31,7 +31,9 @@ and tell him if what he asked for needs more access.";
 
 const NOTES: &str = "\
 # Notes: Markdown texts, with tags and folders
-Start with notes_search. Notes are private unless shared; every member can read and change a shared note.";
+Start with notes_search. Notes are private unless shared; every member can read and change a shared note. \
+Keep notes in folders: before you save a new note, choose a folder from folders_list. If none fits, ask the \
+user if you may create a new one.";
 
 const TASKS: &str = "\
 # Tasks: lists of the kind `todo` (tasks, schedules) or `checklist` (shopping, packing)
@@ -46,11 +48,12 @@ then confirm it with inbox_acknowledge.";
 const DRAWERS: &str = "\
 # Drawers: collections of similar things, such as books or documents, with their own folders
 Start with drawers_list, or search the items of all drawers with drawer_items_list. A whole document is one \
-item, never one for each row: if both could fit, let the user choose before you save. Never guess or add up \
-numbers: the tools give them exactly. The server does not read files: save the text of each document you add \
-with drawer_files_text_write. Values, comments and texts of files have no trash: deleting or replacing them is \
-final. Drawers are private unless shared with all members or with chosen ones, who can then change the items: \
-share only with whom the user named.";
+item, never one for each row: if both could fit, let the user choose before you save. Keep items in folders: \
+before you save, choose one from drawer_folders_list. If none fits, ask the user if you may create a new folder \
+in that drawer. Never guess or add up numbers: the tools give them exactly. The server does not read files: \
+save the text of each document you add with drawer_files_text_write. Values, comments and texts of files have \
+no trash: deleting or replacing them is final. Drawers are private unless shared with all members or with \
+chosen ones, who can then change the items: share only with whom the user named.";
 
 /// Memory belongs to no module, so it is always included.
 pub fn for_modules(modules: &[Module]) -> String {

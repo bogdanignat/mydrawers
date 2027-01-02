@@ -67,7 +67,8 @@ impl Server {
         Ok(Json(FolderList { folders }))
     }
 
-    /// Create a folder. Call folders_list first, to reuse a folder that already exists.
+    /// Create a folder. Call folders_list first, to reuse a folder that already exists. If none
+    /// fits, ask the user before you create a new one, unless he already asked for it.
     #[tool(
         title = "Create a folder",
         annotations(

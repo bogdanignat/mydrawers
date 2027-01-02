@@ -46,6 +46,9 @@ async fn the_trash_is_restored_and_emptied() {
         count.await
     };
 
+    let shown = site.page(&format!("/notes/{id}"), owner).await;
+    assert!(shown.contains(&format!("action=\"{put}\"")));
+    assert!(shown.contains(">Move note to trash<") && shown.contains(">Move this note to trash<"));
     assert_eq!(site.submit(&put, owner, &[]).await, "/notes");
     let restore = format!("/trash/{id}/restore");
     assert_eq!(

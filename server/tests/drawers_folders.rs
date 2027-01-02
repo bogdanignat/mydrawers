@@ -109,10 +109,11 @@ impl Home {
     async fn changes(&self, actor: &Actor, folder: &str, item: &str) -> [String; 4] {
         let (db, _, drawer) = self.parts();
         let new_name = format!("New {folder}");
+        let items = [item.to_owned()];
         [
             outcome(folders::create(db, actor, drawer, None, &new_name).await),
             outcome(folders::rename(db, actor, drawer, folder, "Renamed").await),
-            outcome(item_move::move_one(db, actor, drawer, item, None).await),
+            outcome(item_move::move_many(db, actor, drawer, &items, None).await),
             outcome(folders::delete(db, actor, drawer, folder).await),
         ]
     }
@@ -258,7 +259,6 @@ async fn folders_of_another_drawer_do_not_exist() {
             outcome(folders::move_to(db, owner, drawer, &own, Some(id)).await),
             outcome(folders::delete(db, owner, drawer, id).await),
             outcome(home.move_all(&[&item], Some(id)).await),
-            outcome(item_move::move_one(db, owner, drawer, &item, Some(id)).await),
         ] {
             assert_eq!(refused, NO_FOLDER, "{id}");
         }
