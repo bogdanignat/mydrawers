@@ -98,13 +98,18 @@
 {{ recorded.label }}{% if recorded.kind == crate::notes::model::ActorKind::Mcp %} (AI app){% endif %}
 {%- endmacro %}
 
+{# Who sees it, in the color of the text around it. #}
+{% macro visibility_label(is_shared, is_owner, owner_name) %}
+{% if is_shared %}
+{{ icons::icon("shared", "size-3.5") }}<span class="min-w-0">Shared by {% if is_owner %}you{% else %}{{ owner_name }}{% endif %}</span>
+{% else %}
+{{ icons::icon("lock", "size-3.5") }}<span>Private</span>
+{% endif %}
+{% endmacro %}
+
 {# Who sees a note or a list. #}
 {% macro visibility(is_shared, is_owner, owner_name) %}
-{% if is_shared %}
-<span class="inline-flex max-w-full items-center gap-1 rounded-full border border-transparent bg-selected px-2 py-0.5 font-medium text-ink">{{ icons::icon("shared", "size-3.5") }}<span class="min-w-0">Shared by {% if is_owner %}you{% else %}{{ owner_name }}{% endif %}</span></span>
-{% else %}
-<span class="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-muted">{{ icons::icon("lock", "size-3.5") }}<span>Private</span></span>
-{% endif %}
+<span class="inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 {% if is_shared %}border-transparent bg-selected font-medium text-ink{% else %}border-line text-muted{% endif %}">{{ visibility_label(is_shared, is_owner, owner_name) }}</span>
 {% endmacro %}
 
 {# The front of a drawer, with what the caller puts on it. A color of the user is drawn, because the CSP
@@ -143,28 +148,33 @@
 </li>
 {% endmacro %}
 
-{# A link drawn as a cardboard folder: the back with its tab, a sheet of paper, then the front with the name and
-   the number of folders and things directly in it; one is a `singular`, more are `plural`. For `editing`, the card
-   also says which folders it is in. #}
-{% macro folder_card(href, folder, counts, singular, plural, editing=false) %}
-{% let count = counts.get(folder.id).copied().unwrap_or_default() %}
+{# A link drawn as a cardboard folder: the back with its tab, a sheet of paper, then the front with what the caller
+   puts on it: only `<span>`, because it is inside the link. #}
+{% macro folder_shell(href) %}
 <li>
   <a class="group relative isolate flex h-full rounded-md pt-5" href="{{ href }}">
     <span class="absolute top-0 left-0 -z-10 h-4 w-2/5 rounded-t-md bg-manila-deep"></span>
     <span class="absolute inset-x-0 top-2 bottom-0 -z-10 rounded-md rounded-tl-none bg-manila-deep"></span>
     <span class="absolute inset-x-2 top-3.5 -z-10 h-6 rounded-t-xs bg-paper shadow-sm motion-safe:transition motion-safe:group-hover:-translate-y-0.5"></span>
-    <span class="flex min-h-18 w-full min-w-0 flex-col justify-between gap-1 rounded-md cardboard p-2.5 group-hover:brightness-105">
-      <span class="block">
-        {% if editing %}
-        <span class="sr-only">Edit</span>
-        {% if !folder.parents().is_empty() %}<span class="block truncate text-xs">{{ folder.parents() }}</span>{% endif %}
-        {% endif %}
-        <span class="line-clamp-2 text-sm leading-tight font-semibold wrap-anywhere">{{ folder.name }}</span>
-      </span>
-      <span class="text-xs tabular-nums">{% if folder.subfolders > 0 %}{{ folder.subfolders }} {% if folder.subfolders == 1 %}folder{% else %}folders{% endif %} · {% endif %}{{ count }} {% if count == 1 %}{{ singular }}{% else %}{{ plural }}{% endif %}</span>
-    </span>
+    <span class="flex min-h-18 w-full min-w-0 flex-col justify-between gap-1 rounded-md cardboard p-2.5 group-hover:brightness-105">{{ caller() }}</span>
   </a>
 </li>
+{% endmacro %}
+
+{# A folder with its name and the number of folders and things directly in it; one is a `singular`, more are
+   `plural`. For `editing`, the card also says which folders it is in. #}
+{% macro folder_card(href, folder, counts, singular, plural, editing=false) %}
+{% let count = counts.get(folder.id).copied().unwrap_or_default() %}
+{% call folder_shell(href) %}
+<span class="block">
+  {% if editing %}
+  <span class="sr-only">Edit</span>
+  {% if !folder.parents().is_empty() %}<span class="block truncate text-xs">{{ folder.parents() }}</span>{% endif %}
+  {% endif %}
+  <span class="line-clamp-2 text-sm leading-tight font-semibold wrap-anywhere">{{ folder.name }}</span>
+</span>
+<span class="text-xs tabular-nums">{% if folder.subfolders > 0 %}{{ folder.subfolders }} {% if folder.subfolders == 1 %}folder{% else %}folders{% endif %} · {% endif %}{{ count }} {% if count == 1 %}{{ singular }}{% else %}{{ plural }}{% endif %}</span>
+{% endcall %}
 {% endmacro %}
 
 {# `app.js` shows the button, which needs it. #}
